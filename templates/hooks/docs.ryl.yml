@@ -1,0 +1,7 @@
+# DevBase docs.ryl component hook jobs (staged files only, deterministic).
+- name: ryl-check
+  glob: "*.{yaml,yml}"
+  run: ryl check {staged_files}
+- name: ryl-format
+  glob: "*.{yaml,yml}"
+  run: ryl format --check {staged_files}

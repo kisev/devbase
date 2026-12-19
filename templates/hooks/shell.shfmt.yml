@@ -1,0 +1,4 @@
+# DevBase shell.shfmt component hook jobs (staged files only, deterministic).
+- name: shfmt
+  glob: "*.sh"
+  run: shfmt -d {staged_files}

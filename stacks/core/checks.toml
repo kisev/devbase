@@ -1,0 +1,26 @@
+# DevBase executable check contract for the core profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "sync-check"
+component = "core.sync"
+tool = "devbase-script"
+description = "Check managed files, base fingerprint and gates"
+command = "python3 .devbase/devbase.py check --project ."
+tiers = ["fast", "pre-push", "full"]
+
+[[checks]]
+id = "lefthook-validate"
+component = "core.lefthook"
+tool = "lefthook"
+description = "Validate local lefthook configuration"
+command = "lefthook validate"
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "license-policy"
+component = "core.license-policy"
+tool = "trivy"
+description = "Check dependency licenses against the DevBase license policy"
+command = "python3 .devbase/packs/licenses/license_policy.py licenses --project ."
+tiers = ["pre-push", "full"]

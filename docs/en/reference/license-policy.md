@@ -1,0 +1,288 @@
+# License policy
+
+**Language:** English | [Русский](../../ru/reference/license-policy.md)
+
+DevBase defaults new projects using the `core` preset to an MIT project license through `core.license`, and checks
+third-party dependency licenses offline through `core.license-policy`. The license domain lives in the separate pack
+`packs/licenses/`, not in core: the pack owns the standalone standard-library CLI `license_policy.py`, the canonical
+tier table `license-policy.toml` and the `LICENSE.tmpl` template. Core contains no license-specific logic and renders
+only generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`; Trivy `0.77.0` is the only inventory scanner
+and the license pack adds no new tool pin.
+
+## Default MIT project license
+
+`core.license` is a non-mandatory component in the `core` preset and is intentionally light and artifact-only. It
+materializes `LICENSE` from the license pack template `packs/licenses/LICENSE.tmpl`, the canonical MIT license text with
+one deterministic `Copyright (c) <year> <holder>` line. The template uses generic core config placeholders
+(`@@CONFIG:license.copyright_holder@@` and `@@CONFIG:license.copyright_year@@`) resolved from the project-owned
+`[license]` table in `.devbase/config.toml`.
+
+```toml
+[license]
+copyright_holder = "Example Organization"
+copyright_year = "2026"
+```
+
+- No `spdx` field is required or validated. Core has no license-specific schema validation (no non-empty/single-line
+  holder check and no four-digit year check); the pack's `LICENSE.tmpl` artifact is the MIT license.
+- `copyright_holder` is a scalar value substituted through the generic `@@CONFIG:license.copyright_holder@@` placeholder
+  when `core.license` is effectively selected; keep the explicit value deterministic by convention.
+- `copyright_year` is a scalar value substituted through `@@CONFIG:license.copyright_year@@`. Core does not validate a
+  four-digit year, and the year is never inferred from the wall clock, git metadata or host identity.
+- When `core.license` is selected, a missing config path or non-scalar value (for example missing
+  `license.copyright_holder`/`license.copyright_year` or an array/table) fails generic placeholder rendering before any
+  file is written and names the config path and placeholder; this fail-closed behavior applies to `sync` and `check`.
+  When `core.license` is excluded, `LICENSE.tmpl` is not rendered and the fields may be omitted.
+
+The rendered `LICENSE` is a managed destination recorded in `.devbase/manifest.json` and follows the normal drift and
+conflict rules. An existing unmanaged `LICENSE` is never silently overwritten: sync reports `CONFLICT LICENSE` and
+leaves it unchanged. Keep an existing project license by excluding `core.license` with
+`exclude_components = ["core.license"]`, or review the file and run `task dev:sync -- --resolve overwrite` to adopt the
+MIT artifact. A managed `LICENSE` edited locally conflicts like any other managed file; changing the holder or year in
+`[license]` updates `LICENSE` on sync when the current file still matches the recorded manifest hash.
+
+See [Manage drift](../how-to/manage-drift.md) for conflict resolution and [Configuration](config.md) for the
+`[license]` schema and generic config placeholders.
+
+## License pack and integration
+
+The separate license pack is sourced from `packs/licenses/` and materialized for selected license components under
+`.devbase/packs/licenses/`:
+
+- `packs/licenses/license_policy.py` — standalone standard-library Python CLI; the dependency license evaluator,
+  inventory reconciliation and policy validation live here, not in `.devbase/devbase.py`.
+- `packs/licenses/license-policy.toml` — canonical policy tier table (schema version 1), part of the content
+  fingerprint when selected.
+- `packs/licenses/LICENSE.tmpl` — canonical MIT license artifact template rendered by the light `core.license`
+  component using generic `@@CONFIG:<path>@@` placeholders.
+
+`core.license-policy` is a non-mandatory component in the `core` preset. It materializes no project config artifact
+beyond the selected pack files and provides:
+
+- check `core.license-policy` in `stacks/core/checks.toml`, rendered as generated task
+  `dev:check-core-license-policy` with command
+  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in the `pre-push` and `full` tiers only.
+  It is **not** part of `fast`;
+- no `pre-commit` hook. Commits and `fast` remain independent of dependency license metadata and do not require Python
+  `.venv` or Rust cargo cache state;
+- required gate mapping under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`, with the
+  mapped task appearing in `full` (DevBase dogfooding places it in required, `pre-push` and `full`, not `fast`).
+
+Excluding `core.license-policy` removes its generated task, pack requirement and gate requirement. It uses Trivy
+`0.77.0` as a required tool when selected: `trivy` cannot be opted out with `overrides.excluded_tools` while
+`core.license-policy` is selected, though the component itself can be excluded. Policy overrides live in the project's
+`.devbase/config.toml` `[license.policy]` table and are read by the pack CLI; core validation does not interpret them.
+
+## Canonical policy tiers
+
+The canonical base table is `packs/licenses/license-policy.toml` (schema version 1), included in `base_fingerprint` as a
+base input. Every dependency license is classified into one of these tiers; missing, unparseable or unlisted licenses
+fail closed as `unknown`:
+
+| Tier | Default action | Licenses |
+| --- | --- | --- |
+| `allow` | pass | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `PSF-2.0`, `Python-2.0` |
+| `deny-strong` | fail | `AGPL-1.0-only`, `AGPL-1.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-1.0-only`, `GPL-1.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `SSPL-1.0`, `OSL-3.0` |
+| `deny-weak` | fail by default (explicit exception required) | `LGPL-2.0-only`, `LGPL-2.0-or-later`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-1.0`, `MPL-1.1`, `MPL-2.0`, `EPL-1.0`, `EPL-2.0`, `EUPL-1.1`, `EUPL-1.2`, `CDDL-1.0`, `CDDL-1.1`, `CPL-1.0` |
+| `unknown` | fail closed | missing license metadata, non-SPDX/unparseable expression, or any ID/expression not listed above |
+
+`CC0-1.0` is intentionally in the permissive/public-domain allow tier for data and assets; add it to project
+`[license.policy] deny` for a stricter code-only policy.
+
+## SPDX expression evaluation
+
+- `A AND B` is allowed only when every branch is allowed.
+- `A OR B` is allowed when at least one branch is allowed; the report records the selected allowed branch.
+- `A WITH exception` is evaluated as the exact expression token, for example `Apache-2.0 WITH LLVM-exception` is in the
+  allow tier; unlisted combinations are `UNKNOWN`.
+- Parentheses and whitespace are normalized. Multiple Trivy license tokens for one package are evaluated as an `OR`
+  expression of parenthesized tokens.
+- Malformed or unsupported expressions become `UNKNOWN` and fail closed.
+- Project `[license.policy] deny` applies before allow and exceptions, so a project denial always wins. Per-package
+  exceptions override canonical `deny-strong`, `deny-weak` and `unknown` for their exact package/license pair.
+
+## Project overrides and exceptions
+
+Projects tune policy in `.devbase/config.toml`; the license pack reads `[license.policy]` and never edits the canonical
+policy table:
+
+```toml
+[license]
+copyright_holder = "Example Organization"
+copyright_year = "2026"
+
+[license.policy]
+allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+deny = ["CC0-1.0"]
+
+[[license.policy.exceptions]]
+package = "npm:example-package@1.2.3"
+license = "GPL-3.0-only"
+reason = "Approved legal exception for internal compatibility; review 2026-12-19"
+```
+
+- `[license.policy] allow` adds reviewed SPDX IDs or expressions to the project allow list while canonical deny and
+  unknown rules remain intact.
+- `[license.policy] deny` adds project-specific denials; project deny wins over allow and exceptions.
+- `[[license.policy.exceptions]]` entries require non-empty `package`, `license` and `reason`. `package` is the
+  inventory identity `ecosystem:name@version` (for example `npm:example-package@1.2.3`, `pypi:requests@2.32.3`,
+  `cargo:serde@1.0.0`); a wildcard matches only when explicitly written with `*`, `?` or `[...]`. `license` matches the
+  exact SPDX ID/expression or `UNKNOWN` (so an explicit `UNKNOWN` exception can cover missing/unlisted/malformed
+  metadata); `reason` is required and reported with the exception finding.
+- Invalid overrides (missing/blank fields, non-string entries, invalid config) are rejected by the license pack's
+  validation with clear errors when the check runs in `pre-push`/`full`, not during sync; core `sync`/`check` do not
+  validate `[license.policy]` shape or tiers. The invalid-policy result is fail-closed. Policy overrides and exceptions
+  are project deviations and must be recorded in the project's OpenSpec change as described in
+  [Governance](../explanation/governance.md).
+
+A missing, unlisted or malformed license is reported as `UNKNOWN` with the package identity and expression; resolve it
+by changing or upgrading the dependency to emit valid metadata, or by adding an explicit reviewed exception with a
+`reason` as above. Choose and document overrides with the
+[Choose license policy](../how-to/choose-license-policy.md) guide.
+
+## Evaluator and scanner boundary
+
+The license pack uses its own narrowed standard-library evaluator for tier classification, SPDX AND/OR/WITH semantics,
+project overrides, exceptions and unknown fail-closed handling, combined with the already-pinned Trivy `0.77.0`
+inventory. Trivy is Apache-2.0 licensed and remains the only scanner tool pin; the pack adds no new toolchain tool.
+Trivy's `--exit-code` is not used as the policy result because it treats permissive notices as failures, and
+`--ignored-licenses` cannot express fail-closed unknown handling or per-package exceptions with reasons.
+
+Alternatives were evaluated and rejected for this boundary:
+
+- **Anchore Grant and Grant+Syft** are permissively licensed but would add a second scanner (or two binaries) to the
+  toolchain, duplicate the already-pinned Trivy inventory, and Grant has no aqua registry entry. They provide no
+  license-policy feature required here that the narrow evaluator lacks.
+- **Ecosystem-specific scanners** such as `cargo-deny` licenses, `pip-licenses`, `licensecheck`,
+  `license-checker-rseidelsohn` and `go-licenses` add per-language tool sprawl, depend on inconsistent installed
+  environment or lockfile inputs, and cannot be the single policy engine across profiles; Rust offline license checks
+  also need a populated crate index/cache.
+- **A generic standard-library lockfile scanner** would have to reimplement lockfile parsing and license
+  classification for every ecosystem and still cannot recover license IDs absent from Python/Rust lockfiles.
+
+## Offline inventory and prerequisites
+
+The `licenses` command writes no project files and never uses the network. It checks canonical unsupported manifests
+first, then evaluates recognized manifests at the project root and combines Trivy inventory with local environment
+metadata:
+
+- **Node `package-lock.json` via Trivy**: Trivy `0.77.0` runs offline with `--scanners license`, `--offline-scan`,
+  `--skip-db-update`, `--skip-check-update`, `--skip-version-check`, `--format json` and a temporary cache directory,
+  reading `Results[].Class == "lang-pkgs"` package inventory and `Licenses` metadata. Node `package-lock.json` v2/v3
+  license metadata is evaluated from this inventory; packages without license metadata become `UNKNOWN`. Local
+  project/workspace packages (including `package.json` identity) are filtered out.
+- **Python (`.venv` dist-info)**: when a Python manifest exists (`uv.lock`, `poetry.lock`, `Pipfile.lock`,
+  `requirements*.txt`, `pyproject.toml`), license metadata is read offline from installed package `*.dist-info/METADATA`
+  under `.venv/lib/python*/site-packages` or `.venv/Lib/site-packages`, with PEP 503 normalized package names. License
+  resolution precedence is PEP 639 `License-Expression`, then the `License` header (SPDX ID/expression or documented
+  aliases such as `MIT License` / `Apache License 2.0` or license text inference), then mapped `License::` trove
+  classifiers; multiple classifiers become an `OR` expression. Missing environment metadata for locked/declared
+  dependencies fails with an actionable prerequisite naming `uv sync` (run `uv sync` to install dependencies into
+  `.venv`), not per-package exceptions. Installed packages with missing, unlisted or malformed metadata remain
+  `UNKNOWN` and fail closed.
+- **Rust (`cargo metadata --offline` / registry cache)**: when `Cargo.toml` or `Cargo.lock` exists, license metadata
+  comes from `cargo metadata --offline --format-version 1 --manifest-path <project>/Cargo.toml`, with fallback to
+  `$CARGO_HOME/registry/src/<registry>/<name>-<version>/Cargo.toml` (`license` or `license-file` text inference).
+  Local workspace/path crates and local `Cargo.lock` entries without `source` are skipped. Missing metadata or crate
+  cache fails with an actionable prerequisite naming `cargo fetch` (`cargo fetch --locked`); missing/invalid license
+  metadata for a fetched crate remains `UNKNOWN` fail closed.
+- **Reconciliation**: inventory identities are `ecosystem:name@version`. Python and Rust environment metadata is
+  authoritative for matched identities and replaces Trivy license tokens; environment-discovered packages not present
+  in Trivy inventory are added; Trivy remains authoritative for Node and other lockfiles. Local project/workspace
+  packages are filtered from both sources.
+
+Recognized root manifests are `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.toml`,
+`Cargo.lock`, `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pyproject.toml`, `requirements*.txt`, `go.mod` and `go.sum`.
+Node `package-lock.json` is the primary Node inventory case; `package.json` alongside any supported JavaScript lockfile
+(`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`) stays valid and its local identity is
+filtered from inventory. `bun.lock` and `bun.lockb` are unsupported and fail closed.
+
+Missing Python/Rust environment metadata does not affect commits or `fast`; it fails `pre-push`/`full` with the explicit
+`uv sync`/`cargo fetch --locked` prerequisite error. It never produces a false green.
+
+### Unsupported manifests and empty inventory
+
+Unsupported root dependency manifests fail closed with exit `1` before inventory. The canonical unsupported list is
+`bun.lock`, `bun.lockb`, `deno.lock`, `composer.json`, `composer.lock`, `Gemfile`, `Gemfile.lock`, `Package.resolved`,
+`mix.lock` and `go.work`; `package.json` is also unsupported when none of `package-lock.json`, `npm-shrinkwrap.json`,
+`pnpm-lock.yaml` or `yarn.lock` exists. Text mode prints one sorted line per unsupported file:
+
+```text
+unsupported dependency manifest: <file>; license policy cannot verify this ecosystem yet
+```
+
+JSON mode prints the object below and exits `1`:
+
+```json
+{
+  "error": "unsupported dependency manifests",
+  "findings": [],
+  "no_manifest": false,
+  "ok": false,
+  "schema_version": 1,
+  "unsupported_manifests": ["<file>"]
+}
+```
+
+The clean no-manifest path applies only when no recognized and no unsupported manifests exist: text mode prints
+`OK no dependency manifests found`, JSON mode prints the object below (sorted keys), and the exit code is `0`:
+
+```json
+{"findings": [], "no_manifest": true, "ok": true, "schema_version": 1}
+```
+
+When recognized manifests exist but yield zero packages, dependency-free manifests (an empty lockfile,
+`requirements` with no requirements, or `pyproject.toml` with no dependencies) stay clean: text mode prints
+`OK no dependency packages found`, JSON mode reports `schema_version = 1`, `ok = true`, `no_manifest = false`,
+`findings = []`, and exit code `0`. If a manifest declares dependencies but inventory is empty, the command fails
+closed with exit `1`: text mode prints one line per declaring manifest (sorted root filename order):
+
+```text
+dependency inventory is empty for manifest: <file>; license policy cannot verify dependencies
+```
+
+JSON mode prints the object below and exits `1`:
+
+```json
+{
+  "error": "dependency inventory is empty",
+  "findings": [],
+  "inventory_manifests": ["<file>"],
+  "no_manifest": false,
+  "ok": false,
+  "schema_version": 1
+}
+```
+
+Trivy missing/non-zero/invalid JSON, scanner errors and dependencies with missing/unrecognized license metadata fail
+closed with a non-zero exit. No network access is attempted. Absent manifests are clean; unsupported manifests or
+declaring manifests with empty inventory never take the clean path, so the command cannot report a false green.
+
+## CLI behavior
+
+```text
+python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
+```
+
+The license CLI is provided by the separate license pack, not by `.devbase/devbase.py`; `devbase.py` exposes only
+`sync`, `check`, `measure` and `gates`. `--project DIR` defaults to the current directory; `--policy PATH` selects an
+alternate policy table and defaults to `license-policy.toml` beside the pack script. The license pack CLI has no
+`--devbase` option; `--devbase DIR` belongs only to `.devbase/devbase.py` for overriding `[devbase] source` with a
+supplied local/CI base checkout. `--format text` is the default deterministic output sorted by package identity. Each text
+finding has the form
+`DECISION package license-expression tier=<tier> [selected=<branch>] [reason=<reason>]`, using decisions `ALLOWED`,
+`DENIED`, `UNKNOWN` and `EXCEPTION`. `--format json` prints an object with `schema_version = 1`, `ok`, `no_manifest` and
+`findings` entries containing `package`, `license`, `decision`, `tier`, `selected_license` and `reason`; unsupported
+manifests and empty dependency inventory use the JSON error objects shown above (including `unsupported_manifests` or
+`inventory_manifests`). Exit code `0` means compliant, clean no-manifest or dependency-free manifests; non-zero means
+policy violations or `UNKNOWN` findings, unsupported dependency manifests (including `bun.lock`/`bun.lockb`), empty
+dependency inventory for declaring manifests, invalid config/policy, scanner error, missing Python/Rust environment
+prerequisite, or another fail-closed error. The command never modifies project files. See [CLI](cli.md) for foundation
+subcommands and [Gates](gates.md) for tier mapping.
+
+## Toolchain rule
+
+The canonical tool pin is `trivy = "0.77.0"` (upstream mise registry backend `aqua:aquasecurity/trivy`). Trivy is
+Apache-2.0 licensed and remains the only license inventory scanner; the license pack adds no new tool pins. Every future
+DevBase toolchain addition must be verified as permissive/allow-tier licensed and recorded in
+[Toolchain](toolchain.md) and the baseline evidence before it is pinned. Non-permissive tools must not be added.

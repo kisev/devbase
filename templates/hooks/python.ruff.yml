@@ -1,0 +1,7 @@
+# DevBase python.ruff component hook jobs (staged files only, deterministic).
+- name: ruff-check
+  glob: "*.{py,pyi}"
+  run: ruff check --force-exclude {staged_files}
+- name: ruff-format
+  glob: "*.{py,pyi}"
+  run: ruff format --check --force-exclude {staged_files}

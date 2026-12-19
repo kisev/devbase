@@ -1,0 +1,4 @@
+# DevBase node.oxlint component hook jobs (staged files only, deterministic).
+- name: oxlint
+  glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+  run: oxlint {staged_files}

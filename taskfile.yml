@@ -1,0 +1,63 @@
+version: '3'
+
+includes:
+  devbase:
+    taskfile: .devbase/taskfile.yml
+    flatten: true
+
+tasks:
+  hooks:
+    desc: Install local lefthook git hooks
+    cmds:
+      - lefthook install
+
+  test:
+    desc: Run DevBase unit tests
+    cmds:
+      - python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+  openspec-validate:
+    desc: Validate OpenSpec specs and changes
+    cmds:
+      - openspec validate --all
+
+  lefthook-validate:
+    desc: Validate lefthook configuration
+    cmds:
+      - lefthook validate
+
+  devbase-check:
+    desc: Check DevBase managed files, fingerprint and gates for drift
+    cmds:
+      - task dev:check
+
+  fast:
+    desc: Fast inner-loop gate (selected docs/python lint, format, type, sync and hook checks)
+    cmds:
+      - task devbase-check
+      - task lefthook-validate
+      - task dev:check-docs-ryl-check
+      - task dev:check-docs-ryl-format
+      - task dev:check-docs-tombi-lint
+      - task dev:check-docs-tombi-format
+      - task dev:check-docs-markdownlint
+      - task dev:check-docs-mdformat
+      - task dev:check-python-ruff-check
+      - task dev:check-python-ruff-format
+      - task dev:check-python-ty
+
+  pre-push:
+    desc: Pre-push gate (fast checks, license policy, unit tests, OpenSpec validation)
+    cmds:
+      - task fast
+      - task dev:check-core-license-policy
+      - task test
+      - task openspec-validate
+
+  full:
+    desc: Full merge gate (all required checks and tests)
+    cmds:
+      - task fast
+      - task dev:check-core-license-policy
+      - task test
+      - task openspec-validate

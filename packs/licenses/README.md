@@ -1,0 +1,82 @@
+# License pack
+
+Optional standalone dependency-license pack materialized by the
+`core.license-policy` component. It keeps license-specific logic out of the
+DevBase core engine and out of the generated `devbase.py`.
+
+## Pack contract
+
+The `core.license-policy` component copies these files as raw managed artifacts:
+
+- `packs/licenses/license_policy.py` -> `.devbase/packs/licenses/license_policy.py`
+- `packs/licenses/license-policy.toml` -> `.devbase/packs/licenses/license-policy.toml`
+
+The canonical tier table is `packs/licenses/license-policy.toml` (schema
+version 1). It defines `allow`, `deny_strong` and `deny_weak`; missing,
+malformed or unlisted licenses fail closed as `UNKNOWN`. The pack script is
+Python 3.12+ standard-library only, runs offline, and does not import the
+DevBase core engine.
+
+`packs/licenses/LICENSE.tmpl` is the fixed MIT license template for
+`core.license`. It contains no SPDX validation: the core renderer resolves the
+generic `@@CONFIG:license.copyright_year@@` and
+`@@CONFIG:license.copyright_holder@@` placeholders from `.devbase/config.toml`
+and fails before writing when a configured path is missing.
+
+## CLI
+
+Run the pack from a project root:
+
+```sh
+python3 .devbase/packs/licenses/license_policy.py licenses --project .
+python3 .devbase/packs/licenses/license_policy.py licenses --project . --format json
+python3 .devbase/packs/licenses/license_policy.py licenses --project . --policy PATH
+```
+
+`--policy` defaults to the `license-policy.toml` sibling of
+`license_policy.py`. `--format` accepts `text` or `json`. Exit status is `0`
+only when every package is allowed or explicitly excepted; denied, unknown or
+unsupported cases return non-zero with deterministic output.
+
+## Project configuration
+
+The pack reads `.devbase/config.toml` `[license.policy]`:
+
+```toml
+[license.policy]
+allow = []
+deny = []
+exceptions = []
+
+[[license.policy.exceptions]]
+package = "npm:example@1.2.3"
+license = "GPL-3.0-only"
+reason = "Reviewed exception"
+```
+
+Project `deny` wins over exceptions; project `allow` extends the canonical
+allow tier. The pack implements SPDX AND/OR/WITH expression evaluation,
+package identity reconciliation (`ecosystem:name@version`) and exception
+reason reporting.
+
+## Prerequisites and fail-closed behavior
+
+- Node / other lockfiles: Trivy `0.77.0` produces an offline JSON license
+  inventory; scanner absence, failure or invalid JSON fails closed.
+- Python: metadata comes from project `.venv` `*.dist-info/METADATA`; missing
+  metadata names `uv sync` as the prerequisite.
+- Rust: metadata comes from `cargo metadata --offline` or the local cargo
+  registry cache; missing metadata names `cargo fetch --locked`.
+- Unsupported dependency manifests, including `bun.lock`, `bun.lockb` and
+  `package.json` without a supported JavaScript lockfile, fail closed with
+  deterministic text/JSON errors.
+- Recognized manifests that declare dependencies but produce an empty
+  inventory fail closed instead of reporting a clean result.
+
+## Gate and hook placement
+
+`core.license-policy` contributes `dev:check-core-license-policy` with command
+`python3 .devbase/packs/licenses/license_policy.py licenses --project .` only
+in the `pre-push` and `full` tiers. It is not part of `fast` and has no
+`pre-commit` hook job; commit hooks stay deterministic, file-scoped and
+offline.

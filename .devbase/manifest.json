@@ -1,0 +1,106 @@
+{
+  "base_fingerprint": "93d97c3694a3d638b9c27ad1e5ce896505b50a160cf34c2792a5cbb0e60d9e1e",
+  "base_revision": "7432acb4f2f3c49608a6f89a155008b19268dd170078958ea95f05e0cb15a838",
+  "base_source": {
+    "commit": "7432acb4f2f3c49608a6f89a155008b19268dd170078958ea95f05e0cb15a838",
+    "url": "https://github.com/kisev/devbase.git"
+  },
+  "components": [
+    "core.sync",
+    "core.taskfile",
+    "core.lefthook",
+    "core.editorconfig",
+    "core.license",
+    "core.license-policy",
+    "docs.ryl",
+    "docs.tombi",
+    "docs.markdownlint",
+    "docs.mdformat",
+    "python.ruff",
+    "python.ty"
+  ],
+  "files": {
+    ".devbase/devbase.py": {
+      "profile": "core",
+      "sha256": "da04f46a447bbe4bf15b63c32f7dc425fdca06b1ed53242e4d22f57e97c0f362",
+      "source": "scripts/devbase.py",
+      "tool": "devbase-script"
+    },
+    ".devbase/lefthook.yml": {
+      "profile": "core",
+      "sha256": "617673be58f5e033643b5997123d8ded1ae4315296bd4b649ba395e3395a9a65",
+      "source": "stacks/core/files/.devbase/lefthook.yml.tmpl",
+      "tool": "lefthook"
+    },
+    ".devbase/packs/licenses/license-policy.toml": {
+      "profile": "core",
+      "sha256": "bfba2e6b1937542f1f8dc6b310fe994a93b4db1035c6bd23f6df7749a54cc6e3",
+      "source": "packs/licenses/license-policy.toml",
+      "tool": "devbase-script"
+    },
+    ".devbase/packs/licenses/license_policy.py": {
+      "profile": "core",
+      "sha256": "743a80622b56d465421def84cd3075bc8d672fe10650d26bcbd694602709d7e3",
+      "source": "packs/licenses/license_policy.py",
+      "tool": "devbase-script"
+    },
+    ".devbase/taskfile.yml": {
+      "profile": "core",
+      "sha256": "b6852685c5b34ec6a286bb40d3ac80b99dc99feb82fd9708ee3f9946517e5762",
+      "source": "stacks/core/files/.devbase/taskfile.yml.tmpl",
+      "tool": "taskfile"
+    },
+    ".editorconfig": {
+      "profile": "core",
+      "sha256": "962fd6bbede15bad4f2b15bdae9b680d5fd1fd72f8ee2bbf2062aa35c842a38a",
+      "source": "stacks/core/files/.editorconfig.tmpl",
+      "tool": "editorconfig"
+    },
+    ".markdownlint-cli2.jsonc": {
+      "profile": "docs",
+      "sha256": "368defcdf5f46a1e94c43d254f97cb8ef5d92efcbf272482d75fd0e5696dd269",
+      "source": "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl",
+      "tool": "markdownlint"
+    },
+    ".mdformat.toml": {
+      "profile": "docs",
+      "sha256": "27caa52291b53403629a0a011a414e53301650ffd725a1b660ee44a4c43acdef",
+      "source": "stacks/docs/files/.mdformat.toml.tmpl",
+      "tool": "mdformat"
+    },
+    ".ryl.toml": {
+      "profile": "docs",
+      "sha256": "c2befd27e14d6b2a6262e960e909b886f30fc64d455a87fb86cb145fb85ae4ef",
+      "source": "stacks/docs/files/.ryl.toml.tmpl",
+      "tool": "ryl"
+    },
+    "LICENSE": {
+      "profile": "core",
+      "sha256": "d4ce89031b89f396121b6093f801e992fdf41e851b23af755513c94d68051805",
+      "source": "packs/licenses/LICENSE.tmpl",
+      "tool": "devbase-script"
+    },
+    "ruff.toml": {
+      "profile": "python",
+      "sha256": "7a5d609186c636ac1711e929cdc8946cd56702245b3c70a415948c702b48c6e0",
+      "source": "stacks/python/files/ruff.toml.tmpl",
+      "tool": "ruff"
+    },
+    "tombi.toml": {
+      "profile": "docs",
+      "sha256": "6d6dc9003b2b444bbb10c1a83a27eaa37221b06bbc2af3e42937ac0822c7f4d8",
+      "source": "stacks/docs/files/tombi.toml.tmpl",
+      "tool": "tombi"
+    },
+    "ty.toml": {
+      "profile": "python",
+      "sha256": "8de19521cb96f5ab51befdf94566a15cbf80fa37b789eff541a3d18d5cd1a830",
+      "source": "stacks/python/files/ty.toml.tmpl",
+      "tool": "ty"
+    }
+  },
+  "profiles": [
+    "core"
+  ],
+  "schema_version": 3
+}

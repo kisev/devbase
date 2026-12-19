@@ -1,0 +1,133 @@
+# Выбор лицензии проекта и политики зависимостей
+
+**Язык:** [English](../../en/how-to/choose-license-policy.md) | Русский
+
+DevBase по умолчанию создаёт новые проекты с лицензией MIT через лёгкий компонент `core.license` и проверяет лицензии
+зависимостей через `core.license-policy`. Лицензионный домен живёт в отдельном pack `packs/licenses/` (standalone CLI
+`license_policy.py` на стандартной библиотеке, каноническая таблица `license-policy.toml`, `LICENSE.tmpl`), а не в
+core-логике. Это руководство помогает выбрать конфигурацию лицензии проекта, добавить проверенные переопределения
+политики и разобрать сбои проверки лицензий без редактирования канонической таблицы политики.
+
+## Лицензия проекта по умолчанию
+
+Для нового проекта с пресетом `core` задайте детерминированные держателя и год лицензии MIT в `.devbase/config.toml`:
+
+```toml
+[license]
+copyright_holder = "Example Organization"
+copyright_year = "2026"
+
+[license.policy]
+allow = []
+deny = []
+```
+
+`core.license` лёгкий и только с артефактом: `LICENSE.tmpl` pack использует универсальные core-плейсхолдеры
+конфигурации (`@@CONFIG:license.copyright_holder@@` и `@@CONFIG:license.copyright_year@@`) для канонического текста
+лицензии MIT. Поле `spdx` не требуется и не валидируется: core не валидирует схему `[license]`, непустоту или
+однострочность держателя и год из четырёх цифр. При фактическом выборе `core.license` рендеринг универсального
+плейсхолдера валит `sync` и `check` до записи и называет отсутствующий или нескалярный путь конфигурации, когда
+`license.copyright_holder` или `license.copyright_year` отсутствует либо не является скаляром; это fail-closed
+поведение без записи файлов. Год никогда не выводится из системных часов или данных git. При первом sync
+`core.license` материализует MIT `LICENSE` с `Copyright (c) 2026 Example Organization` и записывает его как управляемый
+файл в `.devbase/manifest.json`.
+
+Если у существующего проекта уже есть собственный `LICENSE`, синхронизация сообщает `CONFLICT LICENSE` и оставляет файл
+нетронутым. Либо оставьте существующую лицензию, исключив компонент (`exclude_components = ["core.license"]`), либо
+проверьте diff и выполните `task dev:sync -- --resolve overwrite`, чтобы принять сгенерированный файл MIT. Когда
+`core.license` исключён, поля `copyright_holder` и `copyright_year` разрешено не указывать. Управляемый `LICENSE`,
+изменённый локально, конфликтует как любой другой управляемый файл; изменение держателя или года в `[license]` обновляет
+его при sync, если текущее содержимое совпадает с хэшем в манифесте. См.
+[Управление расхождениями](manage-drift.md).
+
+## Политика зависимостей по умолчанию
+
+`core.license-policy` запускает офлайн-проверку license pack и завершается fail-closed. Она работает только в
+`pre-push` и `full` (не в `fast`) и не имеет хука `pre-commit`, поэтому коммиты и внутренний цикл не зависят от
+установленных метаданных зависимостей. По умолчанию разрешены permissive/public-domain лицензии, такие как `MIT`,
+`Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense` и `CC0-1.0`; сильный copyleft
+(GPL/AGPL/SSPL и подобные) запрещается как `deny-strong`; слабый copyleft (LGPL/MPL/EPL/EUPL/CDDL и подобные)
+запрещается как `deny-weak`; отсутствующие, некорректные или не перечисленные лицензии отклоняются как `UNKNOWN`.
+Полная таблица уровней и правила SPDX `AND`/`OR`/`WITH` приведены в
+[Справочнике по политике лицензий](../reference/license-policy.md).
+
+Перед запуском проверки в `pre-push`/`full` подготовьте офлайн-предусловия:
+
+- Инвентарь Node `package-lock.json` получает Trivy `0.77.0` офлайн (основной поддерживаемый случай для Node —
+  `package-lock.json` v2/v3).
+- Метаданные Python читаются из `.venv` dist-info; при наличии Python-манифестов сначала выполните `uv sync`.
+  Отсутствующие метаданные валят `pre-push`/`full` явным предусловием `uv sync` и не влияют на commit или `fast`.
+- Метаданные Rust читаются из `cargo metadata --offline` или локального кэша реестра; при наличии
+  `Cargo.toml`/`Cargo.lock` сначала выполните `cargo fetch --locked`. Отсутствующие метаданные валят `pre-push`/`full`
+  явным предусловием `cargo fetch --locked` и не влияют на commit или `fast`.
+
+`bun.lock` и `bun.lockb` остаются неподдерживаемыми и падают fail-closed ошибкой неподдерживаемого манифеста; они не
+превращаются в ложный зелёный результат.
+
+## Добавление проверенного переопределения политики
+
+Храните переопределения в `.devbase/config.toml`; license pack читает `[license.policy]` оттуда и никогда не редактирует
+каноническую таблицу политики. Фиксируйте переопределения как отклонения в OpenSpec-изменении проекта. Проектный `deny`
+побеждает `allow` и исключения; исключения требуют идентификатора пакета, точной лицензии (или `UNKNOWN`) и непустой
+причины. Pack валидирует переопределения и исключения `[license.policy]` с понятными ошибками при запуске проверки в
+`pre-push`/`full`; core `sync` и `check` не валидируют форму политики и не падают на некорректных записях во время sync,
+а неверная политика падает fail-closed во время проверки:
+
+```toml
+[license]
+copyright_holder = "Example Organization"
+copyright_year = "2026"
+
+[license.policy]
+allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+deny = ["CC0-1.0"]
+
+[[license.policy.exceptions]]
+package = "npm:example-package@1.2.3"
+license = "GPL-3.0-only"
+reason = "Approved legal exception for internal compatibility; review 2026-12-19"
+```
+
+- `allow` принимает проверенные SPDX-идентификаторы или выражения, сохраняя канонические запреты и правила `UNKNOWN`.
+- `deny` добавляет более строгие проектные запреты; проектный запрет применяется раньше `allow` и исключений.
+- `[[license.policy.exceptions]]` сопоставляет `package` (`ecosystem:name@version` или явно записанный шаблон вроде
+  `pypi:legacy-*`) и точный токен `license` (`GPL-3.0-only`, выражение SPDX или `UNKNOWN`). Отсутствующие, пустые или
+  нестроковые `package`, `license` или `reason` отклоняются валидацией pack с понятными ошибками при запуске проверки в
+  `pre-push`/`full`, а не во время sync.
+- Исключения переопределяют канонические `deny-strong`, `deny-weak` и `unknown` только для этой пары пакет/лицензия;
+  проектный `deny` они переопределить не могут.
+
+Переопределения — проверяемые изменения конфигурации; они не ослабляют проверку, не удаляют её из `full` и не переносят
+её из `pre-push`/`full` в `fast` или commit-хук. Если компонент не нужен, явно исключите `core.license-policy`, что
+удаляет его сгенерированную задачу, требование pack и требование гейта.
+
+## Запуск и чтение проверки
+
+```bash
+task dev:check-core-license-policy
+python3 .devbase/packs/licenses/license_policy.py licenses --project . --format text
+python3 .devbase/packs/licenses/license_policy.py licenses --project . --format json
+```
+
+Команда находится в license pack, а не в `.devbase/devbase.py`. Она не записывает файлы и не обращается к сети.
+Текстовый вывод детерминирован и отсортирован по идентичности пакета с решениями `ALLOWED`, `DENIED`, `UNKNOWN` или
+`EXCEPTION`, идентичностью пакета, выражением лицензии, тиром и причиной. `--format json` выдаёт `schema_version = 1`,
+`ok`, `no_manifest` и массив `findings`. Код выхода `0` означает соответствие, чистый проект без манифестов
+(`OK no dependency manifests found`) или манифесты без зависимостей (`OK no dependency packages found`); ненулевой
+означает нарушение/`UNKNOWN`, неверную конфигурацию/политику, ошибку сканера, отсутствующее предусловие
+`uv sync`/`cargo fetch --locked` или один из fail-closed случаев манифестов:
+
+- неподдерживаемые корневые манифесты (`bun.lock`, `bun.lockb`, `deno.lock`, `composer.json`, `composer.lock`,
+  `Gemfile`, `Gemfile.lock`, `Package.resolved`, `mix.lock`, `go.work` или `package.json` без поддерживаемого
+  JavaScript lockfile) выходят с кодом `1` и строкой
+  `unsupported dependency manifest: <file>; license policy cannot verify this ecosystem yet` для каждого файла в
+  отсортированном порядке, либо JSON `error = "unsupported dependency manifests"`, `ok = false`, `no_manifest = false`,
+  `unsupported_manifests = [...]`, `findings = []`. `package.json` рядом с поддерживаемым JavaScript lockfile
+  (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`) остаётся допустимым;
+- распознаваемые манифесты, объявляющие зависимости, но дающие пустой инвентарь, выходят с кодом `1` и строкой
+  `dependency inventory is empty for manifest: <file>; license policy cannot verify dependencies` для каждого манифеста,
+  либо JSON `error = "dependency inventory is empty"`, `ok = false`, `no_manifest = false`, `inventory_manifests = [...]`,
+  `findings = []`.
+
+Записывайте каждое переопределение лицензии или намеренное отклонение в OpenSpec-изменении проекта с базовым отпечатком,
+причиной и компенсирующей проверкой, как описано в [Управлении](../explanation/governance.md).

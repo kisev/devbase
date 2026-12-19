@@ -1,0 +1,26 @@
+# DevBase executable check contract for the python profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "ruff-check"
+component = "python.ruff"
+tool = "ruff"
+description = "Lint Python code"
+command = "ruff check ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "ruff-format"
+component = "python.ruff"
+tool = "ruff"
+description = "Check Python formatting"
+command = "ruff format --check ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "ty"
+component = "python.ty"
+tool = "ty"
+description = "Type-check Python code with ty"
+command = "ty check ."
+tiers = ["fast", "full"]

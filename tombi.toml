@@ -1,0 +1,17 @@
+# Managed by DevBase (profile: docs). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+
+[files]
+include = ["**/*.toml"]
+exclude = []
+
+[format.rules]
+indent-style = "space"
+indent-width = 2
+line-ending = "lf"
+line-width = 100
+
+[lint.rules]
+dotted-keys-out-of-order = "warn"
+key-empty = "error"
+tables-out-of-order = "warn"

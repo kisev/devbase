@@ -1,0 +1,96 @@
+# Managed by DevBase (profile: core). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+# Local Taskfile v3 fragment: include it from the project-owned taskfile.yml
+# with `flatten: true`. No remote includes and no network access.
+version: '3'
+
+tasks:
+  dev:sync:
+    desc: Sync DevBase managed files for the selected profiles
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - 'python3 .devbase/devbase.py sync --project "{{.ROOT_DIR}}" {{.CLI_ARGS}}'
+
+  dev:check:
+    desc: Check DevBase managed files and toolchain pins for drift
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - 'python3 .devbase/devbase.py check --project "{{.ROOT_DIR}}" {{.CLI_ARGS}}'
+
+  dev:measure:
+    desc: Measure verification tier and task durations
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - 'python3 .devbase/devbase.py measure --project "{{.ROOT_DIR}}" {{.CLI_ARGS}}'
+
+  dev:check-core-sync-check:
+    desc: "Check managed files, base fingerprint and gates"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "python3 .devbase/devbase.py check --project ."
+
+  dev:check-core-lefthook-validate:
+    desc: "Validate local lefthook configuration"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "lefthook validate"
+
+  dev:check-core-license-policy:
+    desc: "Check dependency licenses against the DevBase license policy"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "python3 .devbase/packs/licenses/license_policy.py licenses --project ."
+
+  dev:check-docs-ryl-check:
+    desc: "Lint YAML files"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "ryl check ."
+
+  dev:check-docs-ryl-format:
+    desc: "Check YAML formatting"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "ryl format --check ."
+
+  dev:check-docs-tombi-lint:
+    desc: "Lint TOML files"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "tombi lint --offline ."
+
+  dev:check-docs-tombi-format:
+    desc: "Check TOML formatting"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "tombi format --check --offline ."
+
+  dev:check-docs-markdownlint:
+    desc: "Lint Markdown files"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "markdownlint-cli2 \"**/*.md\" \"#.agents/**\" \"#.git/**\" \"#.devbase/**\""
+
+  dev:check-docs-mdformat:
+    desc: "Check Markdown formatting"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "find . -type d \\( -name .git -o -name .agents -o -name .devbase -o -name node_modules \\) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check"
+
+  dev:check-python-ruff-check:
+    desc: "Lint Python code"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "ruff check ."
+
+  dev:check-python-ruff-format:
+    desc: "Check Python formatting"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "ruff format --check ."
+
+  dev:check-python-ty:
+    desc: "Type-check Python code with ty"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "ty check ."

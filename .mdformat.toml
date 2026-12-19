@@ -1,0 +1,8 @@
+# Managed by DevBase (profile: docs). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+# mdformat 1.0 supports `exclude` only on Python 3.13+; the DevBase baseline
+# is Python 3.12, so path filtering stays in hook globs and ignore files.
+wrap = "keep"
+number = true
+end_of_line = "lf"
+validate = true

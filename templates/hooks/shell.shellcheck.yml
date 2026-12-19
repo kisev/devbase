@@ -1,0 +1,4 @@
+# DevBase shell.shellcheck component hook jobs (staged files only, deterministic).
+- name: shellcheck
+  glob: "*.sh"
+  run: shellcheck {staged_files}

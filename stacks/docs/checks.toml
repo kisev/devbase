@@ -1,0 +1,50 @@
+# DevBase executable check contract for the docs profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "ryl-check"
+component = "docs.ryl"
+tool = "ryl"
+description = "Lint YAML files"
+command = "ryl check ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "ryl-format"
+component = "docs.ryl"
+tool = "ryl"
+description = "Check YAML formatting"
+command = "ryl format --check ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "tombi-lint"
+component = "docs.tombi"
+tool = "tombi"
+description = "Lint TOML files"
+command = "tombi lint --offline ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "tombi-format"
+component = "docs.tombi"
+tool = "tombi"
+description = "Check TOML formatting"
+command = "tombi format --check --offline ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "markdownlint"
+component = "docs.markdownlint"
+tool = "markdownlint"
+description = "Lint Markdown files"
+command = 'markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"'
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "mdformat"
+component = "docs.mdformat"
+tool = "mdformat"
+description = "Check Markdown formatting"
+command = '''find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check'''
+tiers = ["fast", "full"]

@@ -1,0 +1,27 @@
+[devbase]
+profiles = ["core"]
+components = [
+  "docs.ryl",
+  "docs.tombi",
+  "docs.markdownlint",
+  "docs.mdformat",
+  "python.ruff",
+  "python.ty",
+]
+exclude_components = []
+source = "."
+extensions = []
+
+[license]
+copyright_holder = "Kirill Sevriugin"
+copyright_year = "2026"
+
+[license.policy]
+allow = []
+deny = []
+
+[overrides]
+exclude = []
+
+[overrides.paths]
+ruff = []

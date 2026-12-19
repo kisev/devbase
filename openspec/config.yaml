@@ -1,0 +1,49 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  DevBase is a thin shared development baseline for consuming repositories:
+  profiles, configuration templates, hooks, the sync/check tool and a task
+  contract. It is not an orchestrator and does not replace Paperclip or
+  gitlaw. Every behavior change in DevBase goes through an OpenSpec change;
+  its specs are meta-specifications that consuming projects reference
+  instead of duplicating shared requirements.
+
+  Write OpenSpec artifacts, code, comments and commit messages in English.
+  Secrets belong only in environment variables, never in files, fixtures,
+  logs or examples. Do not weaken required gates; intentional project
+  deviations are recorded in that project's OpenSpec change.
+
+  Planning rules: every change declares owned paths per task, task
+  dependencies, contract/interface changes, acceptance tests and
+  serialization points for shared files or generated artifacts. Tasks are
+  vertical, independently mergeable slices; parallel tasks must have
+  disjoint write sets. Small local fixes may use a minimal record with
+  changed paths and verification; shared behavior changes need full delta
+  specs and design review.
+
+rules:
+  proposal:
+    - State what is out of scope as well as what changes.
+    - Name affected capabilities and consuming-project impact.
+  specs:
+    - Use RFC 2119 keywords and at least one concrete scenario per requirement.
+    - Keep requirements testable and reference synced base revisions for provenance.
+  design:
+    - Record trade-offs and rejected alternatives, especially any network or gate-weakening shortcut.
+  tasks:
+    - Declare owned paths, dependencies, contract, acceptance tests and serialization points per task.
+    - Keep tasks vertical and independently mergeable; sequence shared files under one owner.
+
+operations:
+  apply:
+    guidance:
+      - Read the delta specs, design and tasks before editing.
+      - Verify each task with its stated checks before marking it complete.
+      - Update openspec/changes/devbase-foundation/tasks.md only after checks pass.
+  archive:
+    guidance:
+      - Confirm openspec validate --all passes before and after syncing specs.
+      - Run openspec-verify-change (or opsx verify) as an advisory implementation-vs-artifacts check before archive;
+        fix CRITICAL findings; task full and openspec validate --all remain required; archive requires explicit operator
+        confirmation; do not add a required gate or CI step for verify.

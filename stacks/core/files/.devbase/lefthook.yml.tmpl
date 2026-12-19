@@ -1,0 +1,13 @@
+# Managed by DevBase (profile: core). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+# Deterministic, staged-file-scoped commit checks only. No remote includes
+# and no network access. Generative LLM/OCR review is a separate review
+# stage and is NOT a commit or push hook.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: secret-scan
+      run: gitleaks protect --staged --redact --no-banner
+    - name: whitespace
+      run: git diff --cached --check
+@@HOOK_JOBS@@

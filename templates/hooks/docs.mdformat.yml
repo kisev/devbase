@@ -1,0 +1,4 @@
+# DevBase docs.mdformat component hook jobs (staged files only, deterministic).
+- name: mdformat
+  glob: "*.{md,markdown}"
+  run: mdformat --check {staged_files}

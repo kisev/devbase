@@ -1,0 +1,4 @@
+# Project-owned lefthook entrypoint. Shared jobs live in the locally synced
+# fragment; no remote include is fetched at hook time.
+extends:
+  - .devbase/lefthook.yml

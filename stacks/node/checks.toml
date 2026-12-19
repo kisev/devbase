@@ -1,0 +1,18 @@
+# DevBase executable check contract for the node profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "oxlint"
+component = "node.oxlint"
+tool = "oxlint"
+description = "Lint JavaScript and TypeScript code"
+command = "oxlint ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "oxfmt"
+component = "node.oxfmt"
+tool = "oxfmt"
+description = "Check JavaScript and TypeScript formatting"
+command = "oxfmt --check ."
+tiers = ["fast", "full"]
