@@ -1,0 +1,28 @@
+# DevBase project configuration for @@PROJECT_NAME@@ (source: @@DEVBASE_SOURCE@@).
+# The docs-site template selects core, docs and ci profiles: docs checks lint the
+# Markdown/YAML/TOML content and ci materializes the managed GitHub Actions
+# workflows including devbase-docs-site.yml.
+[devbase]
+profiles = ["core", "docs", "ci"]
+components = []
+exclude_components = []
+source = "@@DEVBASE_SOURCE@@"
+extensions = []
+
+[license]
+copyright_holder = "@@COPYRIGHT_HOLDER@@"
+copyright_year = "@@COPYRIGHT_YEAR@@"
+
+[license.policy]
+allow = []
+deny = []
+
+[overrides]
+exclude = []
+excluded_tools = []
+
+[overrides.paths]
+markdownlint = []
+mdformat = []
+ryl = []
+tombi = []

@@ -1,0 +1,93 @@
+# Bootstrap a docs site
+
+**Language:** English | [Русский](../../ru/how-to/bootstrap-docs-site.md)
+
+The `docs-site` bootstrap template renders a static bilingual VitePress documentation site with the shared DevBase
+common skeleton, selected `core`, `docs` and `ci` profiles and composed `AGENTS.md` rules. Rendering, sync and checks
+are offline; the site uses Node LTS `22.24.0` with `npm` and VitePress `1.6.4`.
+
+## Render the template
+
+From a local DevBase checkout, render the template into a new project directory. Only the supported placeholders
+(`@@PROJECT_NAME@@`, `@@COPYRIGHT_HOLDER@@`, `@@COPYRIGHT_YEAR@@` and `@@DEVBASE_SOURCE@@`) are substituted; `.tmpl`
+suffixes are stripped and existing files are never overwritten without `--force`:
+
+```bash
+python3 scripts/bootstrap.py render docs-site \
+  --project example-docs \
+  --holder "Example Organization" \
+  --year 2026 \
+  --devbase-source ../devbase \
+  --output ../example-docs
+```
+
+The rendered project contains the project-owned skeleton files, the VitePress configuration and bilingual docs under
+`docs/en/` and `docs/ru/`, and a composed `AGENTS.md` with the core and docs-site rules. `package.json` pins
+`vitepress` exactly `1.6.4` and commits `package-lock.json` for `npm`. Bun is not the default and remains
+optional/user-installed only: its metadata is `NOASSERTION` with statically linked LGPL components, so `bun.lock` and
+`bun.lockb` stay unsupported and fail-closed in license policy.
+
+## Install and verify
+
+Run the initial explicit local source sync once with the DevBase source CLI, sync the managed DevBase files, install
+the pinned dependencies with `npm ci`, and run the local checks. DevBase sync and hooks are offline; `npm ci` installs
+from the npm registry and `npm run docs:build` then works offline:
+
+```bash
+cd ../example-docs
+python3 ../devbase/scripts/devbase.py sync --project .
+task dev:sync
+npm ci
+task dev:check
+task fast
+```
+
+`task dev:sync` materializes managed docs checks, the license pack and the `ci` GitHub Actions workflows from the local
+DevBase source. `task dev:check` validates managed files, content fingerprint and gates; `task fast` runs the DevBase
+drift check (`task dev:check`), hook validation, docs lint/format and CI workflow checks. Run `task pre-push` and
+`task full` before merge; `full` includes every selected check plus the static `test` build and `core.license-policy`.
+Rebuild the static output into `docs/.vitepress/dist/` with `npm run docs:build`.
+
+## Edit bilingual pages
+
+Keep the Diátaxis layout in both locales: `tutorials/`, `how-to/`, `reference/` and `explanation/` under `docs/en/`
+and `docs/ru/`. Every page needs its counterpart in the other locale plus a relative language-switch link. Update
+`docs/index.md` (language chooser), `docs/en/index.md` and `docs/ru/index.md` when adding pages. VitePress routes use
+`index.md`; existing `README.md` index trees must be renamed to `index.md` with updated links, because links to
+`README.md` are not rewritten automatically.
+
+Keep locale nav, sidebars, outline/footer labels and local search translations (`provider: 'local'`) in
+`docs/.vitepress/config.ts`. Do not add an `ignoreDeadLinks` bypass or a remote search provider. The base path comes
+from `VITEPRESS_BASE`, then `DOCS_BASE`, defaulting to `/devbase/`, with leading and trailing slashes normalized.
+
+## Build and preview
+
+```bash
+npm run docs:build
+npm run docs:preview
+npm run docs:llms
+```
+
+`docs:build` writes static HTML, assets and local search indexes to `docs/.vitepress/dist/` with no server runtime
+requirement. `docs:preview` and `docs:dev` are local development servers only; VitePress `1.6.4` resolves development
+advisories in Vite 5 and esbuild 0.21, so do not expose them to untrusted networks. `npm run docs:llms` is optional,
+offline and non-blocking: `scripts/generate-llms.mjs` writes `llms.txt` and `llms-full.txt` into
+`docs/.vitepress/dist/` without network access and is not part of `fast`, `pre-push`, `full` or CI deployment.
+
+## Configure GitHub Pages
+
+In repository settings, set Pages source to GitHub Actions. Keep the project-owned caller
+`.github/workflows/docs.yml`; it triggers on push to `main` and `workflow_dispatch` and calls the managed reusable
+workflow `.github/workflows/devbase-docs-site.yml` from the selected `ci` profile (`ci.github` component). Do not edit
+managed workflows or actions by hand. Grant least privilege: caller job `contents: read`, `pages: write`,
+`id-token: write`; managed build job `contents: read`, `pages: read`; deploy job `pages: write`, `id-token: write` in
+the `github-pages` environment. Pin third-party actions and any DevBase workflow/action references to immutable full
+commit SHAs, and keep required checks intact. For a custom domain or user site, set the base path explicitly:
+
+```bash
+DOCS_BASE=/ npm run docs:build
+```
+
+The managed workflow sets `VITEPRESS_BASE` from `actions/configure-pages`, runs `npm ci` and `npm run docs:build`,
+uploads `docs/.vitepress/dist` and reports `page_url`. `core.license-policy` stays authoritative in `pre-push`/`full`
+only (not `fast`) for the committed npm lockfile; never write secrets into docs, fixtures, config or logs.

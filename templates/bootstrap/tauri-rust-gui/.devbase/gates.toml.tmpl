@@ -1,0 +1,80 @@
+# DevBase gate mapping for @@PROJECT_NAME@@.
+# Tauri 2 template: core, ci, Rust and TypeScript component checks stay
+# required and every mapped task appears in full; core.license-policy remains
+# authoritative and runs only in pre-push and full.
+required = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-core-license-policy",
+  "test",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+  "dev:check-typescript-oxlint",
+  "dev:check-typescript-oxfmt-format",
+  "dev:check-typescript-tsc",
+  "dev:check-typescript-vitest",
+]
+
+fast = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-rust-rustfmt",
+  "dev:check-typescript-oxlint",
+  "dev:check-typescript-oxfmt-format",
+  "dev:check-typescript-tsc",
+]
+
+pre-push = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+  "dev:check-typescript-oxlint",
+  "dev:check-typescript-oxfmt-format",
+  "dev:check-typescript-tsc",
+  "dev:check-typescript-vitest",
+]
+
+full = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+  "dev:check-typescript-oxlint",
+  "dev:check-typescript-oxfmt-format",
+  "dev:check-typescript-tsc",
+  "dev:check-typescript-vitest",
+]
+
+[profile_checks]
+"core.sync-check" = "devbase-check"
+"core.lefthook-validate" = "lefthook-validate"
+"core.license-policy" = "dev:check-core-license-policy"
+"ci.actionlint" = "dev:check-ci-actionlint"
+"ci.zizmor" = "dev:check-ci-zizmor"
+"rust.rustfmt" = "dev:check-rust-rustfmt"
+"rust.clippy" = "dev:check-rust-clippy"
+"rust.nextest" = "dev:check-rust-nextest"
+"rust.deny" = "dev:check-rust-deny"
+"typescript.oxlint" = "dev:check-typescript-oxlint"
+"typescript.oxfmt-format" = "dev:check-typescript-oxfmt-format"
+"typescript.tsc" = "dev:check-typescript-tsc"
+"typescript.vitest" = "dev:check-typescript-vitest"

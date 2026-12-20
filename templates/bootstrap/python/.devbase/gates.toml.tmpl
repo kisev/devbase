@@ -1,0 +1,63 @@
+# DevBase gate mapping for @@PROJECT_NAME@@.
+# Covers core, ci and the selected python components; the optional
+# python.pytest check stays absent while python.pytest is excluded.
+required = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-core-license-policy",
+  "dev:check-python-ruff-check",
+  "dev:check-python-ruff-format",
+  "dev:check-python-ty",
+  "dev:check-python-uv-lock",
+  "test",
+]
+
+fast = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-python-ruff-check",
+  "dev:check-python-ruff-format",
+  "dev:check-python-ty",
+  "dev:check-python-uv-lock",
+]
+
+pre-push = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-python-ruff-check",
+  "dev:check-python-ruff-format",
+  "dev:check-python-ty",
+  "dev:check-python-uv-lock",
+]
+
+full = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-python-ruff-check",
+  "dev:check-python-ruff-format",
+  "dev:check-python-ty",
+  "dev:check-python-uv-lock",
+]
+
+[profile_checks]
+"core.sync-check" = "devbase-check"
+"core.lefthook-validate" = "lefthook-validate"
+"core.license-policy" = "dev:check-core-license-policy"
+"ci.actionlint" = "dev:check-ci-actionlint"
+"ci.zizmor" = "dev:check-ci-zizmor"
+"python.ruff-check" = "dev:check-python-ruff-check"
+"python.ruff-format" = "dev:check-python-ruff-format"
+"python.ty" = "dev:check-python-ty"
+"python.uv-lock" = "dev:check-python-uv-lock"

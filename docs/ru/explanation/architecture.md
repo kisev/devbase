@@ -7,22 +7,31 @@ DevBase — тонкий, управляемый спецификациями о
 
 ## Компоненты и пресеты
 
-Компоненты — первичные подключаемые единицы; профили (`core`, `docs`, `shell`, `python`, `rust`, `node`) — пресеты над
-компонентами. Каталог профилей/компонентов централизован в foundation-движке и файлах шаблонов/проверок профиля в
-`stacks/<profile>/`. `core` применяется всегда. Выбор пресета профиля эквивалентен выбору всех его компонентов;
-проекты могут подключать отдельные компоненты через `components` и исключать необязательные через `exclude_components`.
-Обязательные runtime-компоненты (`core.sync`, `core.taskfile`) исключить нельзя. См.
-[Справочник по компонентам](../reference/components.md).
+Компоненты — первичные подключаемые единицы; профили (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`,
+`go`, `ci`, `security`) — аддитивные пресеты над компонентами. Каталог профилей/компонентов централизован в
+foundation-движке и файлах шаблонов/проверок профиля в `stacks/<profile>/`. `core` применяется всегда. Выбор пресета
+профиля эквивалентен выбору всех его компонентов; проекты могут подключать отдельные компоненты через `components` и
+исключать необязательные через `exclude_components`. Обязательные runtime-компоненты (`core.sync`, `core.taskfile`)
+исключить нельзя. Пресет `python` разворачивается в `python.ruff`, `python.ty`, `python.uv` и `python.pytest`; `rust` —
+в `rust.rustfmt`, `rust.clippy`, `rust.nextest` и `rust.deny`; необязательные профили `typescript` и `go` содержат по
+четыре компонента; необязательный `ci` разворачивается в `ci.actionlint`, `ci.zizmor` и `ci.github`; необязательный
+`security` — в компоненты только с проверками `security.secrets` и `security.vulnerabilities`; legacy `node` остаётся
+без изменений. До записи sync и check валидируют итоговый выбор и отклоняют коллизии назначений fail-closed с
+ошибкой, называющей назначение и оба компонента, например `node` вместе с `typescript` на
+`.oxlintrc.json`/`.oxfmtrc.json`. См. [Справочник по компонентам](../reference/components.md) и
+[Стековые профили и предпочтительные зависимости](../reference/stacks.md).
 
 ## Материализация и граница управляемых файлов
 
 Исходные шаблоны, фрагменты хуков и исполняемые проверки находятся только в `stacks/<profile>/` и `templates/hooks/`.
 Активные конфигурационные файлы в корне (`.editorconfig`, `.ryl.toml`, `tombi.toml`, `.markdownlint-cli2.jsonc`,
-`.mdformat.toml`, `ruff.toml`, `ty.toml`, `LICENSE`) — материализованные управляемые файлы из `.devbase/manifest.json`,
-а не исходные шаблоны. DevBase владеет только объявленными управляемыми назначениями; корневые `taskfile.yml`,
-`lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml`, `mise.toml`, исходники, тесты и документация проекта
-остаются проектными. `task dev:sync` записывает управляемые файлы; `task dev:check` сообщает о расхождениях, не меняя
-файлы.
+`.mdformat.toml`, `ruff.toml`, `ty.toml`, `.oxlintrc.json`, `.oxfmtrc.json`, `deny.toml`, `LICENSE`) и выбранные
+управляемые workflow/action `ci.github` (`.github/workflows/devbase-{fast,pre-push,full,security,docs-site}.yml`,
+`.github/actions/devbase-setup/action.yml`) — материализованные управляемые файлы из `.devbase/manifest.json`, а не
+исходные шаблоны. DevBase владеет только
+объявленными управляемыми назначениями; корневые `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml`,
+`.devbase/gates.toml`, `mise.toml`, исходники, тесты и документация проекта остаются проектными. `task dev:sync` записывает
+управляемые файлы; `task dev:check` сообщает о расхождениях, не меняя файлы.
 
 Core не содержит лицензионной логики. Он рендерит универсальные плейсхолдеры `@@CONFIG:<path>@@` из
 `.devbase/config.toml` и материализует объявленные артефакты внешних pack. Лицензионный домен живёт в отдельном pack
@@ -49,7 +58,33 @@ Pack читает `[license.policy]` allow/deny/exceptions из `.devbase/config
 дают ложный зелёный результат; `bun.lock`/`bun.lockb` остаются неподдерживаемыми fail-closed. Суженный вычислитель на
 стандартной библиотеке плюс инвентарь Trivy предпочтительнее Grant/Syft или экосистемных сканеров, чтобы избежать
 разрастания toolchain и держать контракт уровней/SPDX/переопределений в одном месте; новый пин инструмента не
-добавляется. См. [Справочник по политике лицензий](../reference/license-policy.md).
+добавляется. Стековые профили следуют той же permissive/офлайн-границе: Node LTS `22.24.0` с npm — закреплённый
+default TypeScript, Bun необязателен и не закреплён (`NOASSERTION` плюс статически слинкованные компоненты LGPL), а
+Bun-lockfiles остаются fail-closed; Rust `cargo-deny` ограничен офлайн bans/sources и никогда не заменяет
+`core.license-policy`; Go `govulncheck` работает только в `full` с оговоркой о базе уязвимостей/сети; все пины имеют
+явные backend и доказательства чистой установки/базовой линии. См.
+[Стековые профили и предпочтительные зависимости](../reference/stacks.md) и
+[Справочник по политике лицензий](../reference/license-policy.md).
+
+## Необязательный профиль security
+
+Необязательный профиль `security` аддитивен и подключается явно над компонентами только с проверками
+`security.secrets` и `security.vulnerabilities`; один `core` его никогда не выбирает, а dogfooding DevBase хранит
+`profiles = ["core", "ci"]` без security-задач. Обе проверки только для `full`, создают
+`dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`) и
+`dev:check-security-vulnerabilities`
+(`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`),
+сопоставляются в `[profile_checks]` в `full` и не добавляют артефактов, хуков или дублирующего хука секретов;
+существующий staged-хук `secret-scan` в `core.lefthook` остаётся единственным хуком секретов. Проверка секретов
+сохраняет обязательное редактирование и никогда не печатает значения секретов. Проверке уязвимостей нужен отдельно
+подготовленный офлайн-кэш Trivy (`TRIVY_CACHE_DIR` с
+`trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` на онлайн-шаге настройки), и она падает fail-closed
+при отсутствии базы/кэша. Существующие пины `gitleaks = "8.30.1"` и `trivy = "0.77.0"`
+переиспользуются без нового пина, а Trivy `0.77.0` остаётся единственным пином сканера, пока `packs/licenses/` и
+`core.license-policy` остаются авторитетными и неизменными; security-команды никогда не сканируют лицензии и не
+вызывают license pack. Файлы CI workflow и оркестрация кэша остаются границей интеграции `ci-pack`, стековые
+security-проверки принадлежат `stack-expansion`, а профиль security не добавляет CI workflow в core. См.
+[Профиль безопасности и проверки](../reference/security.md).
 
 ## Происхождение и base source
 
@@ -75,12 +110,15 @@ HEAD.
 `base_source.commit` остаётся точным HEAD, а коммит, меняющий только `HEAD` с неизменным содержимым, не создаёт
 `STALE_BASE`.
 
-Движок и хуки никогда не загружают `base_source` или конфигурацию по сети. Будущий необязательный CI pack (не
-поставляемый core в этом изменении) использует контракт копии: без токена проверяет публичный HTTPS URL и полный commit,
-делает checkout точно этого commit в каталог `cache/temp` с ключом из URL и commit, передаёт каталог через
-`--devbase <checkout>` в `dev:check`/`dev:sync` и падает fail-closed при несовпадении commit или отпечатка. CI `sync`
-разрешён только когда пересчитанный отпечаток совпадает с манифестом (согласованный no-op); несовпадение требует явного
-проверенного процесса обновления вместо auto-sync. См. [Справочник по манифесту](../reference/manifest.md).
+Движок и хуки никогда не загружают `base_source` или конфигурацию по сети. Компонент `ci.github` необязательного
+профиля `ci` материализует `.github/actions/devbase-setup/action.yml`, который использует контракт копии: без токена
+проверяет публичный HTTPS URL и полный commit, делает checkout точно этого commit в каталог `cache/temp` с ключом из
+URL и commit, проверяет commit, передаёт каталог через `--devbase <checkout>` в `dev:check`/`dev:sync` и падает
+fail-closed на отсутствующем/legacy/некорректном происхождении или несовпадении commit/отпечатка. Закреплённый CI
+`sync` разрешён только как согласованный no-op, печатающий `No changes`; любое несовпадение или дрейф требует явного
+проверенного процесса обновления вместо auto-sync. Управляемые `.github/workflows/devbase-*.yml` и setup action никогда
+не редактируются вручную, а принадлежащий проекту `.github/workflows/ci.yml` никогда не записывается sync. См.
+[Справочник по манифесту](../reference/manifest.md) и [Справочник CI](../reference/ci.md).
 
 ## Гейты и хуки
 
@@ -88,6 +126,12 @@ HEAD.
 `[profile_checks]` задаче в `full`; это включает `dev:check-core-license-policy` для выбранного компонента
 `core.license-policy`. `fast`, `pre-push` и `full` разделяют проверки без удаления обязательных; `full` обязателен перед
 merge. Проверка политики лицензий относится только к `pre-push`/`full` и не является проверкой `fast`; у неё нет
-staged-хука `pre-commit`. Хуки коммита детерминированы и ограничены файлами; генеративное ревью LLM/OCR выполняется на
-отдельном этапе и никогда как блокирующий хук `pre-commit` или `pre-push`. См.
+staged-хука `pre-commit`. Выбранные проверки `ci.actionlint`/`ci.zizmor` обязательны в `fast`/`full`, сопоставляются
+с `dev:check-ci-actionlint`/`dev:check-ci-zizmor`, опираются на обязательные неисключаемые инструменты и офлайн-хуки с
+ограничением по файлам, а `ghalint` — только необязательная рекомендация. Проверки отдельного необязательного профиля
+security работают только в `full` без хука, а граница его security workflow `ci-pack` использует только сгенерированные
+задачи с явным офлайн-кэшем Trivy и никогда не дублирует `core.license-policy`; никакой security workflow не является
+частью core или профиля. Docs-site workflow собирает статический вывод Node LTS/npm для Pages без
+пина Bun, core-пина VitePress или серверного runtime. Хуки коммита детерминированы и ограничены файлами; генеративное
+ревью LLM/OCR выполняется на отдельном этапе и никогда как блокирующий хук `pre-commit` или `pre-push`. См.
 [Справочник по гейтам](../reference/gates.md).

@@ -27,8 +27,10 @@ stale; changed base content or an explicit base-source update does.
    diagnostic `base_revision` in one reviewable manifest diff. Use `task dev:sync -- --resolve overwrite` only for intentional
    resolution of local-edit conflicts. In CI, sync is permitted only when the recomputed fingerprint matches the
    manifest; a mismatch fails closed and requires the explicit reviewed update flow (local sync or a dedicated update
-   pull request), never auto-sync. CI setup checks out the exact public HTTPS `base_source.commit` with no token into
-   a cache/temp directory and passes `--devbase <checkout>` to `dev:check`/`dev:sync`. The engine and hooks never fetch
+   pull request), never auto-sync. The optional `ci` profile's `devbase-setup` action checks out the exact public HTTPS
+   `base_source.commit` with no token into a URL+commit keyed cache/temp directory and passes `--devbase <checkout>` to
+   `dev:check`/`dev:sync`; managed `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are
+   never hand-edited and project-owned `.github/workflows/ci.yml` is never written. The engine and hooks never fetch
    the base source or configuration over the network.
 5. Re-run `task dev:measure` and the project gates (including the license policy check in `pre-push`/`full` with its
    offline Python `.venv`/Rust cargo cache prerequisites), then commit the reviewed diff. Rollback is a normal

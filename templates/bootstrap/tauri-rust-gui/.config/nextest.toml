@@ -1,0 +1,9 @@
+# Project-owned cargo-nextest configuration. The rust.nextest check runs
+# `cargo nextest run`; keep tests local and network-free.
+[profile.default]
+fail-fast = true
+retries = 0
+
+[profile.ci]
+fail-fast = false
+retries = 1

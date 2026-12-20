@@ -1,0 +1,49 @@
+# Site configuration
+
+**Language:** English | [Русский](../../ru/reference/site-config.md)
+
+## VitePress configuration
+
+The static site is configured in `docs/.vitepress/config.ts` with VitePress `1.6.4`.
+
+- **Base path:** `VITEPRESS_BASE` (GitHub Pages `actions/configure-pages`), then `DOCS_BASE`, defaulting to
+  `/devbase/`; the normalized base gets leading and trailing slashes.
+- **Locales:** `en` (`/en/`, `en-US`, `English`) and `ru` (`/ru/`, `ru-RU`, `Русский`), each with localized nav,
+  sidebar, outline, page-footer (`docFooter`) and footer labels.
+- **Diátaxis navigation:** tutorials, how-to guides, reference and explanation in both locales.
+- **Search:** local VitePress search (`provider: 'local'`) with English and Russian translations; no remote search
+  service is required.
+- **Language switch:** VitePress locale switching is enabled, and every Markdown page carries an explicit relative
+  counterpart link in its header.
+- **Dead links:** links are checked by default; the configuration does not use an `ignoreDeadLinks` bypass.
+- **Output:** `npm run docs:build` writes static HTML, assets and local search indexes to `docs/.vitepress/dist/` with
+  no server runtime requirement.
+
+## `README.md` and `index.md`
+
+VitePress maps a directory `index.md` to that directory's route (`/en/`, `/ru/`). Existing documentation trees that
+use `README.md` as the locale index must either rename it to `index.md` and update links, or link to the rewritten
+route; plain links to `README.md` are not rewritten automatically. This template uses `docs/en/index.md` and
+`docs/ru/index.md`; common skeleton `README.md` pages remain ordinary project documentation.
+
+## Package scripts
+
+- `docs:dev`: start the local VitePress development server.
+- `docs:build`: build the static site into `docs/.vitepress/dist/`.
+- `docs:preview`: preview the built static site locally.
+- `docs:llms`: optionally and deterministically generate `llms.txt` and `llms-full.txt` from local docs content.
+
+The optional `docs:llms` helper reads only local `docs/en` and `docs/ru` Markdown, uses Node built-in modules, performs
+no network request and is not part of required gates or CI deployment.
+
+## Runtime, framework and license notes
+
+`package.json` pins `vitepress` exactly to `1.6.4`; `package-lock.json` (`lockfileVersion` 3) is the committed lockfile
+for Node LTS `22.24.0` with `npm`. Bun is optional/user-installed only and is not pinned or used by default: its
+license metadata is `NOASSERTION` and its distribution includes statically linked LGPL components, which conflicts
+with the permissive-only policy and stays fail-closed in license policy. Fumadocs, Docusaurus and Electron are not
+shipped or configured; VitePress is the static Markdown framework. Installed dependencies remain permissive and
+`core.license-policy` is the authoritative offline license gate in `pre-push`/`full`; there is no duplicate license
+helper scheme. VitePress `1.6.4` resolves Vite 5 and esbuild 0.21 with known development/preview-server advisories
+reported by `npm audit` (severity counts depend on the advisory database snapshot); keep `docs:dev` and `docs:preview`
+local and treat the static build as the production artifact.

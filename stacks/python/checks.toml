@@ -24,3 +24,19 @@ tool = "ty"
 description = "Type-check Python code with ty"
 command = "ty check ."
 tiers = ["fast", "full"]
+
+[[checks]]
+id = "uv-lock"
+component = "python.uv"
+tool = "uv"
+description = "Check uv lockfile is up to date"
+command = "uv lock --check"
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "pytest"
+component = "python.pytest"
+tool = "pytest"
+description = "Run Python tests with pytest"
+command = "uv run pytest"
+tiers = ["pre-push", "full"]

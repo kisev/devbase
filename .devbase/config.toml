@@ -1,5 +1,5 @@
 [devbase]
-profiles = ["core"]
+profiles = ["core", "ci"]
 components = [
   "docs.ryl",
   "docs.tombi",

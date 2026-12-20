@@ -1,0 +1,22 @@
+//! Command-line entry point for @@PROJECT_NAME@@.
+
+use clap::Parser;
+
+/// CLI scaffold for @@PROJECT_NAME@@.
+#[derive(Debug, Parser)]
+#[command(name = "@@PROJECT_NAME@@", version, about = "Rust CLI starter")]
+struct Cli {
+    /// Name to greet
+    #[arg(long, default_value = "world")]
+    name: String,
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let name = cli.name.trim();
+    if name.is_empty() {
+        println!("Hello, world!");
+    } else {
+        println!("Hello, {name}!");
+    }
+}

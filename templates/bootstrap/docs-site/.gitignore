@@ -1,0 +1,9 @@
+# VitePress static build and local dependency output.
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+docs/.vitepress/.temp/
+
+# Local tool and editor scratch files.
+*.log
+.DS_Store

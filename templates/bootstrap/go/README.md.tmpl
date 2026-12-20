@@ -1,0 +1,124 @@
+# @@PROJECT_NAME@@
+
+Standard-library Go CLI project bootstrapped with DevBase from the local source:
+
+`@@DEVBASE_SOURCE@@`
+
+The starter uses the standard-library `flag` package for command-line parsing and `testing` for unit tests; it has no
+third-party runtime dependencies.
+
+Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
+materialized as `LICENSE` by the `core.license` component.
+
+## Quick start
+
+```bash
+task dev:sync -- --dry-run
+task dev:sync
+task dev:check
+task test
+task fast
+```
+
+`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` materializes DevBase-managed files
+for the selected `core`, `ci` and `go` profiles, including `LICENSE`, `.editorconfig`, `.devbase/` fragments, the
+managed GitHub workflows/action and the Go check tasks. `task dev:check` verifies managed files, content fingerprint,
+the license configuration and gates. Never hand-edit managed files; change DevBase or project configuration and
+re-sync. The root `.github/workflows/ci.yml` caller stays project-owned and is never written by sync.
+
+The project pins Go `1.27.5`, `staticcheck` `2026.2.2` and govulncheck `1.11.0`
+(`go:golang.org/x/vuln/cmd/govulncheck`) in `mise.toml`, together with the core tooling (`task`, `lefthook`, `python`,
+`gitleaks`, `trivy`) and the ci tools (`"aqua:rhysd/actionlint"` `1.7.12`, `"aqua:zizmorcore/zizmor"` `1.33.1`).
+
+## Layout
+
+- `go.mod` — project-owned Go module definition; the module path is `example.com/@@PROJECT_NAME@@` and the language
+  version is pinned to Go `1.27.5`. There is no `require` block in the starter.
+- `cmd/app/main.go` — thin CLI entry point that passes `os.Args[1:]` and `os.Stdout` to `internal/app`.
+- `internal/app/app.go` — reusable application package with `Greeting` and `Run`; CLI parsing uses only the
+  standard-library `flag` package (`--name`, default `world`).
+- `internal/app/app_test.go` — unit tests using only the standard-library `testing` package (including unknown-flag
+  exit code 2).
+- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
+  project-owned configuration and documentation; the root entrypoints include or extend local managed fragments.
+
+## Verification and gates
+
+The `go` profile selects `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`:
+
+| Task | Command |
+| --- | --- |
+| `task dev:check-go-gofmt` | `test -z "$(gofmt -l .)"` |
+| `task dev:check-go-vet` | `go vet ./...` |
+| `task dev:check-go-staticcheck` | `staticcheck ./...` |
+| `task dev:check-go-govulncheck` | `govulncheck ./...` |
+| `task test` | `go test ./...` |
+| `task fast` | sync check, hook validation, CI checks, `gofmt`, `go vet` and `staticcheck` |
+| `task pre-push` | fast checks plus `test` and the license policy check |
+| `task full` | pre-push checks plus `govulncheck` and every required check |
+
+`task full` is mandatory before merge and maps every selected component check under `[profile_checks]` in
+`.devbase/gates.toml`: `core.sync-check`, `core.lefthook-validate`, `core.license-policy`, `ci.actionlint`,
+`ci.zizmor`, `go.gofmt`, `go.vet`, `go.staticcheck` and `go.govulncheck` (`dev:check-go-govulncheck`). The
+`dev:check-core-license-policy` task stays in `pre-push`/`full` only and never appears in `fast`; the CI checks stay in
+`fast`/`full`; `go.govulncheck` stays in `full` only. Security components are optional and belong to a separate pack,
+not to this starter.
+
+## Formatting, vet and staticcheck
+
+- Run `gofmt -l .` to check formatting and `gofmt -w .` to format local changes; the `go.fmt` hook runs `gofmt` on
+  staged `*.go` files only.
+- Run `go vet ./...` and `staticcheck ./...` from the module root. The starter uses both tools' default checks without a
+  DevBase-managed Go configuration file; add a project-owned `staticcheck.conf` or extra vet flags only when the project
+  records that deviation in its OpenSpec change.
+- Keep `gofmt`, `go vet` and `staticcheck` in the `fast` and `pre-push` paths; do not silence or bypass findings without
+  an explicit reviewed override.
+
+## govulncheck and offline database caveat
+
+`govulncheck ./...` runs only in `full`, never in `fast`, `pre-push` or a commit hook. By default it consults the Go
+vulnerability database, so a clean run may require network access or a locally available database/cache. In offline or
+air-gapped environments, provide a pre-populated module cache and local vulnerability database (for example through
+`govulncheck`'s `-db` option or an internal mirror) before running the check. An unreachable vulnerability database is a
+failure, never a passing scan: fail the check or document an explicit, reviewed offline exception. Offline unit fixtures
+never invoke `govulncheck` and require no network access or module download.
+
+## License policy
+
+- `core.license-policy` is the authoritative dependency license gate
+  (`task dev:check-core-license-policy`, `python3 .devbase/devbase.py licenses --project .`). It reads `go.mod` and
+  `go.sum` metadata offline and fails closed on denied or unknown licenses; keep module metadata available in the local
+  module cache when dependencies are added.
+- `[license.policy] allow` and `deny` in `.devbase/config.toml` are empty by default. Project overrides must be
+  explicit, reviewed and recorded in the project's OpenSpec change.
+- All selected tools and dependencies must remain permissively licensed and pinned in `mise.toml`; never weaken,
+  duplicate or bypass `core.license-policy`.
+- Never commit secrets or tokens in source, tests, fixtures, examples or logs; secrets belong only in environment
+  variables.
+
+## Preferred Go dependencies
+
+Prefer the Go standard library first and keep the dependency graph minimal:
+
+- Use the standard-library `flag` package for CLI parsing by default. Do not add a third-party CLI framework (`cobra`,
+  `pflag`, `urfave/cli`, `kong`) unless the project records why the standard library is insufficient.
+- Add a third-party module only when the standard library cannot meet the requirement, pin an exact module version in
+  `go.mod` and `go.sum`, and verify its license passes `task dev:check-core-license-policy`.
+- Keep `gofmt`, `go vet`, `staticcheck` and `govulncheck` as tooling dependencies from `mise.toml`, not runtime
+  dependencies of the application. Hooks and unit tests must stay local, deterministic and offline.
+
+## Commit convention
+
+Every commit in this project follows Conventional Commits 1.0.0:
+
+`<type>[optional scope]: <description>`
+
+- Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- Optional scope: write it in parentheses, for example `feat(sync): ...`.
+- Description: concise, imperative English (for example `add`, not `added`), with no trailing period.
+- Optional body and footer(s): separate them from the description with a blank line.
+- Breaking changes: mark them with `!` after the type or scope before the colon and/or a `BREAKING CHANGE:` footer.
+- Secrets and history: commit messages must not contain secrets, tokens or credentials; never rewrite existing
+  history (no history rewriting).
+- The rule is a documented convention only, not a new required gate, hook or tool; create commits only on an explicit
+  operator command.

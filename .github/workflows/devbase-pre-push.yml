@@ -1,0 +1,31 @@
+# Managed by DevBase (profile: ci). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+name: DevBase pre-push
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devbase-pre-push-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-push:
+    name: Pre-push checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup DevBase
+        uses: ./.github/actions/devbase-setup  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+      - name: Run pre-push gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          task pre-push

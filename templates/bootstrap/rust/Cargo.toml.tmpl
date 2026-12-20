@@ -1,0 +1,21 @@
+# Project-owned Cargo manifest for @@PROJECT_NAME@@.
+# Dependency license policy is owned by core.license-policy; review every
+# dependency before adding it and keep all pins permissive.
+
+[package]
+name = "@@PROJECT_NAME@@"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Rust CLI starter for @@PROJECT_NAME@@"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Preferred CLI parser: clap with derive, licensed MIT OR Apache-2.0.
+clap = { version = "4.6.10", features = ["derive"] }
+# Preferred additions after license review: anyhow for binary error context,
+# thiserror for typed library error enums and serde with derive for structured
+# data formats.
+
+[dev-dependencies]

@@ -1,0 +1,39 @@
+# Docs architecture
+
+**Language:** English | [Русский](../../ru/explanation/architecture.md)
+
+The documentation site is a thin static artifact built from Markdown by VitePress `1.6.4` on Node LTS `22.24.0` with
+`npm`.
+
+## Source to site flow
+
+1. `docs/index.md` is the language chooser; `docs/en/` and `docs/ru/` hold Diátaxis pages in `tutorials/`, `how-to/`,
+   `reference/` and `explanation/` with a counterpart and language-switch link on every page.
+2. `docs/.vitepress/config.ts` defines locales, localized navigation, sidebars, local search and the GitHub Pages base
+   path (`VITEPRESS_BASE`, then `DOCS_BASE`, defaulting to `/devbase/`).
+3. `npm run docs:build` renders static HTML, assets and local search indexes into `docs/.vitepress/dist/`.
+4. The project-owned `.github/workflows/docs.yml` calls the managed `.github/workflows/devbase-docs-site.yml` workflow
+   from `ci`/`ci.github`; the managed workflow uploads `docs/.vitepress/dist/` as the Pages artifact and deploys it,
+   reporting `page_url`.
+
+## Offline boundary
+
+Hooks and DevBase sync/check operations are offline. Building after `npm ci` uses only local dependencies and content;
+no network is needed during `docs:build`. `npm ci` itself installs from the npm registry in CI or local development.
+The optional `npm run docs:llms` script derives `llms.txt` and `llms-full.txt` only from local `docs/en` and `docs/ru`
+Markdown files and never changes required gates.
+
+## Runtime and framework choice
+
+Node LTS `22.24.0` with `npm` and `package-lock.json` is the default runtime and package manager. Bun is
+optional/user-installed only and is not pinned or used: its license metadata is `NOASSERTION` and its distribution
+includes statically linked LGPL components, which conflicts with the permissive-only tool policy and stays fail-closed
+in license policy. Fumadocs, Docusaurus and Electron are rejected and not shipped; VitePress is the static Markdown
+framework. The site has no server runtime requirement in production.
+
+## License and gates
+
+`core.license-policy` remains the authoritative offline dependency license gate and runs only in `pre-push`/`full`,
+never in `fast`. `full` remains the mandatory merge gate with every selected core, docs and ci check mapped under
+`[profile_checks]`. Commits follow Conventional Commits 1.0.0 from the composed core agent rules and are created only
+on an explicit operator command.

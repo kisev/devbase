@@ -9,11 +9,10 @@ weakening the checks required before merge.
 
 ### Requirement: Verification is partitioned into three tiers
 
-Every consuming project MUST map its checks into `fast`, `pre-push` and `full` tiers. Every check that was required
-before adoption MUST remain in at least one tier, and `full` MUST contain the complete gate required before merge. The
-`core.license-policy` check MUST be mapped to `pre-push` and `full` only; it MUST NOT run in `fast`, and its missing
-`.venv`/cargo metadata prerequisite errors occur only in `pre-push`/`full`. A later security CI stage MAY invoke the
-same `dev:check-core-license-policy` task without changing its policy semantics.
+Every consuming project MUST map its checks into `fast`, `pre-push` and `full` tiers. Every check required before
+adoption MUST remain in at least one tier, and `full` MUST contain the complete pre-merge gate. The
+`core.license-policy` check MUST be mapped to `pre-push` and `full` only, MUST NOT run in `fast`, and a later security
+CI stage MAY invoke its task without changing policy semantics.
 
 #### Scenario: Heavy check moves to full tier
 
@@ -30,6 +29,13 @@ same `dev:check-core-license-policy` task without changing its policy semantics.
 
 - **WHEN** `core.license-policy` is selected and the generated gate mapping is inspected
 - **THEN** `dev:check-core-license-policy` appears in `pre-push` and `full` and does not appear in `fast`
+
+#### Scenario: License policy prerequisites and security reuse stay scoped
+
+- **WHEN** `.venv` or cargo metadata prerequisites for the license policy are missing, or a later security CI stage
+  invokes `dev:check-core-license-policy`
+- **THEN** prerequisite errors occur only in `pre-push`/`full` and the later invocation keeps the same license policy
+  semantics
 
 ### Requirement: Commit hooks are deterministic and file-scoped
 

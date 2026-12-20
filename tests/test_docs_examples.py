@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,33 +31,36 @@ PLANNING = EN / "explanation" / "planning-rules.md"
 LOCALIZED_PAGES = [
     "tutorials/getting-started.md",
     "how-to/adopt-components.md",
+    "how-to/bootstrap-docs-site.md",
+    "how-to/bootstrap-project.md",
     "how-to/choose-license-policy.md",
+    "how-to/configure-ci.md",
     "how-to/dogfood-devbase.md",
     "how-to/install-toolchain.md",
     "how-to/manage-drift.md",
     "how-to/measure-gates.md",
     "how-to/update-base.md",
     "reference/baseline.md",
+    "reference/bootstrap.md",
+    "reference/changelog.md",
+    "reference/ci.md",
     "reference/cli.md",
     "reference/components.md",
     "reference/config.md",
+    "reference/docs-site.md",
     "reference/gates.md",
     "reference/license-policy.md",
     "reference/manifest.md",
+    "reference/security.md",
+    "reference/skill.md",
+    "reference/stacks.md",
     "reference/toolchain.md",
     "explanation/architecture.md",
     "explanation/governance.md",
     "explanation/planning-rules.md",
 ]
 
-REMOVED_EXPANSION_PAGES = [
-    "how-to/bootstrap-project.md",
-    "how-to/configure-ci.md",
-    "reference/bootstrap.md",
-    "reference/ci.md",
-    "reference/security.md",
-    "reference/stacks.md",
-]
+REMOVED_EXPANSION_PAGES: list[str] = []
 
 PROJECT_OWNED_FILES = {
     "README.md": "# Fixture project\n\nThis file is project-owned and must never be rewritten by sync.\n",
@@ -222,6 +226,8 @@ class DocumentationContentTest(unittest.TestCase):
             cleaned = re.sub(r"`[^`]*`", "", line)
             for match in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", cleaned):
                 targets.append(match.group(1).strip())
+            for match in re.finditer(r"""<a\s+[^>]*href=["']([^"']+)["']""", cleaned):
+                targets.append(match.group(1).strip())
         return targets
 
     def _assert_local_links_resolve(self, path):
@@ -273,16 +279,52 @@ class DocumentationContentTest(unittest.TestCase):
         self.assertIn("taskfile.yml", readme)
         self.assertIn("packs/licenses/", readme)
         for needle in (
-            "typescript",
             "bootstrap",
-            "docs-site",
             "tauri",
-            "actionlint",
-            "zizmor",
             "core.secrets",
             "core.vulnerabilities",
         ):
             self.assertNotIn(needle, lower, f"removed expansion needle {needle!r} in README")
+        for needle in (
+            "typescript",
+            "python.uv",
+            "python.pytest",
+            "rust.nextest",
+            "rust.deny",
+            "typescript.oxlint",
+            "typescript.vitest",
+            "go.fmt",
+            "govulncheck",
+            "node lts",
+            "npm",
+            "bun",
+            "noassertion",
+            "lgpl",
+            "bun.lock",
+            "colliding",
+            "cargo-deny",
+            "reference/stacks.md",
+            "conventional commits",
+            "ci",
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "actionlint",
+            "zizmor",
+            "ghalint",
+            "aqua:rhysd/actionlint",
+            "1.7.12",
+            "aqua:zizmorcore/zizmor",
+            "1.33.1",
+            "devbase-setup",
+            "ci.yml",
+            "security",
+            "docs-site",
+            "major.minor.patch",
+            "major.minor",
+            "full commit sha",
+        ):
+            self.assertIn(needle, lower, f"stack-expansion needle {needle!r} missing from README")
         self.assertNotIn("Task" + "file.yml", readme)
         self._assert_local_links_resolve(README)
 
@@ -462,7 +504,6 @@ class DocumentationContentTest(unittest.TestCase):
                 "ci.zizmor",
                 "dev:check-ci-actionlint",
                 "dev:check-ci-zizmor",
-                "typescript",
                 "scripts/bootstrap.py",
                 "tauri",
                 "docs-site",
@@ -565,10 +606,25 @@ class DocumentationContentTest(unittest.TestCase):
                 "shell.shfmt",
                 "python.ruff",
                 "python.ty",
+                "python.uv",
+                "python.pytest",
                 "rust.rustfmt",
                 "rust.clippy",
+                "rust.nextest",
+                "rust.deny",
                 "node.oxlint",
                 "node.oxfmt",
+                "typescript.oxlint",
+                "typescript.oxfmt",
+                "typescript.tsc",
+                "typescript.vitest",
+                "go.fmt",
+                "go.vet",
+                "go.staticcheck",
+                "go.govulncheck",
+                "ci.actionlint",
+                "ci.zizmor",
+                "ci.github",
             ):
                 self.assertIn(
                     component_id, text, f"component id {component_id!r} must be documented"
@@ -576,15 +632,6 @@ class DocumentationContentTest(unittest.TestCase):
             for removed_component in (
                 "core.secrets",
                 "core.vulnerabilities",
-                "python.uv",
-                "python.pytest",
-                "rust.nextest",
-                "rust.deny",
-                "typescript.oxlint",
-                "go.fmt",
-                "ci.actionlint",
-                "ci.zizmor",
-                "ci.github",
             ):
                 self.assertNotIn(removed_component, text)
             self.assertNotIn("node.prettier", text)
@@ -608,8 +655,15 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertNotIn("pypi:mypy", text)
 
         combined_owned = "\n".join(read(path) for path in self._all_docs())
-        self.assertNotIn("mypy", combined_owned.lower())
-        self.assertNotIn("pypi:mypy", combined_owned.lower())
+        combined_owned_lower = combined_owned.lower()
+        for stale_python_alternative in (
+            "python.mypy",
+            "pypi:mypy",
+            "dev:check-python-mypy",
+            "python.pyright",
+            "pypi:pyright",
+        ):
+            self.assertNotIn(stale_python_alternative, combined_owned_lower)
         self.assertNotIn("docs.yamllint", combined_owned.lower())
         self.assertNotIn("dev:check-docs-yamllint", combined_owned.lower())
         self.assertNotIn("pypi:yamllint", combined_owned.lower())
@@ -623,20 +677,20 @@ class DocumentationContentTest(unittest.TestCase):
         for expansion in (
             "core.secrets",
             "core.vulnerabilities",
-            "ci.actionlint",
-            "ci.zizmor",
-            "typescript.oxlint",
-            "typescript.oxfmt",
-            "typescript.tsc",
-            "typescript.vitest",
-            "go.fmt",
-            "go.vet",
-            "go.staticcheck",
-            "go.govulncheck",
-            "scripts/bootstrap.py",
-            "skills/devbase",
+            "core.security",
+            "future optional ci pack",
+            "not shipped by core in this change",
+            "будущий необязательный ci pack",
+            "будущим необязательным ci pack",
+            "local-only setup",
+            "setup does not fetch",
+            "no remote base source is fetched",
+            "ghalint is required",
+            "ghalint is pinned",
         ):
             self.assertNotIn(expansion, combined_owned.lower())
+        self.assertIn("skills/devbase/skill.md", combined_owned.lower())
+        self.assertIn("scripts/bootstrap.py render docs-site", combined_owned)
         for path in (
             GETTING_STARTED,
             RU_GETTING_STARTED,
@@ -698,6 +752,12 @@ class DocumentationContentTest(unittest.TestCase):
             "--devbase <checkout>",
             "no token",
             "auto-sync",
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "devbase-setup",
+            "ci.yml",
+            "No changes",
         ):
             self.assertIn(needle, flat(config_page))
         config_example = tomllib.loads(
@@ -767,6 +827,14 @@ class DocumentationContentTest(unittest.TestCase):
             "cargo fetch --locked",
             "unsupported_manifests",
             "inventory_manifests",
+            "ci.actionlint",
+            "ci.zizmor",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "ci.github",
+            "devbase-setup",
+            "ci.yml",
+            "No changes",
         ):
             self.assertIn(needle, flat(cli_page))
         self.assertNotIn("python3 .devbase/devbase.py licenses", cli_page)
@@ -798,6 +866,12 @@ class DocumentationContentTest(unittest.TestCase):
             "dev:check-docs-ryl-format",
             "dev:check-python-ty",
             "selected component check",
+            "ci.actionlint",
+            "ci.zizmor",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "ghalint",
+            "optional guidance",
         ):
             self.assertIn(needle, flat(gates_page))
         for removed in (
@@ -805,11 +879,11 @@ class DocumentationContentTest(unittest.TestCase):
             "core.vulnerabilities",
             "dev:check-core-secrets",
             "dev:check-core-vulnerabilities",
-            "ci.actionlint",
-            "ci.zizmor",
-            "ghalint",
+            "ghalint is required",
+            "ghalint is pinned",
+            "ghalint replaces",
         ):
-            self.assertNotIn(removed, gates_page)
+            self.assertNotIn(removed, gates_page.lower())
 
         manifest_page = read(EN / "reference" / "manifest.md")
         for needle in (
@@ -841,8 +915,10 @@ class DocumentationContentTest(unittest.TestCase):
             "cache/temp",
             "--devbase <checkout>",
             "no token",
-            "future optional CI pack",
-            "not shipped by core",
+            "ci.github",
+            "devbase-setup",
+            "ci.yml",
+            "No changes",
             "auto-sync",
             "STALE_BASE",
             "diagnostic",
@@ -882,32 +958,73 @@ class DocumentationContentTest(unittest.TestCase):
             "ryl format --check .",
             '"npm:oxlint"',
             '"npm:oxfmt"',
-            "clean environment",
-            "binary",
-            "ty.toml",
-            ".devbase",
-            "permissive",
-        ):
-            self.assertIn(needle, flat(toolchain_page))
-        for removed in (
             'uv = "0.14.0"',
             '"pipx:pytest" = "9.2.0"',
             'cargo-nextest = "0.9.154"',
             'cargo-deny = "0.22.3"',
             '"npm:typescript" = "7.1.2"',
             '"npm:vitest" = "5.1.2"',
-            '"npm:vitepress" = "1.6.4"',
             'go = "1.27.5"',
             'staticcheck = "2026.2.2"',
-            'actionlint = "1.7.12"',
-            'zizmor = "1.33.1"',
-            '"npm:@tauri-apps/cli" = "2.13.1"',
+            '"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"',
+            "Apache-2.0 OR MIT",
+            "MIT OR Apache-2.0",
+            "BSD-3-Clause",
             "NOASSERTION",
             "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "Node LTS",
+            "package-lock.json",
+            "collision",
+            ".oxlintrc.json",
+            ".oxfmtrc.json",
+            "[bans]",
+            "[sources]",
+            "core.license-policy",
+            "govulncheck",
+            "-db",
+            "clean environment",
+            "binary",
+            "ty.toml",
+            ".devbase",
+            "permissive",
+            "Baseline",
+            "offline",
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            "aqua:rhysd/actionlint",
+            "aqua:zizmorcore/zizmor",
+            "actionlint",
+            "zizmor",
+            "ghalint",
+            "optional guidance",
+            "Both checks run in `fast` and `full`",
+            "no `bun`, VitePress or ghalint core pin",
+            "MIT",
+        ):
+            self.assertIn(needle, flat(toolchain_page))
+        for removed in (
+            '"npm:vitepress" = "1.6.4"',
+            'actionlint = "1.7.12"',
+            'zizmor = "1.33.1"',
             "pypi:mypy",
             "npm:prettier",
+            'bun = "',
         ):
             self.assertNotIn(removed, toolchain_page)
+        for needle in (
+            '"npm:@tauri-apps/cli" = "2.13.1"',
+            "tauri-rust-gui",
+            "tauri-build",
+            "TAURI_SIGNING_PRIVATE_KEY",
+            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+            "core:default",
+            "deny-by-default",
+            "VitePress `1.6.4`",
+            "ci-pack",
+        ):
+            self.assertIn(needle, flat(toolchain_page), f"{needle!r} missing from toolchain page")
 
         license_reference = read(EN / "reference" / "license-policy.md")
         ru_license_reference = read(RU / "reference" / "license-policy.md")
@@ -1084,7 +1201,10 @@ class DocumentationContentTest(unittest.TestCase):
             "never fetch",
             "explicit reviewed update flow",
             "auto-sync",
-            "future optional CI pack",
+            "optional `ci` profile",
+            "devbase-setup",
+            "No changes",
+            "ci.yml",
         ):
             self.assertIn(needle, flat(read(GETTING_STARTED)), f"{needle!r} missing from tutorial")
         en_tutorial = read(GETTING_STARTED).lower()
@@ -1105,7 +1225,14 @@ class DocumentationContentTest(unittest.TestCase):
                 "core.license",
                 "core.license-policy",
                 "dev:check-core-license-policy",
-                'profiles = ["core"]',
+                'profiles = ["core", "ci"]',
+                "ci.actionlint",
+                "ci.zizmor",
+                "dev:check-ci-actionlint",
+                "dev:check-ci-zizmor",
+                "ci.github",
+                ".github/actions/devbase-setup/action.yml",
+                "No changes",
                 "LICENSE",
                 "[license]",
                 "packs/licenses/",
@@ -1125,16 +1252,10 @@ class DocumentationContentTest(unittest.TestCase):
             for removed in (
                 "core.secrets",
                 "core.vulnerabilities",
-                "ci.actionlint",
-                "ci.zizmor",
                 "dev:check-core-secrets",
                 "dev:check-core-vulnerabilities",
-                "dev:check-ci-actionlint",
-                "dev:check-ci-zizmor",
-                'profiles = ["core", "ci"]',
             ):
                 self.assertNotIn(removed, text)
-            self.assertNotIn('profiles = ["core", "ci"]', text)
             self.assertNotIn("python3 .devbase/devbase.py licenses", text)
         for needle in (
             "outdated",
@@ -1227,6 +1348,23 @@ class DocumentationContentTest(unittest.TestCase):
             "sync does not manage",
             "pre-push",
             "full",
+            "Conventional Commits 1.0.0",
+            "Commit conventions",
+            "[commits.md](../../../templates/planning-rules/commits.md)",
+            "never rewritten",
+            "explicit operator command",
+            "not a new required task, hook, CI check or tool",
+            'profiles = ["core", "ci"]',
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "devbase-setup",
+            "ci.yml",
+            "No changes",
+            "major.minor.patch",
+            "major.minor",
         ):
             self.assertIn(
                 needle, flat(governance), f"{needle!r} missing from governance explanation"
@@ -1234,12 +1372,8 @@ class DocumentationContentTest(unittest.TestCase):
         for removed in (
             "core.secrets",
             "core.vulnerabilities",
-            "ci.actionlint",
-            "ci.zizmor",
             "dev:check-core-secrets",
             "dev:check-core-vulnerabilities",
-            "dev:check-ci-actionlint",
-            "dev:check-ci-zizmor",
         ):
             self.assertNotIn(removed, governance)
         self.assertNotIn("python3 .devbase/devbase.py licenses", governance)
@@ -1265,6 +1399,10 @@ class DocumentationContentTest(unittest.TestCase):
             "sync does not manage",
             "task full",
             "openspec validate --all",
+            "conventional commits 1.0.0",
+            "commits.md",
+            "commit conventions",
+            "no new required gate, hook or tool",
             "../../../templates/planning-rules/",
         ):
             self.assertIn(
@@ -1402,6 +1540,1485 @@ class DocumentationContentTest(unittest.TestCase):
             "operator",
         ):
             self.assertIn(needle, foundation_spec, f"foundation spec missing {needle!r}")
+
+    def test_conventional_commits_rule_is_documented_copyable_and_gate_free(self):
+        fragment = ROOT / "templates" / "planning-rules" / "commits.md"
+        self.assertTrue(fragment.is_file(), f"missing commit convention fragment: {fragment}")
+        fragment_text = read(fragment)
+        fragment_flat = flat(fragment_text)
+        commit_types = (
+            "feat",
+            "fix",
+            "docs",
+            "style",
+            "refactor",
+            "perf",
+            "test",
+            "build",
+            "ci",
+            "chore",
+            "revert",
+        )
+        for needle in (
+            "Conventional Commits 1.0.0",
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "imperative English",
+            "MUST NOT contain secrets",
+            "subsequent commits",
+            "Existing history is not rewritten",
+            "explicit operator command",
+            "documented convention",
+            "not a new required hook, task, CI check or tool",
+            "Sync does not manage",
+            "AGENTS.md",
+        ):
+            self.assertIn(needle, fragment_flat, f"commits.md missing {needle!r}")
+        for commit_type in commit_types:
+            self.assertIn(f"`{commit_type}`", fragment_text, f"commits.md missing {commit_type}")
+
+        rules_readme = read(ROOT / "templates" / "planning-rules" / "README.md")
+        self.assertIn("[commits.md](commits.md)", rules_readme)
+        self.assertIn("Conventional Commits 1.0.0", rules_readme)
+
+        agents = flat(read(AGENTS))
+        for needle in (
+            "Conventional Commits 1.0.0",
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "templates/planning-rules/commits.md",
+            "composed agent",
+            "not a new required gate, hook or tool",
+            "explicit-operator-command only",
+        ):
+            self.assertIn(needle, agents, f"AGENTS.md missing commit rule needle {needle!r}")
+        for commit_type in commit_types:
+            self.assertIn(f"`{commit_type}`", agents)
+
+        config = flat(read(ROOT / "openspec" / "config.yaml"))
+        for needle in (
+            "Conventional Commits 1.0.0",
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "templates/planning-rules/commits.md",
+            "explicit operator command",
+            "not a new required gate, hook or tool",
+        ):
+            self.assertIn(
+                needle, config, f"openspec/config.yaml missing commit rule needle {needle!r}"
+            )
+
+        governance_en = read(GOVERNANCE)
+        governance_ru = read(RU / "explanation" / "governance.md")
+        planning_en = read(PLANNING)
+        planning_ru = read(RU / "explanation" / "planning-rules.md")
+        self.assertIn("## Commit conventions", governance_en)
+        self.assertIn("## Соглашение", governance_ru)
+        self.assertIn("коммитах", governance_ru)
+        for relative in ("explanation/governance.md", "explanation/planning-rules.md"):
+            en_text = read(EN / relative)
+            ru_text = read(RU / relative)
+            self.assertEqual(
+                fenced_blocks(en_text),
+                fenced_blocks(ru_text),
+                f"commit convention fenced blocks differ for {relative}",
+            )
+            self.assertIn("Conventional Commits 1.0.0", en_text)
+            self.assertIn("Conventional Commits 1.0.0", ru_text)
+            self.assertIn(
+                "[commits.md](../../../templates/planning-rules/commits.md)",
+                en_text,
+                f"EN {relative} must link the copyable commits fragment",
+            )
+            self.assertIn(
+                "[commits.md](../../../templates/planning-rules/commits.md)",
+                ru_text,
+                f"RU {relative} must link the copyable commits fragment",
+            )
+        for needle in (
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "no secrets",
+            "explicit operator command",
+            "not a new required task, hook, CI check or tool",
+        ):
+            self.assertIn(needle, flat(governance_en))
+        self.assertIn("не переписывается", flat(governance_ru))
+        self.assertIn("явной команде оператора", flat(governance_ru))
+        self.assertIn(
+            "не новая обязательная задача, хук, CI-проверка или инструмент",
+            flat(governance_ru),
+        )
+        self.assertIn("Sync не управляет", flat(governance_ru))
+        self.assertIn("never rewritten", flat(governance_en))
+        self.assertIn("explicit operator command", flat(governance_en))
+        self.assertIn("[Commit conventions](governance.md#commit-conventions)", flat(planning_en))
+        self.assertIn("governance.md#соглашение-о-коммитах", flat(planning_ru))  # noqa: RUF001
+        self.assertIn('<a href="governance.md#соглашение-о-коммитах">', planning_ru)  # noqa: RUF001
+        self.assertIn(
+            "commits.md](../../../templates/planning-rules/commits.md)", flat(planning_ru)
+        )
+        self.assertIn("no new required gate, hook or tool", flat(planning_en))
+        self.assertIn(
+            "не добавляется новый обязательный гейт, хук или инструмент", flat(planning_ru)
+        )
+
+        for path in (
+            ROOT / "docs" / "en" / "explanation" / "planning-rules.md",
+            ROOT / "docs" / "ru" / "explanation" / "planning-rules.md",
+        ):
+            self._assert_local_links_resolve(path)
+        for planning_text in (planning_en, planning_ru):
+            flat_planning = flat(planning_text)
+            self.assertIn("Conventional Commits 1.0.0", flat_planning)
+            self.assertIn("<type>[optional scope]: <description>", flat_planning)
+            for commit_type in commit_types:
+                self.assertIn(f"`{commit_type}`", flat_planning)
+            self.assertIn("`!`", flat_planning)
+            self.assertIn("`BREAKING CHANGE:`", flat_planning)
+            self.assertIn("DevBase", flat_planning)
+        flat_planning_en = flat(planning_en)
+        flat_planning_ru = flat(planning_ru)
+        for needle in (
+            "imperative English",
+            "no secrets",
+            "DevBase and in consuming, generated or run-via-DevBase projects",
+        ):
+            self.assertIn(needle, flat_planning_en, f"{needle!r} missing from EN planning rules")
+        for needle in (
+            "повелительном наклонении на английском",
+            "не содержат секретов",
+            "в DevBase и в потребляющих, сгенерированных или запускаемых через DevBase проектах",
+        ):
+            self.assertIn(needle, flat_planning_ru, f"{needle!r} missing from RU planning rules")
+        self.assertIn(
+            "subsequent commits in DevBase and in consuming, generated or run-via-DevBase projects",
+            flat(read(ROOT / "openspec" / "config.yaml")),
+        )
+
+        combined = "\n".join(
+            [
+                fragment_text,
+                rules_readme,
+                read(AGENTS),
+                read(ROOT / "openspec" / "config.yaml"),
+                governance_en,
+                governance_ru,
+                planning_en,
+                planning_ru,
+            ]
+        ).lower()
+        for stale in (
+            "free-form commit",
+            "no commit convention",
+            "any commit format",
+            "commit messages are unrestricted",
+            "commit message format is optional",
+            "commitlint",
+        ):
+            self.assertNotIn(stale, combined, f"stale commit-convention claim: {stale!r}")
+
+    def test_multilingual_changelog_rule_is_documented_copyable_and_links_resolve(self):
+        readme = read(README)
+        self.assertIn("[changelog](CHANGELOG.md)", readme)
+        self._assert_local_links_resolve(README)
+
+        chooser_path = ROOT / "CHANGELOG.md"
+        en_changelog_path = ROOT / "changelog" / "en.md"
+        ru_changelog_path = ROOT / "changelog" / "ru.md"
+        for path in (chooser_path, en_changelog_path, ru_changelog_path):
+            self.assertTrue(path.is_file(), f"missing changelog file: {path}")
+            self._assert_local_links_resolve(path)
+        chooser = read(chooser_path)
+        self.assertIn("(changelog/en.md)", chooser)
+        self.assertIn("(changelog/ru.md)", chooser)
+        self.assertIn("Keep a Changelog", chooser)
+        self.assertIn("no automatic generator", chooser.lower())
+        self.assertIn("(templates/planning-rules/changelog.md)", chooser)
+        en_changelog = read(en_changelog_path)
+        ru_changelog = read(ru_changelog_path)
+        for text, switch, counterpart in (
+            (en_changelog, "[Русский](ru.md)", "English"),
+            (ru_changelog, "[English](en.md)", "Русский"),
+        ):
+            self.assertIn(switch, text)
+            self.assertIn(counterpart, text)
+            self.assertIn("## [Unreleased]", text)
+            for section in ("Added", "Changed", "Security"):
+                self.assertIn(f"### {section}", text)
+            self.assertIn("Conventional Commits 1.0.0", text)
+            self.assertIn("(../templates/planning-rules/changelog.md)", text)
+            self.assertIn("(../templates/planning-rules/commits.md)", text)
+            self.assertIn("(../CHANGELOG.md)", text)
+            self.assertIsNone(
+                re.search(r"(?m)^## \[(?!Unreleased\])", text),
+                "DevBase initial changelog must not invent a release version or date",
+            )
+
+        fragment_path = ROOT / "templates" / "planning-rules" / "changelog.md"
+        self.assertTrue(fragment_path.is_file(), f"missing changelog fragment: {fragment_path}")
+        fragment = read(fragment_path)
+        fragment_flat = flat(fragment)
+        for needle in (
+            "multilingual changelog",
+            "changelog/en.md",
+            "changelog/ru.md",
+            "root `CHANGELOG.md` language chooser",
+            "docs/README.md",
+            "changelog/<locale>.md",
+            "language-switch links",
+            "Keep a Changelog-style headings",
+            "## [Unreleased]",
+            "YYYY-MM-DD",
+            "human-written entries",
+            "user-visible impact",
+            "Conventional Commits 1.0.0",
+            "[Conventional Commits 1.0.0](commits.md)",
+            "documented convention only",
+            "Do not add a changelog generator",
+            "new required gate",
+            "Sync does not manage",
+            "AGENTS.md",
+            "MUST NOT contain secrets",
+        ):
+            self.assertIn(needle, fragment_flat, f"changelog.md missing {needle!r}")
+        for section in ("Added", "Changed", "Fixed", "Removed", "Security"):
+            self.assertIn(f"### {section}", fragment)
+        rules_readme = read(ROOT / "templates" / "planning-rules" / "README.md")
+        self.assertIn("[changelog.md](changelog.md)", rules_readme)
+        self.assertIn("multilingual changelog", rules_readme.lower())
+
+        agents = flat(read(AGENTS))
+        for needle in (
+            "multilingual changelog",
+            "changelog/en.md",
+            "changelog/ru.md",
+            "CHANGELOG.md",
+            "changelog/<locale>.md",
+            "language-switch links",
+            "Keep a Changelog-style sections",
+            "Unreleased",
+            "Added",
+            "Changed",
+            "Fixed",
+            "Removed",
+            "Security",
+            "human-written",
+            "user-visible",
+            "never auto-generated",
+            "no generator, tool, hook, check or new required gate",
+            "templates/planning-rules/changelog.md",
+            "composed agent",
+            "without invented release tags or versions",
+        ):
+            self.assertIn(needle, agents, f"AGENTS.md missing changelog needle {needle!r}")
+
+        config = flat(read(ROOT / "openspec" / "config.yaml"))
+        for needle in (
+            "multilingual changelog",
+            "changelog/en.md",
+            "changelog/ru.md",
+            "CHANGELOG.md",
+            "changelog/<locale>.md",
+            "Keep a Changelog-style sections",
+            "Unreleased",
+            "Added",
+            "Changed",
+            "Fixed",
+            "Removed",
+            "Security",
+            "human-written",
+            "user-visible",
+            "never auto-generated",
+            "no generator, tool, hook, check or new required gate",
+            "templates/planning-rules/changelog.md",
+            "bootstrap common skeleton",
+            "composed agent instructions",
+        ):
+            self.assertIn(
+                needle, config, f"openspec/config.yaml missing changelog needle {needle!r}"
+            )
+
+        governance_en = read(GOVERNANCE)
+        governance_ru = read(RU / "explanation" / "governance.md")
+        planning_en = read(PLANNING)
+        planning_ru = read(RU / "explanation" / "planning-rules.md")
+        reference_en_path = EN / "reference" / "changelog.md"
+        reference_ru_path = RU / "reference" / "changelog.md"
+        reference_en = read(reference_en_path)
+        reference_ru = read(reference_ru_path)
+        bootstrap_en = read(EN / "reference" / "bootstrap.md")
+        bootstrap_ru = read(RU / "reference" / "bootstrap.md")
+        skill_en = read(EN / "reference" / "skill.md")
+        skill_ru = read(RU / "reference" / "skill.md")
+        self.assertIn("## Multilingual changelogs", governance_en)
+        self.assertEqual(governance_en.count("## Multilingual changelogs"), 1)
+        self.assertIn("## Мультиязычные журналы изменений", governance_ru)
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/reference/changelog.md)", reference_en
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/reference/changelog.md) | Русский", reference_ru
+        )
+        for relative in (
+            "reference/changelog.md",
+            "explanation/governance.md",
+            "explanation/planning-rules.md",
+            "reference/bootstrap.md",
+            "reference/skill.md",
+        ):
+            en_text = read(EN / relative)
+            ru_text = read(RU / relative)
+            self.assertEqual(
+                fenced_blocks(en_text),
+                fenced_blocks(ru_text),
+                f"changelog fenced blocks differ for {relative}",
+            )
+            self._assert_local_links_resolve(EN / relative)
+            self._assert_local_links_resolve(RU / relative)
+
+        for label, text in (
+            ("EN governance", governance_en),
+            ("RU governance", governance_ru),
+            ("EN planning rules", planning_en),
+            ("RU planning rules", planning_ru),
+            ("EN changelog reference", reference_en),
+            ("RU changelog reference", reference_ru),
+        ):
+            flat_text = flat(text)
+            lowered = flat_text.lower()
+            for needle in (
+                "changelog/en.md",
+                "changelog/ru.md",
+                "CHANGELOG.md",
+                "changelog/<locale>.md",
+                "Keep a Changelog",
+                "Unreleased",
+                "Added",
+                "Changed",
+                "Fixed",
+                "Removed",
+                "Security",
+                "Conventional Commits 1.0.0",
+            ):
+                self.assertIn(needle, flat_text, f"{label} missing {needle!r}")
+            switch_needle = "language-switch" if label.startswith("EN") else "переключения языка"
+            self.assertIn(switch_needle, lowered, f"{label} missing {switch_needle!r}")
+            self.assertIn("templates/planning-rules/changelog.md", flat_text)
+        for label, text in (
+            ("EN governance", governance_en),
+            ("EN planning rules", planning_en),
+            ("EN changelog reference", reference_en),
+        ):
+            flat_lower = flat(text).lower()
+            for needle in ("human-written", "user-visible", "new required gate"):
+                self.assertIn(needle, flat_lower, f"{label} missing {needle!r}")
+        for label, text in (
+            ("RU governance", governance_ru),
+            ("RU planning rules", planning_ru),
+            ("RU changelog reference", reference_ru),
+        ):
+            self.assertIn("написанные вручную", flat(text), f"{label} missing human-written note")
+            self.assertIn("видимых пользователю", flat(text), f"{label} missing user-visible note")
+            self.assertIn("обязательный гейт", flat(text).lower(), f"{label} missing gate boundary")
+        self.assertIn(
+            "[Multilingual changelogs](governance.md#multilingual-changelogs)",
+            flat(planning_en),
+        )
+        self.assertIn(
+            "governance.md#мультиязычные-журналы-изменений",
+            flat(planning_ru),
+        )
+        for text in (bootstrap_en, bootstrap_ru):
+            for needle in (
+                "CHANGELOG.md",
+                "changelog/en.md",
+                "changelog/ru.md",
+                "changelog/<locale>.md",
+                "Keep a Changelog",
+                "templates/planning-rules/changelog.md",
+            ):
+                self.assertIn(needle, flat(text), f"bootstrap reference missing {needle!r}")
+        self.assertIn("multilingual changelog", flat(bootstrap_en).lower())
+        self.assertIn("мультиязычн", flat(bootstrap_ru).lower())
+        self.assertIn("never auto-generated", flat(bootstrap_en).lower())
+        self.assertIn("не генерируются автоматически", flat(bootstrap_ru).lower())
+        for text in (skill_en, skill_ru):
+            for needle in (
+                "changelog/en.md",
+                "changelog/ru.md",
+                "CHANGELOG.md",
+                "changelog/<locale>.md",
+                "templates/planning-rules/changelog.md",
+            ):
+                self.assertIn(needle, flat(text), f"skill reference missing {needle!r}")
+        for index_path in (EN_INDEX, RU_INDEX):
+            self.assertIn("reference/changelog.md", read(index_path))
+        self.assertIn("CHANGELOG.md", read(DOCS_INDEX))
+
+        combined = "\n".join(
+            [
+                fragment,
+                read(ROOT / "templates" / "planning-rules" / "README.md"),
+                read(AGENTS),
+                read(ROOT / "openspec" / "config.yaml"),
+                governance_en,
+                governance_ru,
+                planning_en,
+                planning_ru,
+                reference_en,
+                reference_ru,
+            ]
+        ).lower()
+        for stale in (
+            "single changelog file with all languages inline",
+            "changelog generator is required",
+            "new required changelog gate",
+        ):
+            self.assertNotIn(stale, combined, f"stale changelog claim: {stale!r}")
+
+    def test_bootstrap_docs_cover_renderer_skeleton_templates_and_commit_inheritance(self):
+        how_to_en = read(EN / "how-to" / "bootstrap-project.md")
+        how_to_ru = read(RU / "how-to" / "bootstrap-project.md")
+        reference_en = read(EN / "reference" / "bootstrap.md")
+        reference_ru = read(RU / "reference" / "bootstrap.md")
+        toolchain_en = read(EN / "reference" / "toolchain.md")
+        toolchain_ru = read(RU / "reference" / "toolchain.md")
+        self.assertEqual(
+            fenced_blocks(how_to_en),
+            fenced_blocks(how_to_ru),
+            "bootstrap how-to fenced blocks must match exactly between locales",
+        )
+        self.assertEqual(
+            fenced_blocks(reference_en),
+            fenced_blocks(reference_ru),
+            "bootstrap reference fenced blocks must match exactly between locales",
+        )
+        self.assertEqual(
+            fenced_blocks(toolchain_en),
+            fenced_blocks(toolchain_ru),
+            "toolchain reference fenced blocks must match exactly between locales",
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/how-to/bootstrap-project.md)", how_to_en
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/reference/bootstrap.md)", reference_en
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/reference/toolchain.md)", toolchain_en
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/how-to/bootstrap-project.md) | Русский", how_to_ru
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/reference/bootstrap.md) | Русский", reference_ru
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/reference/toolchain.md) | Русский", toolchain_ru
+        )
+
+        reference_needles = (
+            "scripts/bootstrap.py",
+            "python3 scripts/bootstrap.py list",
+            "render TEMPLATE",
+            "--project",
+            "--holder",
+            "--year",
+            "--devbase-source",
+            "--output",
+            "--force",
+            "@@PROJECT_NAME@@",
+            "@@COPYRIGHT_HOLDER@@",
+            "@@COPYRIGHT_YEAR@@",
+            "@@DEVBASE_SOURCE@@",
+            "templates/bootstrap/",
+            ".tmpl",
+            "templates/agents/core.md",
+            "templates/agents/<template>.md",
+            "AGENTS.md",
+            ".devbase/config.toml",
+            ".devbase/gates.toml",
+            "taskfile.yml",
+            "lefthook.yml",
+            "mise.toml",
+            ".github/workflows/ci.yml",
+            "docs/en/README.md",
+            "docs/ru/README.md",
+            "devbase-fast.yml",
+            "devbase-pre-push.yml",
+            "devbase-full.yml",
+            "contents: read",
+            "ci.actionlint",
+            "ci.zizmor",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "dev:check-core-license-policy",
+            "pre-push",
+            "fast",
+            "full",
+            "[license]",
+            "copyright_holder",
+            "copyright_year",
+            "spdx",
+            "[license.policy]",
+            "[overrides]",
+            "python.pytest",
+            "exclude_components",
+            "argparse",
+            "unittest",
+            'ruff = "0.17.8"',
+            'ty = "1.5.0"',
+            'uv = "0.14.0"',
+            "Node LTS `22.24.0`",
+            "npm",
+            "package-lock.json",
+            "oxlint",
+            "oxfmt",
+            "tsc --noEmit",
+            "vitest",
+            "NOASSERTION",
+            "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            "clap",
+            "nextest",
+            "cargo nextest run",
+            "cargo deny --offline check bans sources",
+            "cargo fetch --locked",
+            "deny.toml",
+            "[bans]",
+            "[sources]",
+            "core.license-policy",
+            "flag",
+            "testing",
+            "gofmt",
+            "go vet",
+            "staticcheck",
+            "govulncheck",
+            "-db",
+            "Conventional Commits 1.0.0",
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "docs-site",
+            "Tauri",
+            "DevBase skill",
+            "conventional-commits",
+            "templates/planning-rules/**",
+        )
+        for text in (reference_en, reference_ru):
+            flat_text = flat(text)
+            for needle in reference_needles:
+                self.assertIn(needle, flat_text, f"{needle!r} missing from bootstrap reference")
+            for commit_type in (
+                "feat",
+                "fix",
+                "docs",
+                "style",
+                "refactor",
+                "perf",
+                "test",
+                "build",
+                "ci",
+                "chore",
+                "revert",
+            ):
+                self.assertIn(f"`{commit_type}`", flat_text)
+        for needle in (
+            "English imperative description",
+            "no history rewriting",
+            "explicit-operator-command",
+            "vulnerability database",
+        ):
+            self.assertIn(needle, flat(reference_en))
+        for needle in (
+            "повелительном наклонении",
+            "история не переписывается",
+            "команде оператора",
+            "база уязвимостей",
+        ):
+            self.assertIn(needle, flat(reference_ru))
+        self.assertIn("project-owned", reference_en)
+        self.assertIn("принадлежащий проекту", reference_ru)
+
+        render_block = find_block(
+            how_to_en,
+            "bash",
+            "scripts/bootstrap.py render python",
+            "--project example-python",
+            "--holder",
+            "--year",
+            "--devbase-source ../devbase",
+            "--output ../example-python",
+        )
+        self.assertIn("--project example-python", render_block)
+        find_block(how_to_en, "bash", "python3 scripts/bootstrap.py list")
+        find_block(
+            how_to_en,
+            "bash",
+            "cd ../example-python",
+            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:check",
+            "task fast",
+        )
+        find_block(how_to_en, "bash", "task pre-push", "task full")
+        tauri_render_block = find_block(
+            how_to_en,
+            "bash",
+            "scripts/bootstrap.py render tauri-rust-gui",
+            "--project example-tauri",
+            "--holder",
+            "--year",
+            "--devbase-source ../devbase",
+            "--output ../example-tauri",
+        )
+        self.assertIn("--project example-tauri", tauri_render_block)
+        find_block(
+            how_to_en,
+            "bash",
+            "cd ../example-tauri",
+            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "npm ci",
+            "task dev:check",
+            "task fast",
+        )
+        find_block(how_to_en, "bash", "npm run tauri -- dev", "npm run tauri -- build")
+
+        how_to_needles = (
+            "python3 scripts/bootstrap.py list",
+            "scripts/bootstrap.py render python",
+            "--project example-python",
+            "--devbase-source ../devbase",
+            "--output ../example-python",
+            "cd ../example-python",
+            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:check",
+            "task fast",
+            "task pre-push",
+            "task full",
+            "task dev:sync -- --dry-run",
+            "Conventional Commits 1.0.0",
+            "<type>[optional scope]: <description>",
+            "BREAKING CHANGE:",
+            "npm install",
+            "package-lock.json",
+            "NOASSERTION",
+            "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            "actionlint",
+            "zizmor",
+            "dev:check-core-license-policy",
+            "docs-site",
+            "Tauri",
+            "DevBase skill",
+            "conventional-commits",
+            "templates/planning-rules/**",
+        )
+        for text in (how_to_en, how_to_ru):
+            flat_text = flat(text)
+            for needle in how_to_needles:
+                self.assertIn(needle, flat_text, f"{needle!r} missing from bootstrap how-to")
+        for index_path, index_needles in (
+            (
+                EN_INDEX,
+                (
+                    "optional docs-site and Tauri template trees",
+                    "DevBase skill package is covered separately",
+                ),
+            ),
+            (
+                RU_INDEX,
+                (
+                    "необязательные деревья шаблонов docs-site и Tauri",
+                    "пакет навыка DevBase описан отдельно",
+                ),
+            ),
+        ):
+            flat_index = flat(read(index_path))
+            for needle in index_needles:
+                self.assertIn(
+                    needle,
+                    flat_index,
+                    f"index {index_path.name} missing bootstrap scope summary {needle!r}",
+                )
+        for needle in ("explicit-operator-command only", "never overwritten"):
+            self.assertIn(needle, flat(how_to_en))
+        for needle in ("команде оператора", "не перезаписываются"):
+            self.assertIn(needle, flat(how_to_ru))
+
+        tauri_pages = (
+            how_to_en,
+            how_to_ru,
+            reference_en,
+            reference_ru,
+            toolchain_en,
+            toolchain_ru,
+        )
+        tauri_needles = (
+            "tauri-rust-gui",
+            "Tauri 2",
+            "Rune",
+            "Electron",
+            "Node LTS `22.24.0`",
+            "`npm`",
+            "package-lock.json",
+            "NOASSERTION",
+            "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            "@tauri-apps/cli",
+            "2.13.1",
+            "tauri-build",
+            "2.8.1",
+            "`vite` `8.4.4`",
+            "`tauri` `2.13.1`",
+            "`tauri-build` `2.8.1`",
+            "Apache-2.0 OR MIT",
+            "core.license-policy",
+            "pre-push",
+            "full",
+            "fast",
+            "core:default",
+            "deny-by-default",
+            "npm run tauri -- icon",
+            "path/to/app-icon.png",
+            "TAURI_SIGNING_PRIVATE_KEY",
+            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+            "npm run tauri -- dev",
+            "npm run tauri -- build",
+            ".bootstrap.toml",
+            'agent = "rust"',
+            "H1",
+            "H2",
+            "VitePress `1.6.4`",
+            "docs-site",
+            "ci-pack",
+            "security",
+            'profiles = ["core", "ci", "rust", "typescript"]',
+            "ci.actionlint",
+            "ci.zizmor",
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            "ci.github",
+            "devbase-fast.yml",
+            "devbase-pre-push.yml",
+            "devbase-full.yml",
+            ".github/actions/devbase-setup/action.yml",
+            ".github/workflows/ci.yml",
+            "Cargo.lock",
+        )
+        for text in tauri_pages:
+            flat_text = flat(text)
+            for needle in tauri_needles:
+                self.assertIn(
+                    needle,
+                    flat_text,
+                    f"Tauri docs needle {needle!r} missing from EN/RU bootstrap pages",
+                )
+
+        for text in (how_to_en, reference_en, toolchain_en):
+            lowered_flat = flat(text).lower()
+            for needle in (
+                "future stack",
+                "no rune crates",
+                "electron is not included",
+                "user-installed",
+                "no dedicated tauri agent",
+                "no hook",
+                "binary placeholder",
+                "tauri 2-line version constraints",
+                "resolved via `cargo.lock`",
+            ):
+                self.assertIn(needle, lowered_flat, f"Tauri EN docs needle {needle!r} missing")
+        for text in (how_to_ru, reference_ru, toolchain_ru):
+            lowered_flat = flat(text).lower()
+            for needle in (
+                "будущий стек",
+                "реализации rune",
+                "electron не включается",
+                "необязател",
+                "отдельного агента tauri",
+                "хук",
+                "бинарн",
+                "линии tauri 2",
+                "разрешаются через `cargo.lock`",
+            ):
+                self.assertIn(needle, lowered_flat, f"Tauri RU docs needle {needle!r} missing")
+        for text, needle in (
+            (how_to_en, "bootstrap pack owns the renderer, common skeleton"),
+            (reference_en, "bootstrap pack owns the renderer, common skeleton"),
+            (how_to_ru, "пакет bootstrap владеет рендерером, общим скелетом"),
+            (reference_ru, "пакет bootstrap владеет рендерером, общим скелетом"),
+        ):
+            self.assertIn(needle, flat(text).lower(), f"bootstrap scope needle {needle!r} missing")
+
+        for text in (how_to_en, how_to_ru, reference_en, reference_ru):
+            flat_text = flat(text)
+            for needle in (
+                "`@tauri-apps/cli` `2.13.1`",
+                "`tauri` `2.13.1`",
+                "`tauri-build` `2.8.1`",
+                "`vite` `8.4.4`",
+                "templates/agents/rust.md",
+            ):
+                self.assertIn(needle, flat_text, f"Tauri pin/agent needle {needle!r} missing")
+        for text in (toolchain_en, toolchain_ru):
+            self.assertIn(
+                '"npm:@tauri-apps/cli" = "2.13.1"',
+                flat(text),
+                "toolchain must document the canonical Tauri CLI pin",
+            )
+
+        allowed_placeholders = {
+            "@@PROJECT_NAME@@",
+            "@@COPYRIGHT_HOLDER@@",
+            "@@COPYRIGHT_YEAR@@",
+            "@@DEVBASE_SOURCE@@",
+            "@@...@@",
+        }
+        for text in tauri_pages:
+            found_placeholders = set(re.findall(r"@@[^@\r\n]*@@", text))
+            self.assertEqual(
+                found_placeholders - allowed_placeholders,
+                set(),
+                "unexpected placeholder in bootstrap/toolchain docs",
+            )
+            for forbidden in (
+                "<from-secret-manager>",
+                "REPLACE_ME",
+                "CHANGEME",
+                'TAURI_SIGNING_PRIVATE_KEY="',
+                'TAURI_SIGNING_PRIVATE_KEY_PASSWORD="',
+            ):
+                self.assertNotIn(forbidden, text, f"secret placeholder {forbidden!r} in docs")
+
+        for text in tauri_pages:
+            lowered = text.lower()
+            for stale in (
+                "core.secrets",
+                "core.vulnerabilities",
+                "core.security",
+                "dev:check-core-secrets",
+                "dev:check-core-vulnerabilities",
+                "requires `spdx`",
+                "required `spdx`",
+                "spdx is required",
+                "`spdx` field is required",
+                "обязательное поле `spdx`",
+                "`spdx` обязателен",
+                "требуется поле `spdx`",
+                "rune is implemented",
+                "rune implementation is included",
+                "rune crates are included",
+                "includes rune crates",
+                "electron is included",
+                "electron dependency is included",
+                "electron is the default",
+                "uses electron",
+                "bun is the default",
+                "bun is pinned",
+                "bun is a default",
+                "bun is required",
+                "bun is the package manager",
+                "use bun",
+                "bun lockfile is supported",
+                "bun.lock is supported",
+                "bun.lockb is supported",
+                "bun install",
+                'bun = "',
+                "license policy runs in fast",
+                "license-policy runs in fast",
+                "license policy is in fast",
+                "runs during fast",
+                "license policy hook",
+                "license-policy hook",
+                "license policy has a hook",
+                "tauri template includes vitepress",
+                "tauri depends on vitepress",
+                "tauri uses vitepress",
+                "vitepress is a tauri dependency",
+                "tauri template pins vitepress",
+                "vitepress is part of the tauri template",
+                "bootstrap ships docs-site",
+                "bootstrap ships the skill",
+                "docs-site template is shipped by bootstrap",
+                "devbase skill is shipped by bootstrap",
+                'profiles = ["core", "rust", "typescript"]',
+                "selects the `core`, `rust` and `typescript` profiles",
+                "without `ci`",
+                "без `ci`",
+                "selects no `ci`",
+                "не выбирает `ci`",
+                "greeting command",
+                "командой `greeting`",
+                "exact cargo resolution",
+                "точное разрешение cargo",
+            ):
+                self.assertNotIn(stale, lowered, f"stale bootstrap claim {stale!r} in docs")
+
+    def test_stack_expansion_docs_cover_components_pins_bun_and_caveats(self):
+        stacks_en = read(EN / "reference" / "stacks.md")
+        stacks_ru = read(RU / "reference" / "stacks.md")
+        self.assertEqual(
+            fenced_blocks(stacks_en),
+            fenced_blocks(stacks_ru),
+            "stack reference fenced blocks must match exactly between locales",
+        )
+        for component in (
+            "python.ruff",
+            "python.ty",
+            "python.uv",
+            "python.pytest",
+            "rust.rustfmt",
+            "rust.clippy",
+            "rust.nextest",
+            "rust.deny",
+            "typescript.oxlint",
+            "typescript.oxfmt",
+            "typescript.tsc",
+            "typescript.vitest",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+        ):
+            self.assertIn(component, stacks_en, f"{component!r} missing from EN stack reference")
+            self.assertIn(component, stacks_ru, f"{component!r} missing from RU stack reference")
+
+        common_en = (
+            'uv = "0.14.0"',
+            "Apache-2.0 OR MIT",
+            "pipx:pytest",
+            "9.2.0",
+            "22.24.0",
+            "npm:oxlint",
+            "npm:oxfmt",
+            "npm:typescript",
+            "7.1.2",
+            "npm:vitest",
+            "5.1.2",
+            "cargo-nextest",
+            "0.9.154",
+            "cargo-deny",
+            "0.22.3",
+            "MIT OR Apache-2.0",
+            'go = "1.27.5"',
+            "BSD-3-Clause",
+            "staticcheck",
+            "2026.2.2",
+            "go:golang.org/x/vuln/cmd/govulncheck",
+            "1.11.0",
+            "Node LTS",
+            "npm",
+            "package-lock.json",
+            "Bun",
+            "NOASSERTION",
+            "LGPL",
+            "permissive",
+            "allow-tier",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            ".oxlintrc.json",
+            ".oxfmtrc.json",
+            "exclude_components",
+            "[bans]",
+            "[sources]",
+            "[licenses]",
+            "[advisories]",
+            "core.license-policy",
+            "cargo deny --offline check bans sources",
+            "clap",
+            "govulncheck ./...",
+            "full",
+            "pre-push",
+            "-db",
+            "mirror",
+            "permissive/allow-tier",
+            "Conventional Commits 1.0.0",
+            "commits.md",
+            "one Oxc stack",
+            "standard library",
+            "vulnerability database",
+            "user-installed",
+            "destination",
+            "module cache",
+            "local vulnerability database",
+            "unreachable",
+            "Rejected higher-sprawl alternatives",
+            "Poetry",
+            "Conda",
+            "pip-tools",
+            "Black",
+            "isort",
+            "Flake8",
+            "Pylint",
+            "mypy",
+            "pyright",
+            "second test runner",
+            "third-party runtime dependencies",
+            "`uv`/`ruff`/`ty`/`pytest`",
+        )
+        for needle in common_en:
+            self.assertIn(
+                needle.lower(),
+                flat(stacks_en).lower(),
+                f"{needle!r} missing from EN stack reference",
+            )
+        for needle in (
+            'uv = "0.14.0"',
+            "pipx:pytest",
+            "npm:typescript",
+            "cargo-nextest",
+            "cargo-deny",
+            'go = "1.27.5"',
+            "staticcheck",
+            "go:golang.org/x/vuln/cmd/govulncheck",
+            "Node LTS",
+            "package-lock.json",
+            "Bun",
+            "NOASSERTION",
+            "LGPL",
+            "permissive",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            ".oxlintrc.json",
+            ".oxfmtrc.json",
+            "exclude_components",
+            "[bans]",
+            "[sources]",
+            "[licenses]",
+            "[advisories]",
+            "core.license-policy",
+            "cargo deny --offline check bans sources",
+            "clap",
+            "govulncheck ./...",
+            "full",
+            "-db",
+            "baseline.md",
+            "Conventional Commits 1.0.0",
+            "commits.md",
+            "необязателен",
+            "коллизи",
+            "стандартную библиотеку",
+            "база уязвимостей",
+            "зеркало",
+            "кэш модулей",
+            "локальная база уязвимостей",
+            "недоступная база",
+            "Отклонённые альтернативы",
+            "Poetry",
+            "Conda",
+            "pip-tools",
+            "Black",
+            "isort",
+            "Flake8",
+            "Pylint",
+            "mypy",
+            "pyright",
+            "второй test runner",
+            "сторонних runtime-зависимостей",
+            "`uv`/`ruff`/`ty`/`pytest`",
+        ):
+            self.assertIn(
+                needle.lower(),
+                flat(stacks_ru).lower(),
+                f"{needle!r} missing from RU stack reference",
+            )
+
+        page_needles = {
+            "reference/components.md": (
+                "python.uv",
+                "python.pytest",
+                "rust.nextest",
+                "rust.deny",
+                "typescript.oxlint",
+                "typescript.oxfmt",
+                "typescript.tsc",
+                "typescript.vitest",
+                "go.fmt",
+                "go.vet",
+                "go.staticcheck",
+                "go.govulncheck",
+                "NOASSERTION",
+                "LGPL",
+                ".oxlintrc.json",
+                ".oxfmtrc.json",
+                "exclude_components",
+            ),
+            "reference/toolchain.md": (
+                'uv = "0.14.0"',
+                "pipx:pytest",
+                "npm:typescript",
+                "npm:vitest",
+                "cargo-nextest",
+                "cargo-deny",
+                'go = "1.27.5"',
+                "staticcheck",
+                "go:golang.org/x/vuln/cmd/govulncheck",
+                "Node LTS",
+                "package-lock.json",
+                "NOASSERTION",
+                "LGPL",
+                "bun.lock",
+                "bun.lockb",
+                "govulncheck",
+                "core.license-policy",
+                "permissive",
+                "baseline.md",
+                '"npm:@tauri-apps/cli"',
+                "2.13.1",
+                "tauri-rust-gui",
+                "tauri-build",
+                "8.4.4",
+                "TAURI_SIGNING_PRIVATE_KEY",
+                "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+                "core:default",
+                "deny-by-default",
+                "docs-site",
+                "ci-pack",
+                "rune",
+                "electron",
+            ),
+            "reference/gates.md": (
+                "python.pytest",
+                "typescript.vitest",
+                "rust.nextest",
+                "rust.deny",
+                "go.govulncheck",
+                "cargo-deny",
+                "core.license-policy",
+                "full",
+            ),
+            "reference/config.md": (
+                "typescript",
+                "go",
+                ".oxlintrc.json",
+                ".oxfmtrc.json",
+                "exclude_components",
+                "fail-closed",
+            ),
+            "reference/cli.md": (
+                "typescript",
+                ".oxlintrc.json",
+                ".oxfmtrc.json",
+                "exclude_components",
+                "collision",
+            ),
+            "explanation/architecture.md": (
+                "python.uv",
+                "typescript",
+                "go",
+                "NOASSERTION",
+                "bun.lock",
+                "govulncheck",
+                "collision",
+            ),
+            "how-to/adopt-components.md": (
+                "python.uv",
+                "python.pytest",
+                "rust.nextest",
+                "typescript.vitest",
+                "go.govulncheck",
+                "NOASSERTION",
+                "exclude_components",
+            ),
+            "how-to/install-toolchain.md": (
+                'uv = "0.14.0"',
+                "pipx:pytest",
+                "npm:typescript",
+                "cargo-nextest",
+                "cargo-deny",
+                'go = "1.27.5"',
+                "NOASSERTION",
+                "LGPL",
+                "govulncheck",
+                "permissive",
+            ),
+            "how-to/dogfood-devbase.md": (
+                "python.uv",
+                "typescript",
+                "go",
+                "dev:sync",
+                "base_fingerprint",
+            ),
+            "how-to/choose-license-policy.md": (
+                "NOASSERTION",
+                "LGPL",
+                "bun.lock",
+                "cargo deny --offline check bans sources",
+            ),
+            "reference/license-policy.md": (
+                "NOASSERTION",
+                "LGPL",
+                "bun.lock",
+                "cargo deny --offline check bans sources",
+                "core.license-policy",
+            ),
+        }
+        for relative, needles in page_needles.items():
+            for locale in (EN, RU):
+                text = flat(read(locale / relative)).lower()
+                for needle in needles:
+                    needle_lower = needle.lower()
+                    if locale is RU and needle_lower == "collision":
+                        needle_lower = "коллиз"
+                    self.assertIn(
+                        needle_lower,
+                        text,
+                        f"{needle!r} missing from {locale.relative_to(ROOT)}/{relative}",
+                    )
+        self.assertIn(
+            "selected component set",
+            flat(read(EN / "how-to" / "dogfood-devbase.md")),
+        )
+        self.assertIn(
+            "выбранного набора компонентов",
+            flat(read(RU / "how-to" / "dogfood-devbase.md")),
+        )
+
+        all_site_text = "\n".join(read(path) for path in self._all_docs()).lower()
+        for stale in (
+            "bun is the default",
+            "bun is pinned",
+            "bun is a default",
+            "bun lockfile is supported",
+            "bun.lock is supported",
+            "bun.lockb is supported",
+            "bun install",
+            'bun = "',
+        ):
+            self.assertNotIn(stale, all_site_text, f"stale Bun claim {stale!r} in docs")
+
+    def test_docs_site_docs_cover_template_runtime_pages_llms_and_license_boundaries(self):
+        how_to_en = read(EN / "how-to" / "bootstrap-docs-site.md")
+        how_to_ru = read(RU / "how-to" / "bootstrap-docs-site.md")
+        reference_en = read(EN / "reference" / "docs-site.md")
+        reference_ru = read(RU / "reference" / "docs-site.md")
+        self.assertEqual(
+            fenced_blocks(how_to_en),
+            fenced_blocks(how_to_ru),
+            "docs-site how-to fenced blocks must match exactly between locales",
+        )
+        self.assertEqual(
+            fenced_blocks(reference_en),
+            fenced_blocks(reference_ru),
+            "docs-site reference fenced blocks must match exactly between locales",
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/how-to/bootstrap-docs-site.md)", how_to_en
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/reference/docs-site.md)", reference_en
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/how-to/bootstrap-docs-site.md) | Русский", how_to_ru
+        )
+        self.assertIn(
+            "**Язык:** [English](../../en/reference/docs-site.md) | Русский", reference_ru
+        )
+
+        render_block = find_block(
+            how_to_en,
+            "bash",
+            "scripts/bootstrap.py render docs-site",
+            "--project example-docs",
+            "--holder",
+            "--year",
+            "--devbase-source ../devbase",
+            "--output ../example-docs",
+        )
+        self.assertIn("scripts/bootstrap.py render docs-site", render_block)
+        docs_install_block = find_block(
+            how_to_en,
+            "bash",
+            "cd ../example-docs",
+            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:sync",
+            "npm ci",
+            "task dev:check",
+            "task fast",
+        )
+        install_lines = [line.strip() for line in docs_install_block.splitlines() if line.strip()]
+        self.assertLess(
+            install_lines.index("python3 ../devbase/scripts/devbase.py sync --project ."),
+            install_lines.index("task dev:sync"),
+            "fresh docs-site render must run the explicit local source sync before task dev:sync",
+        )
+        find_block(how_to_en, "bash", "DOCS_BASE=/ npm run docs:build")
+        find_block(reference_en, "bash", "npm ci", "npm run docs:build", "npm run docs:llms")
+        permissions = find_block(
+            reference_en, "yaml", "contents: read", "pages: write", "id-token: write"
+        )
+        self.assertIn("pages: write", permissions)
+        self.assertIn("id-token: write", permissions)
+
+        common_needles = (
+            "docs-site",
+            "VitePress `1.6.4`",
+            "Node LTS `22.24.0`",
+            "npm",
+            "package-lock.json",
+            "Bun",
+            "NOASSERTION",
+            "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            "Diátaxis",
+            "tutorials/",
+            "how-to/",
+            "reference/",
+            "explanation/",
+            "docs/index.md",
+            "README.md",
+            "index.md",
+            "docs/en/",
+            "docs/ru/",
+            "docs/.vitepress/config.ts",
+            "local",
+            "ignoreDeadLinks",
+            "VITEPRESS_BASE",
+            "DOCS_BASE",
+            "/devbase/",
+            "docs/.vitepress/dist",
+            "npm ci",
+            "npm run docs:build",
+            "npm run docs:llms",
+            "scripts/generate-llms.mjs",
+            "llms.txt",
+            "llms-full.txt",
+            ".github/workflows/docs.yml",
+            ".github/workflows/devbase-docs-site.yml",
+            "ci.github",
+            "contents: read",
+            "pages: read",
+            "pages: write",
+            "id-token: write",
+            "github-pages",
+            "page_url",
+            "commit SHA",
+            "core.license-policy",
+            "pre-push",
+            "full",
+            "fast",
+        )
+        how_to_needles = (
+            "scripts/bootstrap.py render docs-site",
+            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:sync",
+            "task dev:check",
+            "task fast",
+            "task pre-push",
+            "task full",
+            "docs/en/index.md",
+            "docs/ru/index.md",
+            "offline",
+        )
+        reference_needles = (
+            "scripts/bootstrap.py",
+            "task dev:sync",
+            "Fumadocs",
+            "Docusaurus",
+            "Electron",
+            "DOCS_ORIGIN",
+            "https://example.invalid",
+            "zizmor",
+            "offline",
+        )
+        page_specs = (
+            ("en/how-to/bootstrap-docs-site.md", how_to_en, how_to_needles),
+            ("ru/how-to/bootstrap-docs-site.md", how_to_ru, how_to_needles),
+            ("en/reference/docs-site.md", reference_en, reference_needles),
+            ("ru/reference/docs-site.md", reference_ru, reference_needles),
+        )
+        for relative, text, extra_needles in page_specs:
+            flat_text = flat(text)
+            for needle in (*common_needles, *extra_needles):
+                if needle == "offline" and relative.startswith("ru/"):
+                    continue
+                self.assertIn(needle, flat_text, f"{needle!r} missing from {relative}")
+            self.assertIn("task dev:sync", flat_text, f"task dev:sync missing from {relative}")
+        for how_to_text, needle in (
+            (how_to_en, "DevBase drift check (`task dev:check`)"),
+            (how_to_ru, "проверку дрейфа DevBase (`task dev:check`)"),
+        ):
+            self.assertIn(needle, flat(how_to_text))
+        for reference_text, needles in (
+            (
+                reference_en,
+                (
+                    "double-quoted TypeScript string literals",
+                    "apostrophes",
+                    "fresh-render setup",
+                    "required initial explicit local source sync before `task dev:sync`",
+                    "DevBase drift check (`task dev:check`), not as sync",
+                    "third-party actions in managed workflows",
+                    "local `./` workflow and action references remain local path references",
+                ),
+            ),
+            (
+                reference_ru,
+                (
+                    "строковые литералы TypeScript в двойных кавычках",
+                    "апострофами",
+                    "после первого рендера",
+                    "обязательной начальной явной локальной синхронизацией",
+                    "проверку дрейфа DevBase (`task dev:check`)",
+                    "сторонние действия в управляемых workflow",
+                    "локальные ссылки `./`",
+                ),
+            ),
+        ):
+            for needle in needles:
+                self.assertIn(needle, flat(reference_text), f"{needle!r} missing from reference")
+
+        for locale, text in (
+            ("en", "\n".join((how_to_en, reference_en))),
+            ("ru", "\n".join((how_to_ru, reference_ru))),
+        ):
+            lowered = text.lower()
+            for stale in (
+                "spdx",
+                "core.secrets",
+                "core.vulnerabilities",
+                "dev:check-core-secrets",
+                "dev:check-core-vulnerabilities",
+                "ci.actionlint",
+                "ci.zizmor",
+                "dev:check-ci-actionlint",
+                "dev:check-ci-zizmor",
+                "bun is the default",
+                "bun is pinned",
+                "bun is a default",
+                "bun lockfile is supported",
+                "bun.lock is supported",
+                "bun.lockb is supported",
+                "bun install",
+                'bun = "',
+                "fumadocs is shipped",
+                "docusaurus is shipped",
+                "fumadocs is the default",
+                "docusaurus is the default",
+                "2 moderate",
+                "1 critical",
+                "task fast runs sync",
+                "запускает sync",
+            ):
+                self.assertNotIn(stale, lowered, f"stale docs-site claim {stale!r} in {locale}")
+        self.assertIn("rejected and not shipped", reference_en)
+        self.assertIn("отклонены и не поставляются", reference_ru)
+        self.assertIn("no duplicate license inventory helper", reference_en)
+        self.assertIn("дублирующий помощник инвентаризации лицензий", reference_ru)
+        self.assertIn("non-blocking", reference_en.lower())
+        self.assertIn("не блокирует", reference_ru.lower())
+        self.assertIn("least privilege", how_to_en.lower())
+        self.assertIn("минимальные разрешения", how_to_ru.lower())
 
     def test_license_docs_match_generic_placeholders_and_pack_validation(self):
         pages = (
@@ -1694,184 +3311,319 @@ class DocumentationContentTest(unittest.TestCase):
         ):
             self.assertIn(needle, core_readme, f"{needle!r} missing from core profile README")
 
-    def test_baseline_evidence_reflects_foundation_and_license_pack(self):
-        for path in (EN / "reference" / "baseline.md", RU / "reference" / "baseline.md"):
-            text = read(path)
-            for needle in (
-                "2026-12-19",
-                "schema_version = 3",
-                "base_source",
-                "base_fingerprint",
-                "base_revision",
-                "7432acb4f2f3c49608a6f89a155008b19268dd170078958ea95f05e0cb15a838",
-                "93d97c3694a3d638b9c27ad1e5ce896505b50a160cf34c2792a5cbb0e60d9e1e",
-                "validate_base_source",
-                "test_base_source_validation_rejects_moving_refs_and_non_public_urls",
-                'source = "."',
-                "STALE_BASE",
-                "base fingerprint mismatch",
-                "BASE_SOURCE_COMMIT",
-                "base_source.commit mismatch",
-                "OUTDATED .devbase/manifest.json",
-                "unsupported schema_version",
-                "manifest-only check",
-                "--devbase",
-                "CI sync requires an existing manifest",
-                "test_ci_setup_contract_local_git_checkout_and_devbase_override",
-                "detached checkout",
-                "test_hooks_and_engine_do_not_fetch_base_source",
-                "test_sync_writes_schema_v3_manifest_with_base_source",
-                "test_loader_reads_legacy_v2_as_outdated_and_sync_upgrades",
-                "test_unknown_manifest_schema_versions_fail_closed_naming_path_and_version",
-                "test_tag_resolves_to_full_commit_and_manifest_stores_commit_only",
-                "test_check_reports_fingerprint_mismatch_without_writes",
-                "test_pinned_ci_check_sync_fail_closed_on_fingerprint_mismatch_before_writes",
-                "test_pinned_checkout_commit_mismatch_fails_closed_even_with_matching_fingerprint",
-                "test_pinned_ci_sync_clean_state_is_noop_success",
-                "test_pinned_ci_sync_fails_closed_on_drift_without_writes",
-                "test_manifest_with_moving_ref_or_token_url_fails_closed_before_writes",
-                "test_legacy_v2_manifest_fails_closed_for_pinned_ci_sync",
-                "test_local_explicit_sync_updates_fingerprint_and_source_commit",
-                "test_local_self_hosted_source_dot_content_fingerprint_semantics",
-                "test_offline_manifest_only_check_is_rejected",
-                "tests/test_base_source.py",
-                "tests/test_pack_license.py",
-                "license-policy",
-                "core.license",
-                "core.license-policy",
-                "dev:check-core-license-policy",
-                'trivy = "0.77.0"',
-                "Apache-2.0",
-                "aqua:aquasecurity/trivy",
-                "python3 .devbase/devbase.py check --project .",
-                "task dev:sync -- --dry-run",
-                "task dev:check",
-                "task dev:check-core-license-policy",
-                "lefthook validate",
-                "ryl check .",
-                "ryl format --check .",
-                "aqua:owenlamont/ryl",
-                "0.30.1",
-                "tombi lint --offline .",
-                "tombi format --check --offline .",
-                "markdownlint-cli2",
-                "mdformat --check",
-                "ruff check .",
-                "ruff format --check .",
-                "ty check .",
-                "python3 -m unittest discover -s tests -p 'test_*.py'",
-                "openspec validate --all",
-                "git diff --cached --check",
-                "task fast",
-                "task pre-push",
-                "task full",
-                "task dev:measure",
-                "`task fast` | 0 |",
-                "`task pre-push` | 0 |",
-                "`task full` | 0 |",
-                "`task dev:measure` | 0 |",
-                "test_*.py' -q` | 0 |",
-                "Ran 145 tests in 54.404s",
-                "Ran 25 tests in 4.442s",
-                "Ran 17 tests in 8.113s",
-                "Ran 25 tests in 10.748s",
-                "115 files already formatted",
-                "0 issues in 91 files",
-                "Totals: 6 passed, 0 failed (6 items)",
-                "spec/gates",
-                "spec/governance",
-                "spec/licenses",
-                "spec/planning-rules",
-                "spec/profiles",
-                "spec/sync",
-                "long-requirement WARNINGs",
-                "openspec/specs/governance/spec.md",
-                "openspec/changes/archive/2026-12-19-devbase-foundation",
-                "openspec/changes/archive/2026-12-19-license-policy",
-                "openspec/changes/archive/2026-12-19-base-source",
-                "`--policy`",
-                "tests.test_templates_hooks",
-                "ALLOWED npm:mit-lib@1.0.0 MIT tier=allow",
-                "DENIED npm:gpl-lib@2.0.0 GPL-3.0-only tier=deny-strong",
-                "DENIED npm:mpl-lib@3.0.0 MPL-2.0 tier=deny-weak",
-                "UNKNOWN npm:unknown-lib@4.0.0 UNKNOWN tier=unknown",
-                "node-project-allow-deny",
-                "EXCEPTION npm:gpl-lib@2.0.0 GPL-3.0-only tier=exception",
-                "node-compound-exception",
-                "EXCEPTION npm:compound-lib@1.0.0 MIT AND GPL-3.0-only tier=exception",
-                "ALLOWED pypi:apache-demo@2.0.0 Apache-2.0 tier=allow",
-                "ALLOWED pypi:demo@1.0.0 MIT tier=allow",
-                "DENIED pypi:gpl-demo@1.0.0 GPL-3.0-only tier=deny-strong",
-                "UNKNOWN pypi:unknown-demo@1.0.0 UNKNOWN tier=unknown",
-                "python-env-union",
-                "DENIED pypi:extra-gpl@1.0.0 GPL-3.0-only tier=deny-strong",
-                "UNKNOWN pypi:extra-unknown@1.0.0 UNKNOWN tier=unknown",
-                "python-env-missing",
-                "run `uv sync` to install Python dependencies before the license check",
-                "ALLOWED cargo:demo@1.0.0 MIT OR Apache-2.0 tier=allow selected=MIT",
-                "ALLOWED cargo:demo@1.0.0 MIT tier=allow",
-                "DENIED cargo:demo@1.0.0 GPL-3.0-only tier=deny-strong",
-                "run `cargo fetch --locked` to populate the local crate cache",
-                "unsupported dependency manifest: bun.lock; license policy cannot verify this ecosystem yet",
-                "unsupported dependency manifest: bun.lockb; license policy cannot verify this ecosystem yet",
-                "unsupported dependency manifest: package.json; license policy cannot verify this ecosystem yet",
-                "OK no dependency manifests found",
-                "go-unknown",
-                "UNKNOWN golang:example.invalid/demo@v1.0.0 UNKNOWN tier=unknown",
-                "empty-inventory-shrinkwrap",
-                "dependency inventory is empty for manifest: npm-shrinkwrap.json; license policy cannot verify dependencies",
-                '"inventory_manifests": ["npm-shrinkwrap.json"]',
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
-                "packs/licenses/",
-                "`pre-commit`",
-            ):
-                self.assertIn(needle, text, f"{needle!r} missing from {path.relative_to(ROOT)}")
-            self.assertNotIn('spdx = "MIT"', text)
-            self.assertNotIn("python3 .devbase/devbase.py licenses", text)
-            self.assertNotIn("licenses --devbase", text)
-            self.assertNotIn("declares-no-inventory", text)
-            self.assertNotIn("1ddd0cc3", text)
-            self.assertNotIn("schema_version = 2", text)
-            self.assertNotIn("Ran 134 tests", text)
-            self.assertNotIn("49.886s", text)
-            self.assertNotIn("21 tests OK", text)
-            self.assertNotIn("15 tests OK", text)
-            self.assertNotIn("22 tests OK", text)
-            self.assertNotIn("21 тест", text)
-            self.assertNotIn("15 тестов", text)
-            self.assertNotIn("22 теста", text)
-            self.assertNotIn("110 files already formatted", text)
-            self.assertNotIn("109 files already formatted", text)
-            self.assertNotIn("3 passed, 0 failed", text)
-            self.assertNotIn("change/base-source", text)
-            self.assertNotIn("change/devbase-foundation", text)
-            self.assertNotIn("change/license-policy", text)
-            self.assertNotIn("INFO notes", text)
-            self.assertNotIn("INFO-замет", text)
-            self.assertNotIn("cannot archive until foundation specs exist", text)
-            self.assertNotIn("MODIFIED deltas", text)
-            self.assertNotIn("MODIFIED-дельт", text)
-            self.assertNotIn("devbase-foundation/specs/governance/spec.md", text)
-            self.assertNotIn("in 85 files", text)
-            self.assertNotIn("51.787s", text)
-            self.assertNotIn("4.418s", text)
-            self.assertNotIn("7.805s", text)
-            self.assertNotIn("10.174s", text)
-            self.assertNotIn("licenses/spec.md", text)
-            self.assertNotIn("staged-manifest `license-policy`", text)
-            self.assertNotIn("Bun is supported", text)
-            self.assertNotIn("bun.lock is supported", text)
-            self.assertNotIn("FAILED (failures=", text)
-            self.assertNotIn("| 201 |", text)
-            self.assertNotIn("exit `201`", text)
-            self.assertNotIn("test_profile_isolation", text)
-            self.assertNotIn("test_all_profiles_render_deterministically", text)
-            self.assertNotIn("currently fail", text)
-            self.assertNotIn("failing run", text)
-            self.assertNotIn("сейчас падают", text)
-            self.assertNotIn("6 failures", text)
-            self.assertNotIn("6 падениями", text)
-            self.assertNotIn("6 ошибками", text)
+    def test_baseline_evidence_reflects_foundation_and_optional_packs(self):
+        en_baseline = read(EN / "reference" / "baseline.md")
+        ru_baseline = read(RU / "reference" / "baseline.md")
+        self.assertEqual(
+            fenced_blocks(en_baseline),
+            fenced_blocks(ru_baseline),
+            "baseline fenced blocks must match exactly between locales",
+        )
+        self.assertIn("[Русский](../../ru/reference/baseline.md)", en_baseline)
+        self.assertIn("[English](../../en/reference/baseline.md)", ru_baseline)
+
+        common_needles = (
+            "2026-12-20",
+            "schema_version = 3",
+            "base_source",
+            "base_fingerprint",
+            "base_revision",
+            "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390",
+            "d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f",
+            "984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd",
+            "stack-expansion",
+            "ci-pack",
+            "security-pack",
+            "bootstrap",
+            "docs-site",
+            "tauri-rust-gui",
+            "devbase-skill",
+            "conventional-commits",
+            "gates",
+            "governance",
+            "licenses",
+            "planning-rules",
+            "profiles",
+            "sync",
+            "openspec validate --all",
+            "Totals: 14 passed, 0 failed (14 items)",
+            "openspec/changes/archive/2026-12-20-",
+            "multilingual-changelog",
+            "CHANGELOG.md",
+            "changelog/en.md",
+            "changelog/ru.md",
+            "changelog/<locale>.md",
+            "templates/planning-rules/changelog.md",
+            "Keep a Changelog",
+            "[Unreleased]",
+            "Added",
+            "Changed",
+            "Fixed",
+            "Removed",
+            "Security",
+            "34 docs",
+            "14 planning rules",
+            "138",
+            "75",
+            'profiles = ["core", "ci"]',
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "dev:check-core-license-policy",
+            "dev:check-docs-mdformat",
+            "dev:check-python-ty",
+            "pre-push",
+            "full",
+            "fast",
+            "mdformat --check --exclude 'skills/**'",
+            "Conventional Commits 1.0.0",
+            "templates/planning-rules/commits.md",
+            "BREAKING CHANGE:",
+            "feat",
+            "fix",
+            "docs",
+            "style",
+            "refactor",
+            "perf",
+            "test",
+            "build",
+            "ci",
+            "chore",
+            "revert",
+            'uv = "0.14.0"',
+            '"pipx:pytest" = "9.2.0"',
+            '"npm:typescript" = "7.1.2"',
+            '"npm:vitest" = "5.1.2"',
+            'cargo-nextest = "0.9.154"',
+            'cargo-deny = "0.22.3"',
+            'go = "1.27.5"',
+            'staticcheck = "2026.2.2"',
+            '"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"',
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            '"npm:@tauri-apps/cli" = "2.13.1"',
+            "8.30.1",
+            "0.77.0",
+            "22.24.0",
+            "1.6.4",
+            "29/29",
+            "110.5 s",
+            "mise install --dry-run",
+            "mise all tools are installed",
+            "Python 3.12.16",
+            "v22.24.0",
+            "ryl 0.30.1",
+            "tombi 1.12.0",
+            "mdformat 1.0.0",
+            "markdownlint-cli2",
+            "ruff 0.17.8",
+            "ty 1.5.0",
+            "uv 0.14.0",
+            "pytest 9.2.0",
+            "rustc 1.88.0",
+            "cargo-nextest 0.9.154",
+            "cargo-deny 0.22.3",
+            "1.95.0",
+            "0.80.0",
+            "Version 7.1.2",
+            "vitest/5.1.2",
+            "tauri-cli 2.13.1",
+            "go1.27.5",
+            "staticcheck 2026.2.2",
+            "govulncheck@v1.11.0",
+            "1.7.12",
+            "zizmor 1.33.1",
+            "16",
+            "13",
+            "task dev:sync -- --dry-run",
+            "task dev:check",
+            "python3 .devbase/devbase.py gates --project .",
+            "task dev:check-core-license-policy",
+            "lefthook validate",
+            "task dev:check-ci-actionlint",
+            "task dev:check-ci-zizmor",
+            "actionlint -no-color -shellcheck= -pyflakes=",
+            "zizmor --offline --format plain --no-progress --color never .github/workflows",
+            "ryl check .",
+            "ryl format --check .",
+            "tombi lint --offline .",
+            "tombi format --check --offline .",
+            "markdownlint-cli2",
+            "mdformat --check --exclude 'skills/**'",
+            "ruff check .",
+            "ruff format --check .",
+            "ty check .",
+            "python3 -m unittest discover -s tests -p 'test_*.py' -v",
+            "task fast",
+            "task pre-push",
+            "task full",
+            "task dev:measure",
+            "`task fast` | 0 |",
+            "`task pre-push` | 0 |",
+            "`task full` | 0 |",
+            "`task dev:measure` | 0 |",
+            "`openspec validate --all` | 0 |",
+            "`python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 |",
+            "Ran 349 tests in",
+            "38 files already formatted",
+            "28 files",
+            "203 files",
+            "All checks passed!",
+            "0 issues in 0 files",
+            "No findings to report. Good job! (5 ignored, 2 suppressed)",
+            "python.uv",
+            "python.pytest",
+            "typescript.oxlint",
+            "typescript.oxfmt",
+            "typescript.tsc",
+            "typescript.vitest",
+            "rust.nextest",
+            "rust.deny",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+            "tests.test_stack_typescript",
+            "NOASSERTION",
+            "LGPL",
+            "bun.lock",
+            "bun.lockb",
+            "fail-closed",
+            "44 tests in 8.749s",
+            "devbase-fast.yml",
+            "devbase-docs-site.yml",
+            "devbase-setup",
+            "ghalint",
+            "major.minor.patch",
+            "major.minor",
+            "No changes",
+            "security.secrets",
+            "security.vulnerabilities",
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            "gitleaks dir . --redact --no-banner --exit-code 1",
+            "trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .",
+            "TRIVY_CACHE_DIR",
+            "Ran 9 tests in 3.330s",
+            "fake",
+            "scripts/bootstrap.py",
+            "templates/bootstrap/_common/",
+            "tests.test_bootstrap_contract",
+            "tests.test_bootstrap_python",
+            "tests.test_bootstrap_go",
+            "tests.test_bootstrap_rust",
+            "tests.test_bootstrap_typescript",
+            "tests.test_bootstrap_docs_site",
+            "tests.test_bootstrap_tauri",
+            "AGENTS.md",
+            "unittest",
+            "scripts/bootstrap.py render docs-site",
+            "npm ci",
+            "npm run docs:build",
+            "docs/.vitepress/dist/index.html",
+            "VITEPRESS_BASE",
+            "npm run docs:llms",
+            "llms.txt",
+            "llms-full.txt",
+            "10.9.9",
+            "a9d010453664f13505f9105dda2f40815aa2a666a951db0dd1e7ea15a8f766ca",
+            "5fe0ae6b5039fc31e5f9a595b1457178cbe5624ba4a13a470da91501d6ac8fa9",
+            "scripts/bootstrap.py render tauri-rust-gui",
+            "cargo metadata",
+            "--no-deps",
+            "^2.13.1",
+            "^2.8.1",
+            "edition `2021`",
+            "rust_version",
+            "cdylib",
+            "rlib",
+            "staticlib",
+            "core:default",
+            "Rune",
+            "Electron",
+            "cargo build",
+            "skills/devbase/SKILL.md",
+            "skills/devbase/references/foundation.md",
+            "optional-packs.md",
+            "npx skills",
+            "Ran 12 tests",
+            "tests.test_devbase_skill",
+            "tests.test_planning_rules",
+            "tests.test_pack_license",
+            "tests.test_base_source",
+            "42 tests in 12.428s",
+            "openspec-verify-change",
+            "opsx verify",
+            "CRITICAL",
+        )
+        stale_needles = (
+            'profiles = ["core"]',
+            "Ran 145 tests",
+            "Ran 134 tests",
+            "Totals: 6 passed, 0 failed (6 items)",
+            "No new tool pins were added",
+            "Ran 345 tests",
+            "long-requirement WARNINGs",
+            "Ran 11 tests",
+            "37 files already formatted",
+            "190 files",
+            "33 docs",
+            "не добавила новых",
+            "schema_version = 2",
+            "105 files already formatted",
+            "115 files already formatted",
+            "0 issues in 91 files",
+            "mdformat --check` | 0 |",
+            "licenses --devbase",
+            'spdx = "MIT"',
+            "1ddd0cc3",
+            "Bun is supported",
+            "bun.lock is supported",
+            "FAILED (failures=",
+        )
+        for path, text in (
+            (EN / "reference" / "baseline.md", en_baseline),
+            (RU / "reference" / "baseline.md", ru_baseline),
+        ):
+            flat_text = flat(text)
+            for needle in common_needles:
+                self.assertIn(
+                    needle, flat_text, f"{needle!r} missing from {path.relative_to(ROOT)}"
+                )
+            for stale in stale_needles:
+                self.assertNotIn(
+                    stale, text, f"stale baseline claim {stale!r} in {path.relative_to(ROOT)}"
+                )
+            for name, pattern in SECRET_PATTERNS:
+                self.assertIsNone(
+                    pattern.search(text), f"possible secret material ({name}) in {path}"
+                )
+
+        self.assertIn("0 warnings", flat(en_baseline))
+        self.assertIn("0 предупреждений", flat(ru_baseline))
+        self.assertIn("manual release checklist", flat(en_baseline))
+        self.assertIn("ручной чек-лист", flat(ru_baseline))
+        self.assertIn("no overwrite without explicit `--force`", flat(en_baseline))
+        self.assertIn("отсутствием перезаписи без явного `--force`", flat(ru_baseline))
+        self.assertIn("Archiving was performed by explicit operator command", flat(en_baseline))
+        self.assertIn("Архивация выполнена", flat(ru_baseline))
+        self.assertIn("no active changes", flat(en_baseline))
+        self.assertIn("нет активных изменений", flat(ru_baseline))
+        self.assertIn("fourteen specs", flat(en_baseline))
+        self.assertIn("четырнадцати спек", flat(ru_baseline))
+        self.assertIn("not a new required gate, hook, tool", flat(en_baseline))
+        self.assertIn("не новый обязательный гейт, хук, инструмент", flat(ru_baseline))
+        self.assertIn("No real Trivy vulnerability DB scan is claimed", flat(en_baseline))
+        self.assertIn("реальный скан уязвимостей Trivy с БД не заявляется", flat(ru_baseline))  # noqa: RUF001
+        self.assertIn("### Multilingual changelog", en_baseline)
+        self.assertIn("### Мультиязычный журнал изменений", ru_baseline)
+        self.assertIn("entries are never", flat(en_baseline))
+        self.assertIn("auto-generated", flat(en_baseline))
+        self.assertIn("никогда не генерируются автоматически", flat(ru_baseline))
+        self.assertIn("no generator", flat(en_baseline))
+        self.assertIn("генератор", flat(ru_baseline))
 
     def test_agents_contains_workspace_and_documentation_rules(self):
         agents = read(AGENTS)
@@ -1897,6 +3649,14 @@ class DocumentationContentTest(unittest.TestCase):
             "Diátaxis",
             "language-switch",
             "docs/<locale>/",
+            "skills/devbase/SKILL.md",
+            "skills/devbase/references/foundation.md",
+            "skills/devbase/references/optional-packs.md",
+            "npx skills",
+            "explicit operator action",
+            "unresolved placeholders",
+            "--exclude 'skills/**'",
+            "mdformat 1.0.0",
             "core.license",
             "core.license-policy",
             "packs/licenses/",
@@ -1904,21 +3664,71 @@ class DocumentationContentTest(unittest.TestCase):
             "packs/licenses/license_policy.py licenses --project .",
             "pre-push",
             "fast",
+            "Conventional Commits 1.0.0",
+            "commits.md",
+            "BREAKING CHANGE:",
+            "python.uv",
+            "python.pytest",
+            "rust.nextest",
+            "rust.deny",
+            "typescript.oxlint",
+            "typescript.oxfmt",
+            "typescript.tsc",
+            "typescript.vitest",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+            'uv = "0.14.0"',
+            '"pipx:pytest" = "9.2.0"',
+            '"npm:typescript" = "7.1.2"',
+            '"npm:vitest" = "5.1.2"',
+            'cargo-nextest = "0.9.154"',
+            'cargo-deny = "0.22.3"',
+            'go = "1.27.5"',
+            'staticcheck = "2026.2.2"',
+            '"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"',
+            "no `bun` pin",
+            "Node LTS",
+            "package-lock.json",
+            "NOASSERTION",
+            "LGPL",
+            "permissive",
+            "collision",
+            "core.license-policy",
+            "govulncheck",
+            "-db",
+            "mirror",
+            "docs/en/reference/stacks.md",
+            "docs/ru/reference/stacks.md",
+            'profiles = ["core", "ci"]',
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "ghalint",
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            "devbase-setup",
+            ".github/workflows/ci.yml",
+            "major.minor.patch",
+            "major.minor",
+            "No changes",
+            "docs/en/reference/ci.md",
+            "docs/ru/reference/ci.md",
+            "docs/en/how-to/configure-ci.md",
+            "docs/ru/how-to/configure-ci.md",
         ):
             self.assertIn(needle.lower(), agents.lower(), f"{needle!r} missing from AGENTS.md")
         self.assertIn('ty = "1.5.0"', agents)
         self.assertNotIn("mypy", agents.lower())
+        self.assertNotIn('bun = "', agents)
         for removed in (
-            "typescript",
-            "ci.actionlint",
-            "ci.zizmor",
             "core.secrets",
             "core.vulnerabilities",
             "tauri",
-            "lgpl",
-            "noassertion",
             "scripts/bootstrap.py",
-            "skills/devbase",
         ):
             self.assertNotIn(
                 removed, agents.lower(), f"removed expansion needle {removed} in AGENTS"
@@ -1930,6 +3740,804 @@ class DocumentationContentTest(unittest.TestCase):
         self.assertIn("docs/en/explanation/governance.md", agents)
         self.assertIn("docs/ru/explanation/governance.md", agents)
         self._assert_local_links_resolve(AGENTS)
+
+    def test_skill_docs_cover_package_boundaries_and_conventional_commits(self):
+        en_text = read(EN / "reference" / "skill.md")
+        ru_text = read(RU / "reference" / "skill.md")
+        self.assertEqual(
+            fenced_blocks(en_text),
+            fenced_blocks(ru_text),
+            "skill reference fenced blocks must match exactly between locales",
+        )
+        en_flat = flat(en_text)
+        ru_flat = flat(ru_text)
+        en_lower = en_flat.lower()
+        ru_lower = ru_flat.lower()
+        for needle in (
+            "skills/devbase/skill.md",
+            "skills/devbase/references/foundation.md",
+            "skills/devbase/references/optional-packs.md",
+            "npx skills",
+            "task dev:sync",
+            "--resolve overwrite",
+            "scripts/bootstrap.py",
+            "--force",
+            "vibe",
+            "gitlaw",
+            "schema_version = 3",
+            "base_source",
+            "base_fingerprint",
+            "base_revision",
+            "core.sync",
+            "core.taskfile",
+            "exclude_components",
+            "packs/licenses/",
+            "license_policy.py",
+            "core.license",
+            "core.license-policy",
+            "pre-push",
+            "trivy",
+            "0.77.0",
+            "unknown",
+            "bun.lock",
+            "bun.lockb",
+            "permissive",
+            "[profile_checks]",
+            "full",
+            "fast",
+            "llm/ocr",
+            "openspec-verify-change",
+            "opsx verify",
+            "critical",
+            "task full",
+            "openspec validate --all",
+            "conventional commits 1.0.0",
+            "feat",
+            "fix",
+            "docs",
+            "style",
+            "refactor",
+            "perf",
+            "test",
+            "build",
+            "ci",
+            "chore",
+            "revert",
+            "optional scope",
+            "<type>[optional scope]: <description>",
+            "!",
+            "breaking change:",
+            "amend",
+            "rebase",
+            "force-push",
+            "python.uv",
+            "python.pytest",
+            "typescript",
+            "node lts `22.24.0`",
+            "npm",
+            "package-lock.json",
+            "rust.nextest",
+            "rust.deny",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+            "noassertion",
+            "lgpl",
+            "ci.actionlint",
+            "ci.zizmor",
+            "ghalint",
+            "gitleaks",
+            "vitepress `1.6.4`",
+            "docs/en/",
+            "docs/ru/",
+            "diátaxis",
+            "github pages",
+            "llms.txt",
+            "tauri 2",
+            "tauri-rust-gui",
+            "rune",
+            "skills/**",
+            "mdformat 1.0.0",
+            "markdownlint",
+            "tests/test_devbase_skill.py",
+            "tests/test_docs_examples.py",
+        ):
+            with self.subTest(locale="en", needle=needle):
+                self.assertIn(needle, en_lower, f"{needle!r} missing from EN skill reference")
+            with self.subTest(locale="ru", needle=needle):
+                self.assertIn(needle, ru_lower, f"{needle!r} missing from RU skill reference")
+        for needle in (
+            "immutable full `major.minor.patch` tags only after a green `full` gate",
+            "moving `major.minor` on each patch release",
+            "`main` as latest",
+            "no `v` prefix",
+            "manual checklist with no automatic tag, release or publishing workflow",
+            "the `_common` skeleton selects `core` and `ci`",
+            "each overlay adds its selected stack profile",
+            "node lts `22.24.0` with npm is the pinned default only for node-based templates "
+            "(`typescript`, `docs-site`, `tauri-rust-gui`), not for `python`, `rust` or `go`",
+            "final tauri template selects `core`, `ci`, `rust` and `typescript`",
+        ):
+            with self.subTest(locale="en", needle=needle):
+                self.assertIn(needle, en_lower, f"{needle!r} missing from EN skill reference")
+        for needle in (
+            "неизменяемые полные теги `major.minor.patch` только после зелёного гейта `full`",
+            "перемещаемый `major.minor` при каждом патч-релизе",
+            "`main` как последний",
+            "без префикса `v`",
+            "ручной чек-лист без автоматического создания тега, релиза или публикации",
+            "скелет `_common` выбирает `core` и `ci`",
+            "каждый оверлей добавляет выбранный профиль стека",
+            "node lts `22.24.0` с npm закреплён по умолчанию только для шаблонов на node "  # noqa: RUF001
+            "(`typescript`, `docs-site`, `tauri-rust-gui`), а не для `python`, `rust` или `go`",  # noqa: RUF001
+            "итоговый шаблон tauri выбирает `core`, `ci`, `rust` и `typescript`",
+        ):
+            with self.subTest(locale="ru", needle=needle):
+                self.assertIn(needle, ru_lower, f"{needle!r} missing from RU skill reference")
+        for needle in (
+            "explicit operator permission",
+            "explicit operator action",
+            "no commit hook",
+            "english imperative",
+            "no secrets",
+            "history rewrite",
+            "no electron",
+            "security",
+            "bootstrap",
+            "language-switch",
+            "not a required gate",
+        ):
+            self.assertIn(needle, en_flat.lower(), f"{needle!r} missing from EN skill reference")
+        for needle in (
+            "явное действие оператора",
+            "разрешения оператора",
+            "без commit-хука",
+            "на английском",
+            "без секретов",
+            "переписывание истории",
+            "electron",
+            "безопасност",
+            "bootstrap",
+            "переключения языка",
+            "не является обязательным гейтом",
+        ):
+            self.assertIn(needle, ru_flat.lower(), f"{needle!r} missing from RU skill reference")
+
+        governance_en = read(GOVERNANCE)
+        governance_ru = read(RU / "explanation" / "governance.md")
+        self.assertIn("--exclude 'skills/**'", governance_en)
+        self.assertIn("--exclude 'skills/**'", governance_ru)
+        self.assertIn("skills/devbase/SKILL.md", governance_en)
+        self.assertIn("skills/devbase/SKILL.md", governance_ru)
+        self.assertIn("mdformat 1.0.0 on Python 3.12", governance_en)
+        self.assertIn("mdformat 1.0.0 на Python 3.12", governance_ru)
+
+        readme = read(README)
+        self.assertIn("skills/devbase/SKILL.md", readme)
+        self.assertIn("npx skills", readme)
+        self.assertIn("docs/en/reference/skill.md", readme)
+        chooser = read(DOCS_INDEX)
+        self.assertIn("skills/devbase/SKILL.md", chooser)
+        self.assertIn("npx skills", chooser)
+        for index_path in (EN_INDEX, RU_INDEX):
+            index = read(index_path)
+            self.assertIn("reference/skill.md", index)
+
+        for text in (en_text, ru_text):
+            self.assertIsNone(re.search(r"@@[^@\n]*@@", text), "unresolved placeholder token")
+            for stale in (
+                "profile.toml",
+                "core.secrets",
+                "core.vulnerabilities",
+                "bun is the default",
+                "bun is pinned",
+                "bun install",
+                "[license] spdx",
+            ):
+                self.assertNotIn(stale, text.lower(), f"stale skill-doc claim {stale!r}")
+            self.assertIsNone(re.search(r"(?i)\bspdx\s*=", text))
+            for name, pattern in SECRET_PATTERNS:
+                self.assertIsNone(pattern.search(text), f"possible secret material ({name})")
+
+    def test_ci_docs_cover_profile_workflows_setup_boundaries_and_release_policy(self):
+        reference_en = read(EN / "reference" / "ci.md")
+        reference_ru = read(RU / "reference" / "ci.md")
+        how_to_en = read(EN / "how-to" / "configure-ci.md")
+        how_to_ru = read(RU / "how-to" / "configure-ci.md")
+        for en_text, ru_text, relative in (
+            (reference_en, reference_ru, "reference/ci.md"),
+            (how_to_en, how_to_ru, "how-to/configure-ci.md"),
+        ):
+            self.assertEqual(
+                fenced_blocks(en_text),
+                fenced_blocks(ru_text),
+                f"CI docs fenced blocks differ for {relative}",
+            )
+        self.assertIn("**Language:** English | [Русский](../../ru/reference/ci.md)", reference_en)
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/how-to/configure-ci.md)", how_to_en
+        )
+        self.assertIn("**Язык:** [English](../../en/reference/ci.md) | Русский", reference_ru)
+        self.assertIn("**Язык:** [English](../../en/how-to/configure-ci.md) | Русский", how_to_ru)
+
+        reference_code_needles = (
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "actionlint -no-color -shellcheck= -pyflakes=",
+            "zizmor --offline --format plain --no-progress --color never .github/workflows",
+            "[profile_checks]",
+            "ghalint",
+            '"aqua:rhysd/actionlint"',
+            '"aqua:zizmorcore/zizmor"',
+            "1.7.12",
+            "1.33.1",
+            "aqua",
+            "MIT",
+            "devbase-fast.yml",
+            "devbase-pre-push.yml",
+            "devbase-full.yml",
+            "devbase-security.yml",
+            "devbase-docs-site.yml",
+            ".github/actions/devbase-setup/action.yml",
+            ".github/workflows/ci.yml",
+            "workflow_call",
+            "dev:check",
+            "devbase-measure",
+            "page_url",
+            "persist-credentials: false",
+            "zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support",
+            "schema_version = 3",
+            "https://github.com/kisev/devbase.git",
+            "cache/temp",
+            "--devbase <checkout>",
+            "GIT_TERMINAL_PROMPT=0",
+            "No changes",
+            "STALE_BASE",
+            "git rev-parse HEAD",
+            "dev:sync",
+            "auto-sync",
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            "gitleaks",
+            "8.30.1",
+            "0.77.0",
+            ".cache/trivy",
+            "TRIVY_CACHE_DIR",
+            "trivy fs --download-db-only --cache-dir",
+            "core.license-policy",
+            "dev:check-core-license-policy",
+            "packs/licenses/",
+            "22.24.0",
+            "Node LTS",
+            "npm ci --no-audit --no-fund",
+            "npm run docs:build",
+            "VITEPRESS_BASE",
+            "docs/.vitepress/dist",
+            "pages: read",
+            "pages: write",
+            "id-token: write",
+            "github-pages",
+            "Bun",
+            "VitePress",
+            "major.minor.patch",
+            "major.minor",
+            "main",
+            "SHA",
+            "fast",
+            "full",
+        )
+        for text in (reference_en, reference_ru):
+            flat_text = flat(text)
+            for needle in reference_code_needles:
+                self.assertIn(needle, flat_text, f"{needle!r} missing from CI reference")
+        for needle in (
+            "public HTTPS",
+            "no token",
+            "keyed by URL and commit",
+            "40- or 64-character",
+            "fails closed",
+            "security profile",
+            "offline",
+            "no server runtime",
+            "manual checklist",
+            "no `v` prefix",
+            "immutable full `major.minor.patch`",
+            "consumer SHA pinning",
+            "optional guidance only",
+        ):
+            self.assertIn(needle, flat(reference_en), f"{needle!r} missing from EN CI reference")
+        for needle in (
+            "публичному HTTPS",
+            "без токена",
+            "ключом из URL и",
+            "40- или 64-символьный",
+            "fail-closed",
+            "профиля security",
+            "офлайн",
+            "серверного runtime",
+            "ручному чек-листу",
+            "без префикса `v`",
+            "неизменяемые полные теги `major.minor.patch`",
+            "SHA-пиннинг",
+            "необязательная рекомендация",
+        ):
+            self.assertIn(needle, flat(reference_ru), f"{needle!r} missing from RU CI reference")
+
+        how_to_needles = (
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "[profile_checks]",
+            "ghalint",
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            "devbase-fast.yml",
+            "devbase-pre-push.yml",
+            "devbase-full.yml",
+            "devbase-security.yml",
+            "devbase-docs-site.yml",
+            ".github/actions/devbase-setup/action.yml",
+            ".github/workflows/ci.yml",
+            "task dev:sync -- --dry-run",
+            "task dev:sync",
+            "task dev:check",
+            "task fast",
+            "devbase-setup",
+            "schema_version = 3",
+            "cache/temp",
+            "--devbase <checkout>",
+            "No changes",
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            ".cache/trivy",
+            "TRIVY_CACHE_DIR",
+            "core.license-policy",
+            "22.24.0",
+            "npm",
+            "npm ci --no-audit --no-fund",
+            "npm run docs:build",
+            "VITEPRESS_BASE",
+            "docs/.vitepress/dist",
+            "page_url",
+            "major.minor.patch",
+            "major.minor",
+            "SHA",
+            "full",
+        )
+        for text in (how_to_en, how_to_ru):
+            flat_text = flat(text)
+            for needle in how_to_needles:
+                self.assertIn(needle, flat_text, f"{needle!r} missing from configure-ci")
+        self.assertIn("no `spdx` field is required", flat(how_to_en))
+        self.assertIn("поле `spdx` не требуется", flat(how_to_ru))
+
+        parsed = {}
+        for locale, text in (("en", how_to_en), ("ru", how_to_ru)):
+            config = tomllib.loads(
+                find_block(
+                    text,
+                    "toml",
+                    "[devbase]",
+                    'profiles = ["core", "ci"]',
+                    "[license]",
+                )
+            )
+            self.assertEqual(config["devbase"]["profiles"], ["core", "ci"])
+            self.assertEqual(config["devbase"]["components"], [])
+            self.assertEqual(config["devbase"]["exclude_components"], [])
+            self.assertNotIn("spdx", config["license"])
+            gates = tomllib.loads(
+                find_block(
+                    text,
+                    "toml",
+                    "required =",
+                    "fast =",
+                    "pre-push =",
+                    "full =",
+                    "[profile_checks]",
+                )
+            )
+            self.assertEqual(gates["profile_checks"]["ci.actionlint"], "dev:check-ci-actionlint")
+            self.assertEqual(gates["profile_checks"]["ci.zizmor"], "dev:check-ci-zizmor")
+            for tier in ("required", "fast", "pre-push", "full"):
+                self.assertIn("dev:check-ci-actionlint", gates[tier])
+                self.assertIn("dev:check-ci-zizmor", gates[tier])
+            mise = tomllib.loads(
+                find_block(
+                    text,
+                    "toml",
+                    '"aqua:rhysd/actionlint" = "1.7.12"',
+                    '"aqua:zizmorcore/zizmor" = "1.33.1"',
+                )
+            )
+            self.assertEqual(mise["tools"]["aqua:rhysd/actionlint"], "1.7.12")
+            self.assertEqual(mise["tools"]["aqua:zizmorcore/zizmor"], "1.33.1")
+            self.assertNotIn("bun", mise["tools"])
+            caller = find_block(
+                text,
+                "yaml",
+                "uses: ./.github/workflows/devbase-fast.yml",
+                "uses: ./.github/workflows/devbase-pre-push.yml",
+                "uses: ./.github/workflows/devbase-full.yml",
+            )
+            self.assertIn("pull_request", caller)
+            self.assertIn("workflow_dispatch", caller)
+            self.assertNotIn("write-all", caller)
+            find_block(
+                text,
+                "bash",
+                "task dev:sync -- --dry-run",
+                "task dev:sync",
+                "task dev:check",
+                "task fast",
+            )
+            find_block(
+                text,
+                "bash",
+                "mise exec -- actionlint --version",
+                "mise exec -- zizmor --version",
+            )
+            parsed[locale] = (config, gates, mise)
+        self.assertEqual(parsed["en"], parsed["ru"])
+
+        stack_readme = flat(read(ROOT / "stacks" / "ci" / "README.md"))
+        for needle in (
+            "ci.actionlint",
+            "ci.zizmor",
+            "ci.github",
+            "dev:check-ci-actionlint",
+            "dev:check-ci-zizmor",
+            "actionlint -no-color -shellcheck= -pyflakes=",
+            "zizmor --offline --format plain --no-progress --color never .github/workflows",
+            "ghalint",
+            '"aqua:rhysd/actionlint" = "1.7.12"',
+            '"aqua:zizmorcore/zizmor" = "1.33.1"',
+            "devbase-fast.yml",
+            "devbase-docs-site.yml",
+            ".github/actions/devbase-setup/action.yml",
+            ".github/workflows/ci.yml",
+            "workflow_call",
+            "schema_version = 3",
+            "https://github.com/kisev/devbase.git",
+            "cache/temp",
+            "--devbase <checkout>",
+            "No changes",
+            "auto-sync",
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            "core.license-policy",
+            "22.24.0",
+            "Bun",
+            "VitePress",
+            "server runtime",
+            "major.minor.patch",
+            "major.minor",
+            "no `v` prefix",
+            "manual",
+        ):
+            self.assertIn(needle, stack_readme, f"{needle!r} missing from stacks/ci/README.md")
+
+        for path in self._all_docs():
+            lowered = flat(read(path)).lower()
+            for stale in (
+                "future optional ci pack",
+                "not shipped by core in this change",
+                "будущий необязательный ci pack",
+                "будущим необязательным ci pack",
+                "core.security",
+                "local-only setup",
+                "setup does not fetch",
+                "no remote base source is fetched",
+                "ghalint is required",
+                "ghalint is pinned",
+                "ghalint replaces actionlint",
+                "spdx is required",
+                "требуется поле `spdx`",
+                "обязательное поле `spdx`",
+            ):
+                self.assertNotIn(
+                    stale,
+                    lowered,
+                    f"stale CI claim {stale!r} in {path.relative_to(ROOT)}",
+                )
+
+    def test_security_docs_cover_profile_commands_tiers_and_boundaries(self):
+        en_security = read(EN / "reference" / "security.md")
+        ru_security = read(RU / "reference" / "security.md")
+        self.assertEqual(
+            fenced_blocks(en_security),
+            fenced_blocks(ru_security),
+            "security reference fenced blocks must match exactly between locales",
+        )
+        self.assertIn(
+            "**Language:** English | [Русский](../../ru/reference/security.md)", en_security
+        )
+        self.assertIn("**Язык:** [English](../../en/reference/security.md) | Русский", ru_security)
+
+        checks = tomllib.loads(read(ROOT / "stacks" / "security" / "checks.toml"))["checks"]
+        commands = {check["id"]: check["command"] for check in checks}
+        self.assertEqual(
+            commands,
+            {
+                "secrets": "gitleaks dir . --redact --no-banner --exit-code 1",
+                "vulnerabilities": (
+                    "trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update "
+                    "--skip-version-check --exit-code 1 ."
+                ),
+            },
+        )
+        common_needles = (
+            "security.secrets",
+            "security.vulnerabilities",
+            'profiles = ["core", "security"]',
+            'components = ["security.secrets"]',
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            "[profile_checks]",
+            "full",
+            "fast",
+            "pre-push",
+            "exclude_components",
+            'gitleaks = "8.30.1"',
+            'trivy = "0.77.0"',
+            'profile_tools.security = ["gitleaks", "trivy"]',
+            "--redact",
+            "--no-banner",
+            "--exit-code 1",
+            "TRIVY_CACHE_DIR",
+            'trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .',
+            "--offline-scan",
+            "--skip-db-update",
+            "--skip-check-update",
+            "--skip-version-check",
+            "--scanners vuln",
+            "core.license-policy",
+            "packs/licenses/",
+            "--scanners license",
+            "ci-pack",
+            "stack-expansion",
+            "secret-scan",
+            "gitleaks protect --staged --redact --no-banner",
+            "core.lefthook",
+            "security.md",
+        )
+        for text in (en_security, ru_security):
+            flat_text = flat(text)
+            for command in commands.values():
+                self.assertIn(command, flat_text)
+            for needle in common_needles:
+                self.assertIn(
+                    needle, flat_text, f"{needle!r} missing from security reference {text[:40]!r}"
+                )
+            for stale in (
+                "core.secrets",
+                "core.vulnerabilities",
+                "dev:check-core-secrets",
+                "dev:check-core-vulnerabilities",
+                "future optional ci pack",
+                "local-only setup",
+            ):
+                self.assertNotIn(stale, text.lower(), f"stale security claim {stale!r}")
+            for name, pattern in SECRET_PATTERNS:
+                self.assertIsNone(pattern.search(text), f"possible secret material ({name})")
+
+        en_flat = flat(en_security)
+        ru_flat = flat(ru_security)
+        for needle in (
+            "opt-in",
+            "not part of `core`",
+            "`full` only",
+            "have no `pre-commit` hook",
+            "fails closed",
+            "separate online/setup step",
+            "missing database is never a pass",
+            "materializes no CI workflow",
+            "integration boundary",
+            "remain authoritative and unchanged",
+            "single scanner pin",
+            "do not run license scans",
+            "removes only that component's generated task",
+            "no pin is added or changed",
+        ):
+            self.assertIn(needle, en_flat, f"{needle!r} missing from EN security reference")
+        for needle in (
+            "явным подключением",
+            "не входит в `core`",
+            "только `full`",
+            "не имеют хука `pre-commit`",
+            "падает fail-closed",
+            "отдельном онлайн-шаге",
+            "никогда не является успехом",
+            "не материализует CI workflow",
+            "граница интеграции",
+            "остаются авторитетными и не меняются",
+            "единственный пин сканера",
+            "не запускают сканирование лицензий",
+            "сгенерированную задачу",
+            "новые пины не добавляются и не меняются",
+        ):
+            self.assertIn(needle, ru_flat, f"{needle!r} missing from RU security reference")
+
+        page_needles = {
+            "reference/components.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "exclude_components",
+                "security.md",
+                "full",
+            ),
+            "reference/config.md": (
+                'profiles = ["core", "security"]',
+                "security.secrets",
+                "security.vulnerabilities",
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "exclude_components",
+                "TRIVY_CACHE_DIR",
+                "core.license-policy",
+                "packs/licenses/",
+                "security.md",
+            ),
+            "reference/gates.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "exclude_components",
+                "core.license-policy",
+                "--scanners license",
+                "security.md",
+                "full",
+            ),
+            "reference/toolchain.md": (
+                'gitleaks = "8.30.1"',
+                'trivy = "0.77.0"',
+                "profile_tools.security",
+                "TRIVY_CACHE_DIR",
+                'trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .',
+                "core.license-policy",
+                "--scanners license",
+                "ci-pack",
+                "security.md",
+            ),
+            "reference/license-policy.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                "core.license-policy",
+                "packs/licenses/",
+                "--scanners license",
+                "0.77.0",
+                "--scanners vuln",
+                "security.md",
+            ),
+            "how-to/adopt-components.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                'profiles = ["core", "security"]',
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "exclude_components",
+                "TRIVY_CACHE_DIR",
+                'trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .',
+                "core.license-policy",
+                "packs/licenses/",
+                "--scanners license",
+                "../reference/security.md",
+            ),
+            "tutorials/getting-started.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "TRIVY_CACHE_DIR",
+                'trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .',
+                "core.license-policy",
+                "packs/licenses/",
+                "ci-pack",
+                "../reference/security.md",
+                "full",
+            ),
+            "explanation/architecture.md": (
+                "security.secrets",
+                "security.vulnerabilities",
+                "dev:check-security-secrets",
+                "dev:check-security-vulnerabilities",
+                "TRIVY_CACHE_DIR",
+                'trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .',
+                "core.license-policy",
+                "packs/licenses/",
+                "ci-pack",
+                "stack-expansion",
+                "security.md",
+            ),
+        }
+        for relative, needles in page_needles.items():
+            for locale in (EN, RU):
+                flat_text = flat(read(locale / relative))
+                for needle in needles:
+                    self.assertIn(
+                        needle,
+                        flat_text,
+                        f"{needle!r} missing from {locale.relative_to(ROOT)}/{relative}",
+                    )
+
+        for locale in (EN, RU):
+            index = flat(read(locale / "README.md"))
+            for needle in (
+                "reference/security.md",
+                "security.secrets",
+                "security.vulnerabilities",
+                "full",
+                "core.license-policy",
+                "packs/licenses/",
+                "ci-pack",
+            ):
+                self.assertIn(
+                    needle, index, f"{needle!r} missing from {locale.relative_to(ROOT)}/README.md"
+                )
+        readme = flat(read(README)).lower()
+        for needle in (
+            "security.secrets",
+            "security.vulnerabilities",
+            "docs/en/reference/security.md",
+            "trivy_cache_dir",
+            "core.license-policy",
+            "packs/licenses/",
+            "ci-pack",
+        ):
+            self.assertIn(needle, readme, f"{needle!r} missing from README.md")
+        agents = flat(read(AGENTS)).lower()
+        for needle in (
+            "optional `security` profile",
+            "security.secrets",
+            "security.vulnerabilities",
+            "dev:check-security-secrets",
+            "dev:check-security-vulnerabilities",
+            'gitleaks = "8.30.1"',
+            'trivy = "0.77.0"',
+            "profile_tools.security",
+            "trivy_cache_dir",
+            'trivy fs --download-db-only --cache-dir "$trivy_cache_dir" .',
+            "core.license-policy",
+            "packs/licenses/",
+            "--scanners license",
+            "ci-pack",
+            "stack-expansion",
+            "docs/en/reference/security.md",
+            "docs/ru/reference/security.md",
+        ):
+            self.assertIn(needle, agents, f"{needle!r} missing from AGENTS.md")
+
+        updated_pages = (
+            [EN / relative for relative in page_needles]
+            + [RU / relative for relative in page_needles]
+            + [README, AGENTS]
+        )
+        for path in updated_pages:
+            lowered = flat(read(path)).lower()
+            for stale in (
+                "core.secrets",
+                "core.vulnerabilities",
+                "dev:check-core-secrets",
+                "dev:check-core-vulnerabilities",
+                "security profile is core",
+                "security workflow belongs to core",
+                "security workflow is in core",
+                "core security workflow",
+            ):
+                self.assertNotIn(
+                    stale,
+                    lowered,
+                    f"stale security claim {stale!r} in {path.relative_to(ROOT)}",
+                )
 
     def test_created_docs_and_tests_contain_no_secret_material(self):
         candidates = [
@@ -2145,6 +4753,83 @@ class DocumentedExampleTest(unittest.TestCase):
             )
             self.assertEqual(head.returncode, 0, head.stderr)
             self.assertEqual(base_source["commit"], head.stdout.strip())
+
+    def test_documented_bootstrap_render_runs_offline_with_commit_rule(self):
+        how_to = read(EN / "how-to" / "bootstrap-project.md")
+        render_block = find_block(
+            how_to,
+            "bash",
+            "scripts/bootstrap.py render python",
+            "--output ../example-python",
+        )
+        tokens = shlex.split(render_block.replace("\\\n", " "))
+        self.assertEqual(tokens[0], "python3")
+        self.assertEqual(tokens[1:4], ["scripts/bootstrap.py", "render", "python"])
+        output_index = tokens.index("--output") + 1
+        output_dir = self.base / "bootstrapped"
+        tokens[output_index] = str(output_dir)
+        tokens[0] = sys.executable
+        result = self.run_command(tokens, cwd=ROOT)
+        self.assertIn("Rendered", result.stdout)
+        self.assertTrue(output_dir.is_dir(), "documented render command created no project")
+        agents = read(output_dir / "AGENTS.md")
+        self.assertEqual(
+            sum(1 for line in agents.splitlines() if line.startswith("# ")),
+            1,
+            "rendered AGENTS.md must have exactly one top-level H1",
+        )
+        self.assertIn("# DevBase core agent rules", agents)
+        self.assertIn("## Python agent rules", agents)
+        config = tomllib.loads(read(output_dir / ".devbase" / "config.toml"))
+        self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "python"])
+        self.assertEqual(config["devbase"]["exclude_components"], ["python.pytest"])
+        self.assertNotIn("spdx", config["license"])
+        commit_types = (
+            "feat",
+            "fix",
+            "docs",
+            "style",
+            "refactor",
+            "perf",
+            "test",
+            "build",
+            "ci",
+            "chore",
+            "revert",
+        )
+        for relative in ("AGENTS.md", "README.md", "docs/en/README.md", "docs/ru/README.md"):
+            text = read(output_dir / relative)
+            for needle in (
+                "Conventional Commits 1.0.0",
+                "<type>[optional scope]: <description>",
+                "BREAKING CHANGE:",
+            ):
+                self.assertIn(needle, text, f"{needle!r} missing from rendered {relative}")
+            for commit_type in commit_types:
+                self.assertIn(
+                    f"`{commit_type}`", text, f"missing {commit_type} in rendered {relative}"
+                )
+            if relative != "README.md":
+                self.assertIn(
+                    "multilingual changelog" if relative == "AGENTS.md" else "changelog/en.md",
+                    text,
+                    f"changelog rule missing from rendered {relative}",
+                )
+            self.assertIsNone(
+                re.search(r"@@[^@\r\n]*@@", text),
+                f"unresolved bootstrap placeholder in rendered {relative}",
+            )
+        rendered_chooser = read(output_dir / "CHANGELOG.md")
+        self.assertIn("(changelog/en.md)", rendered_chooser)
+        self.assertIn("(changelog/ru.md)", rendered_chooser)
+        rendered_en_changelog = read(output_dir / "changelog/en.md")
+        rendered_ru_changelog = read(output_dir / "changelog/ru.md")
+        self.assertIn("(ru.md)", rendered_en_changelog)
+        self.assertIn("(en.md)", rendered_ru_changelog)
+        for text in (rendered_en_changelog, rendered_ru_changelog):
+            self.assertIn("## [Unreleased]", text)
+            self.assertIn("### Added", text)
+            self.assertIsNone(re.search(r"@@[^@\r\n]*@@", text))
 
     def test_documented_sync_check_measure_flow(self):
         expected_owned = {

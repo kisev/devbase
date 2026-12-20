@@ -1,0 +1,72 @@
+# DevBase gate mapping for @@PROJECT_NAME@@.
+# The docs-site template maps the selected core, docs and ci profile checks.
+required = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-core-license-policy",
+  "dev:check-docs-ryl-check",
+  "dev:check-docs-ryl-format",
+  "dev:check-docs-tombi-lint",
+  "dev:check-docs-tombi-format",
+  "dev:check-docs-markdownlint",
+  "dev:check-docs-mdformat",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+]
+
+fast = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-docs-ryl-check",
+  "dev:check-docs-ryl-format",
+  "dev:check-docs-tombi-lint",
+  "dev:check-docs-tombi-format",
+  "dev:check-docs-markdownlint",
+  "dev:check-docs-mdformat",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+]
+
+pre-push = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-docs-ryl-check",
+  "dev:check-docs-ryl-format",
+  "dev:check-docs-tombi-lint",
+  "dev:check-docs-tombi-format",
+  "dev:check-docs-markdownlint",
+  "dev:check-docs-mdformat",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+]
+
+full = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-docs-ryl-check",
+  "dev:check-docs-ryl-format",
+  "dev:check-docs-tombi-lint",
+  "dev:check-docs-tombi-format",
+  "dev:check-docs-markdownlint",
+  "dev:check-docs-mdformat",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+]
+
+[profile_checks]
+"core.sync-check" = "devbase-check"
+"core.lefthook-validate" = "lefthook-validate"
+"core.license-policy" = "dev:check-core-license-policy"
+"docs.ryl-check" = "dev:check-docs-ryl-check"
+"docs.ryl-format" = "dev:check-docs-ryl-format"
+"docs.tombi-lint" = "dev:check-docs-tombi-lint"
+"docs.tombi-format" = "dev:check-docs-tombi-format"
+"docs.markdownlint" = "dev:check-docs-markdownlint"
+"docs.mdformat" = "dev:check-docs-mdformat"
+"ci.actionlint" = "dev:check-ci-actionlint"
+"ci.zizmor" = "dev:check-ci-zizmor"

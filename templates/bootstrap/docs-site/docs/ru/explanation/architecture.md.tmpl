@@ -1,0 +1,39 @@
+# Архитектура документации
+
+**Язык:** [English](../../en/explanation/architecture.md) | Русский
+
+Сайт документации — тонкий статический артефакт, который VitePress `1.6.4` на Node LTS `22.24.0` с `npm` собирает
+из Markdown.
+
+## Путь от исходников к сайту
+
+1. `docs/index.md` — выбор языка; `docs/en/` и `docs/ru/` содержат страницы Diátaxis в `tutorials/`, `how-to/`,
+   `reference/` и `explanation/` с парной страницей и ссылкой переключения языка на каждой странице.
+2. `docs/.vitepress/config.ts` задаёт локали, локализованную навигацию, боковые меню, локальный поиск и base path
+   GitHub Pages (`VITEPRESS_BASE`, затем `DOCS_BASE`, по умолчанию `/devbase/`).
+3. `npm run docs:build` рендерит статические HTML, ассеты и локальные поисковые индексы в `docs/.vitepress/dist/`.
+4. Проектный `.github/workflows/docs.yml` вызывает управляемый `.github/workflows/devbase-docs-site.yml` из
+   `ci`/`ci.github`; управляемый workflow загружает `docs/.vitepress/dist/` как артефакт Pages, публикует его и
+   возвращает `page_url`.
+
+## Офлайн-граница
+
+Хуки и операции sync/check DevBase работают офлайн. Сборка после `npm ci` использует только локальные зависимости и
+контент; во время `docs:build` сеть не нужна. `npm ci` устанавливает пакеты из реестра npm в CI или при локальной
+разработке. Необязательный `npm run docs:llms` строит `llms.txt` и `llms-full.txt` только из локальных Markdown
+файлов `docs/en` и `docs/ru` и не меняет обязательные гейты.
+
+## Выбор runtime и framework
+
+Node LTS `22.24.0` с `npm` и `package-lock.json` — runtime и пакетный менеджер по умолчанию. Bun доступен только как
+необязательная установка пользователя и не закреплён: метаданные его лицензии — `NOASSERTION`, а дистрибутив включает
+статически слинкованные компоненты LGPL, что противоречит политике только разрешительных лицензий и остаётся
+fail-closed в политике лицензий. Fumadocs, Docusaurus и Electron отклонены и не поставляются; VitePress — статический
+Markdown-framework. В production сайту не нужен серверный runtime.
+
+## Лицензии и гейты
+
+`core.license-policy` остаётся авторитетным офлайн-гейтом лицензий зависимостей и работает только в
+`pre-push`/`full`, никогда в `fast`. `full` остаётся обязательным гейтом слияния, где каждая выбранная проверка
+core, docs и ci отображена в `[profile_checks]`. Коммиты следуют Conventional Commits 1.0.0 из составленных правил
+core-агента и создаются только по явной команде оператора.

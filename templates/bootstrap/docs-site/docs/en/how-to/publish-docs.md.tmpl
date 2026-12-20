@@ -1,0 +1,56 @@
+# Publish the docs site
+
+**Language:** English | [Русский](../../ru/how-to/publish-docs.md)
+
+The docs site deploys to GitHub Pages through a project-owned caller workflow.
+
+## Configure GitHub Pages
+
+In the repository settings, set Pages to deploy from GitHub Actions as the Pages source. The project-owned caller is
+`.github/workflows/docs.yml`; it triggers on pushes to `main` and `workflow_dispatch` and invokes the managed reusable
+workflow `.github/workflows/devbase-docs-site.yml`. The managed workflow and `.github/actions/devbase-setup/action.yml`
+come from the selected `ci` profile (`ci.github` component) and are materialized locally by DevBase sync. Do not edit
+managed workflows or actions by hand.
+
+The caller grants least-privilege permissions on the `docs-site` job:
+
+```yaml
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+```
+
+The managed workflow top level keeps `contents: read`; its build job uses `contents: read` and `pages: read`, and its
+deploy job runs in the `github-pages` environment with `pages: write` and `id-token: write`. The build job runs
+`actions/configure-pages`, installs with `npm ci`, builds with `npm run docs:build` and `VITEPRESS_BASE` set from the
+Pages base path, uploads `docs/.vitepress/dist`, and deploys the artifact; the deploy job exposes the `page_url`
+output.
+
+## Pin actions and workflows
+
+Third-party GitHub Actions in managed workflows are pinned to immutable full commit SHAs rather than moving tags;
+local `./` workflow and action references remain local path references. Consumers of DevBase reusable workflows and
+the composite setup action may pin them by full commit SHA too; never weaken required checks or replace managed action
+pins by hand.
+
+## Configure the base path
+
+GitHub Pages project sites live under a repository base path. The config reads `VITEPRESS_BASE` first (set by
+`actions/configure-pages` in the managed workflow), then `DOCS_BASE`, and defaults to `/devbase/`.
+Set `DOCS_BASE=/` for a custom domain or user site, or override it in project configuration.
+
+```bash
+DOCS_BASE=/ npm run docs:build
+```
+
+## Verify before pushing
+
+```bash
+task dev:sync
+task dev:check
+task fast
+```
+
+Managed workflow and action references remain local to the repository; hooks never fetch DevBase or configuration over
+the network. Optional `npm run docs:llms` output is not a required deployment gate.

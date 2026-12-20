@@ -1,0 +1,34 @@
+# DevBase executable check contract for the go profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "gofmt"
+component = "go.fmt"
+tool = "go"
+description = "Check Go formatting"
+command = 'test -z "$(gofmt -l .)"'
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "vet"
+component = "go.vet"
+tool = "go"
+description = "Vet Go sources"
+command = "go vet ./..."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "staticcheck"
+component = "go.staticcheck"
+tool = "staticcheck"
+description = "Run staticcheck on Go sources"
+command = "staticcheck ./..."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "govulncheck"
+component = "go.govulncheck"
+tool = "govulncheck"
+description = "Check Go vulnerabilities with govulncheck"
+command = "govulncheck ./..."
+tiers = ["full"]

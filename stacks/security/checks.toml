@@ -1,0 +1,18 @@
+# DevBase executable check contract for the optional security profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "secrets"
+component = "security.secrets"
+tool = "gitleaks"
+description = "Scan repository files for secrets with gitleaks"
+command = "gitleaks dir . --redact --no-banner --exit-code 1"
+tiers = ["full"]
+
+[[checks]]
+id = "vulnerabilities"
+component = "security.vulnerabilities"
+tool = "trivy"
+description = "Scan filesystem dependencies for vulnerabilities with Trivy offline"
+command = "trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 ."
+tiers = ["full"]

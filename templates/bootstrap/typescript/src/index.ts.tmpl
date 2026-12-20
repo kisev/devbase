@@ -1,0 +1,20 @@
+/**
+ * Minimal module for @@PROJECT_NAME@@.
+ *
+ * The starter stays free of Node-only globals so the strict TypeScript
+ * configuration can type-check it without extra ambient type packages.
+ * A CLI entry point can call `run(process.argv.slice(2)).message`.
+ */
+export interface CliResult {
+  readonly message: string;
+}
+
+export function greet(name: string): string {
+  const trimmed = name.trim();
+  return `Hello, ${trimmed.length > 0 ? trimmed : "world"}!`;
+}
+
+export function run(args: readonly string[]): CliResult {
+  const name = args[0] ?? "world";
+  return { message: greet(name) };
+}

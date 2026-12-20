@@ -65,7 +65,18 @@ class ProfileCheck:
         return f"dev:check-{self.profile}-{self.check_id}"
 
 
-PROFILES = ("core", "docs", "shell", "python", "rust", "node")
+PROFILES = (
+    "core",
+    "docs",
+    "shell",
+    "python",
+    "rust",
+    "node",
+    "ci",
+    "security",
+    "typescript",
+    "go",
+)
 OPTIONAL_PROFILES = tuple(profile for profile in PROFILES if profile != CORE_PROFILE)
 COMPONENTS = (
     "core.sync",
@@ -82,10 +93,27 @@ COMPONENTS = (
     "shell.shfmt",
     "python.ruff",
     "python.ty",
+    "python.uv",
+    "python.pytest",
     "rust.rustfmt",
     "rust.clippy",
+    "rust.nextest",
+    "rust.deny",
     "node.oxlint",
     "node.oxfmt",
+    "ci.actionlint",
+    "ci.zizmor",
+    "ci.github",
+    "security.secrets",
+    "security.vulnerabilities",
+    "typescript.oxlint",
+    "typescript.oxfmt",
+    "typescript.tsc",
+    "typescript.vitest",
+    "go.fmt",
+    "go.vet",
+    "go.staticcheck",
+    "go.govulncheck",
 )
 COMPONENT_PROFILE = {component: component.split(".", 1)[0] for component in COMPONENTS}
 COMPONENT_TOOLS = {
@@ -103,10 +131,27 @@ COMPONENT_TOOLS = {
     "shell.shfmt": ("shfmt",),
     "python.ruff": ("ruff",),
     "python.ty": ("ty",),
+    "python.uv": ("uv",),
+    "python.pytest": ("pytest",),
     "rust.rustfmt": ("rustfmt",),
     "rust.clippy": ("clippy",),
+    "rust.nextest": ("cargo-nextest",),
+    "rust.deny": ("cargo-deny",),
     "node.oxlint": ("oxlint",),
     "node.oxfmt": ("oxfmt",),
+    "ci.actionlint": ("actionlint",),
+    "ci.zizmor": ("zizmor",),
+    "ci.github": ("github-actions",),
+    "security.secrets": ("gitleaks",),
+    "security.vulnerabilities": ("trivy",),
+    "typescript.oxlint": ("oxlint",),
+    "typescript.oxfmt": ("oxfmt",),
+    "typescript.tsc": ("tsc",),
+    "typescript.vitest": ("vitest",),
+    "go.fmt": ("go",),
+    "go.vet": ("go",),
+    "go.staticcheck": ("staticcheck",),
+    "go.govulncheck": ("govulncheck",),
 }
 CATALOG = (
     Artifact(
@@ -220,6 +265,13 @@ CATALOG = (
         "clippy",
     ),
     Artifact(
+        "rust",
+        "rust.deny",
+        "stacks/rust/files/deny.toml.tmpl",
+        "deny.toml",
+        "cargo-deny",
+    ),
+    Artifact(
         "node",
         "node.oxlint",
         "stacks/node/files/.oxlintrc.json.tmpl",
@@ -230,6 +282,62 @@ CATALOG = (
         "node",
         "node.oxfmt",
         "stacks/node/files/.oxfmtrc.json.tmpl",
+        ".oxfmtrc.json",
+        "oxfmt",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
+        ".github/workflows/devbase-fast.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl",
+        ".github/workflows/devbase-pre-push.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl",
+        ".github/workflows/devbase-full.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/workflows/devbase-security.yml.tmpl",
+        ".github/workflows/devbase-security.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl",
+        ".github/workflows/devbase-docs-site.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "ci",
+        "ci.github",
+        "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
+        ".github/actions/devbase-setup/action.yml",
+        "github-actions",
+    ),
+    Artifact(
+        "typescript",
+        "typescript.oxlint",
+        "stacks/typescript/files/.oxlintrc.json.tmpl",
+        ".oxlintrc.json",
+        "oxlint",
+    ),
+    Artifact(
+        "typescript",
+        "typescript.oxfmt",
+        "stacks/typescript/files/.oxfmtrc.json.tmpl",
         ".oxfmtrc.json",
         "oxfmt",
     ),
@@ -475,6 +583,7 @@ def validate_config(
             raise DevbaseError(f"unknown tool in excluded_tools: {tool}")
         if tool in REQUIRED_TOOLS:
             raise DevbaseError(f"cannot exclude required tool: {tool}")
+    _validate_destination_collisions(cfg)
     return cfg
 
 
@@ -500,6 +609,34 @@ def _compute_effective_components(cfg: dict[str, Any]) -> list[str]:
         if tools and all(tool in excluded_tools for tool in tools):
             selected.discard(component)
     return [component for component in COMPONENTS if component in selected]
+
+
+def _validate_destination_collisions(cfg: dict[str, Any]) -> None:
+    selected = set(_compute_effective_components(cfg))
+    excluded_tools = set(cfg["overrides"]["excluded_tools"])
+    owners: dict[str, list[str]] = {}
+    for artifact in CATALOG:
+        if artifact.component not in selected:
+            continue
+        if artifact.tool in excluded_tools:
+            continue
+        components = owners.setdefault(artifact.destination, [])
+        if artifact.component not in components:
+            components.append(artifact.component)
+    collisions = [
+        (destination, components)
+        for destination, components in sorted(owners.items())
+        if len(components) > 1
+    ]
+    if collisions:
+        details = "; ".join(
+            f"duplicate destination {destination} owned by {', '.join(components)}"
+            for destination, components in collisions
+        )
+        raise DevbaseError(
+            f"destination collision: {details}; exclude one conflicting component with "
+            "devbase.exclude_components"
+        )
 
 
 def effective_components(
@@ -766,7 +903,17 @@ def build_desired(
             )
             content = rendered.encode("utf-8")
         if artifact.destination in desired:
-            raise DevbaseError(f"duplicate destination in catalog: {artifact.destination}")
+            existing = desired[artifact.destination]["artifact"]
+            if existing.component != artifact.component:
+                raise DevbaseError(
+                    f"destination collision: duplicate destination {artifact.destination} "
+                    f"owned by {existing.component}, {artifact.component}; exclude one "
+                    "conflicting component with devbase.exclude_components"
+                )
+            raise DevbaseError(
+                f"duplicate destination in catalog: {artifact.destination} "
+                f"(component {artifact.component})"
+            )
         desired[artifact.destination] = {
             "artifact": artifact,
             "content": content,

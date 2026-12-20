@@ -1,0 +1,22 @@
+# DevBase project configuration for @@PROJECT_NAME@@ (source: @@DEVBASE_SOURCE@@).
+# The Rust bootstrap template selects core, ci and rust profiles.
+[devbase]
+profiles = ["core", "ci", "rust"]
+components = []
+exclude_components = []
+source = "@@DEVBASE_SOURCE@@"
+extensions = []
+
+[license]
+copyright_holder = "@@COPYRIGHT_HOLDER@@"
+copyright_year = "@@COPYRIGHT_YEAR@@"
+
+[license.policy]
+allow = []
+deny = []
+
+[overrides]
+exclude = []
+excluded_tools = []
+
+[overrides.paths]

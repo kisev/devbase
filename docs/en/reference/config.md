@@ -10,7 +10,7 @@ exact-commit CI checkout. The engine and hooks never fetch the base source over 
 
 ```toml
 [devbase]
-profiles = ["core"]
+profiles = ["core", "ci"]
 components = [
   "docs.ryl",
   "docs.tombi",
@@ -41,8 +41,16 @@ ty = []
 
 ## `[devbase]` keys
 
-- `profiles` — additive profile presets (`core`, `docs`, `shell`, `python`, `rust`, `node`). `core` always applies. An
-  unknown profile fails `sync` and `check` before writing any file.
+- `profiles` — additive profile presets (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`,
+  `security`). `core` always applies. An unknown profile fails `sync` and `check` before writing any file. Profiles stay
+  additive presets over components: `python` expands to `python.ruff`/`python.ty`/`python.uv`/`python.pytest`, `rust` to
+  `rust.rustfmt`/`rust.clippy`/`rust.nextest`/`rust.deny`, `typescript` to its four components, `go` to its four
+  components, optional `ci` to `ci.actionlint`/`ci.zizmor`/`ci.github` and optional `security` to the check-only
+  `security.secrets`/`security.vulnerabilities` (opt-in, never selected by `core` alone); legacy `node` stays unchanged.
+  Selected CI components require `ci.actionlint`/`ci.zizmor` mappings and `actionlint`/`zizmor` pins as documented in
+  the [CI reference](ci.md). Selected security components require `security.secrets`/`security.vulnerabilities`
+  mappings in `full` with no hooks or artifacts, an offline Trivy cache prerequisite and the unchanged
+  `core.license-policy` boundary; see [Security profile and checks](security.md).
 - `components` — individual component ids to attach; they may come from unselected profiles. Unknown ids fail before
   writing.
 - `exclude_components` — non-mandatory components to remove from the effective selection. Unknown ids and mandatory
@@ -61,6 +69,24 @@ ty = []
   reported as outdated requiring explicit local sync, and unknown or unsupported versions fail closed naming the manifest
   path and version.
 - `extensions` — declared project extensions; they must not weaken required checks.
+
+## Optional security profile
+
+Select the optional `security` profile or individual security components explicitly; `core` alone never selects them:
+
+```toml
+[devbase]
+profiles = ["core", "security"]
+components = []
+exclude_components = []
+```
+
+The security components materialize no artifacts or hooks, generate only `dev:check-security-secrets` and
+`dev:check-security-vulnerabilities` in `full` (not `fast`/`pre-push`), reuse the existing `gitleaks = "8.30.1"` and
+`trivy = "0.77.0"` pins without adding pins, require a pre-populated offline Trivy cache (`TRIVY_CACHE_DIR`) and never
+replace or bypass `core.license-policy` or `packs/licenses/`. Excluding `security.secrets` or
+`security.vulnerabilities` through `exclude_components` removes only that component's task and gate requirement. See
+[Security profile and checks](security.md).
 
 ## `[license]` keys
 
@@ -140,14 +166,15 @@ The engine operates only on the local base checkout supplied by `source` or `--d
 local content is represented by `base_fingerprint` while `base_source.commit` remains the exact HEAD, and advancing
 `HEAD` with unchanged content does not make the project stale.
 
-The future optional CI pack (not shipped by core in this change) must resolve the public HTTPS
-`base_source.url` with no token or secret, check out the exact `base_source.commit` into a cache/temp directory
-keyed by URL and commit, verify the checked-out commit, and pass `--devbase <checkout>` to `dev:check` and `dev:sync`.
-CI setup fails closed if the commit differs, the recomputed fingerprint mismatches, or sync would change files while the
-fingerprint differs. CI `sync` is permitted only when the recomputed fingerprint matches the manifest; otherwise the
-explicit reviewed update flow (local sync or a dedicated update pull request) is required instead of auto-sync. Tags
-may be resolved to full commits at sync time, but moving refs must not be stored. See
-[Manifest reference](manifest.md).
+The optional `ci` profile's `ci.github` component materializes `.github/actions/devbase-setup/action.yml`, which
+consumes this contract: it validates the canonical public HTTPS `base_source.url` with no token or secret and the exact
+full `base_source.commit`, checks out that commit into a cache/temp directory keyed by URL and commit, verifies the
+checked-out commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. Missing, legacy or malformed
+provenance and commit/fingerprint mismatches fail closed before writes. Pinned CI sync (`--devbase`) is permitted only
+as a clean no-op that prints `No changes`; any planned file or manifest change fails closed and requires the explicit
+reviewed update flow (local sync or a dedicated update pull request) instead of auto-sync. Tags may be resolved to full
+commits at sync time, but moving refs must not be stored. Project-owned `.github/workflows/ci.yml` and its triggers are
+never written by sync. See [Manifest reference](manifest.md) and [CI reference](ci.md).
 
 ## Generic config placeholders
 
@@ -157,10 +184,15 @@ owns `LICENSE.tmpl` and its placeholders, while core only performs generic confi
 
 ## Errors
 
-Unknown profiles, unknown components, mandatory exclusions, required tool exclusions, missing or non-scalar config
-paths required by generic `@@CONFIG:<path>@@` placeholders (for example missing `license.copyright_holder` or
-`license.copyright_year` while `core.license` renders `LICENSE.tmpl`) and invalid gate mappings fail before writing any
-file and name the offending item. Core does not validate the `[license]` schema (a `copyright_year` is not four-digit
-validated and `spdx` is ignored) or `[license.policy]`; the standalone pack validates policy during the `pre-push`/`full`
-license check and fails closed there with clear errors. See [Components](components.md),
-[License policy](license-policy.md), [Gates](gates.md) and [CLI](cli.md).
+Unknown profiles, unknown components, mandatory exclusions, required tool exclusions, destination collisions, missing or
+non-scalar config paths required by generic `@@CONFIG:<path>@@` placeholders (for example missing
+`license.copyright_holder` or `license.copyright_year` while `core.license` renders `LICENSE.tmpl`) and invalid gate
+mappings fail before writing any file and name the offending item. Selecting effective components that materialize the
+same destination fails closed with a destination collision error naming the destination and both components: selecting
+`node` with `typescript`, `node.oxlint` with `typescript.oxlint`, or `node.oxfmt` with `typescript.oxfmt` collides on
+`.oxlintrc.json`/`.oxfmtrc.json` and never silently overwrites, merges or shares the destination. Resolve it by selecting
+one profile or excluding the conflicting component with `exclude_components`. Core does not validate the `[license]`
+schema (a `copyright_year` is not four-digit validated and `spdx` is ignored) or `[license.policy]`; the standalone pack
+validates policy during the `pre-push`/`full` license check and fails closed there with clear errors. See
+[Components](components.md), [Stack profiles and preferred dependencies](stacks.md), [License policy](license-policy.md),
+[Gates](gates.md) and [CLI](cli.md).

@@ -160,6 +160,8 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         "ruff-check": ("python.ruff", "ruff", "ruff check .", ("fast", "full")),
         "ruff-format": ("python.ruff", "ruff", "ruff format --check .", ("fast", "full")),
         "ty": ("python.ty", "ty", "ty check .", ("fast", "full")),
+        "uv-lock": ("python.uv", "uv", "uv lock --check", ("fast", "full")),
+        "pytest": ("python.pytest", "pytest", "uv run pytest", ("pre-push", "full")),
     },
     "rust": {
         "rustfmt": ("rust.rustfmt", "rustfmt", "cargo fmt --all -- --check", ("fast", "full")),
@@ -169,10 +171,78 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
             "cargo clippy --all-targets --all-features -- -D warnings",
             ("pre-push", "full"),
         ),
+        "nextest": (
+            "rust.nextest",
+            "cargo-nextest",
+            "cargo nextest run",
+            ("pre-push", "full"),
+        ),
+        "deny": (
+            "rust.deny",
+            "cargo-deny",
+            "cargo deny --offline check bans sources",
+            ("pre-push", "full"),
+        ),
     },
     "node": {
         "oxlint": ("node.oxlint", "oxlint", "oxlint .", ("fast", "full")),
         "oxfmt": ("node.oxfmt", "oxfmt", "oxfmt --check .", ("fast", "full")),
+    },
+    "ci": {
+        "actionlint": (
+            "ci.actionlint",
+            "actionlint",
+            "actionlint -no-color -shellcheck= -pyflakes=",
+            ("fast", "full"),
+        ),
+        "zizmor": (
+            "ci.zizmor",
+            "zizmor",
+            "zizmor --offline --format plain --no-progress --color never .github/workflows",
+            ("fast", "full"),
+        ),
+    },
+    "typescript": {
+        "oxlint": ("typescript.oxlint", "oxlint", "oxlint .", ("fast", "full")),
+        "oxfmt-format": (
+            "typescript.oxfmt",
+            "oxfmt",
+            "oxfmt --check .",
+            ("fast", "full"),
+        ),
+        "tsc": ("typescript.tsc", "tsc", "tsc --noEmit", ("fast", "full")),
+        "vitest": ("typescript.vitest", "vitest", "vitest run", ("pre-push", "full")),
+    },
+    "security": {
+        "secrets": (
+            "security.secrets",
+            "gitleaks",
+            "gitleaks dir . --redact --no-banner --exit-code 1",
+            ("full",),
+        ),
+        "vulnerabilities": (
+            "security.vulnerabilities",
+            "trivy",
+            "trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update "
+            "--skip-version-check --exit-code 1 .",
+            ("full",),
+        ),
+    },
+    "go": {
+        "gofmt": ("go.fmt", "go", 'test -z "$(gofmt -l .)"', ("fast", "full")),
+        "vet": ("go.vet", "go", "go vet ./...", ("fast", "full")),
+        "staticcheck": (
+            "go.staticcheck",
+            "staticcheck",
+            "staticcheck ./...",
+            ("fast", "full"),
+        ),
+        "govulncheck": (
+            "go.govulncheck",
+            "govulncheck",
+            "govulncheck ./...",
+            ("full",),
+        ),
     },
 }
 
@@ -418,13 +488,48 @@ class TemplateFilesTests(unittest.TestCase):
                 oxlint_data = json.loads(oxlint)
                 self.assertEqual(oxlint_data["ignorePatterns"], patterns)
 
-                for component, destination in (("node.oxfmt", ".oxfmtrc.json"),):
+                for component, destination in (
+                    ("node.oxfmt", ".oxfmtrc.json"),
+                    ("typescript.oxfmt", ".oxfmtrc.json"),
+                ):
                     rendered = render_template(
                         (REPO / TEMPLATES[component][destination]).read_text(encoding="utf-8"),
                         patterns=patterns,
                     )
                     data = json.loads(rendered)
                     self.assertEqual(data["printWidth"], 100)
+
+                typescript_oxlint = render_template(
+                    (REPO / TEMPLATES["typescript.oxlint"][".oxlintrc.json"]).read_text(
+                        encoding="utf-8"
+                    ),
+                    patterns=patterns,
+                )
+                typescript_oxlint_data = json.loads(typescript_oxlint)
+                self.assertEqual(typescript_oxlint_data["ignorePatterns"], patterns)
+                self.assertEqual(
+                    typescript_oxlint_data["plugins"], ["typescript", "unicorn", "oxc"]
+                )
+
+                deny_toml = render_template(
+                    (REPO / TEMPLATES["rust.deny"]["deny.toml"]).read_text(encoding="utf-8"),
+                    patterns=patterns,
+                )
+                deny_data = tomllib.loads(deny_toml)
+                self.assertEqual(set(deny_data), {"bans", "sources"})
+                self.assertEqual(deny_data["bans"]["multiple-versions"], "warn")
+                self.assertEqual(deny_data["bans"]["wildcards"], "allow")
+                self.assertEqual(deny_data["sources"]["unknown-registry"], "deny")
+                self.assertEqual(deny_data["sources"]["unknown-git"], "deny")
+                self.assertNotIn("[licenses]", deny_toml)
+                self.assertNotIn("[advisories]", deny_toml)
+                self.assertNotIn("advisory", deny_toml.lower())
+                self.assertIn("allow-registry", deny_data["sources"])
+                self.assertEqual(
+                    deny_data["sources"]["allow-registry"],
+                    ["https://github.com/rust-lang/crates.io-index"],
+                )
+                self.assertEqual(deny_data["sources"]["allow-git"], [])
 
                 ruff = render_template(
                     (REPO / TEMPLATES["python.ruff"]["ruff.toml"]).read_text(encoding="utf-8"),
@@ -675,22 +780,12 @@ class ProfileCheckContractTests(unittest.TestCase):
                     )
 
     def test_required_check_ids_commands_and_tiers(self) -> None:
-        old_mdformat_command = (
-            r"find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) "
-            r"-prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check"
-        )
         for profile in ALL_PROFILES:
             with self.subTest(profile=profile):
                 actual = load_profile_checks(profile)
                 for check_id, expected in EXPECTED_CHECKS.get(profile, {}).items():
                     self.assertIn(check_id, actual, f"missing required check {profile}.{check_id}")
-                    if profile == "docs" and check_id == "mdformat":
-                        self.assertEqual(actual[check_id][0], expected[0])
-                        self.assertEqual(actual[check_id][1], expected[1])
-                        self.assertEqual(actual[check_id][3], expected[3])
-                        self.assertIn(actual[check_id][2], {expected[2], old_mdformat_command})
-                    else:
-                        self.assertEqual(actual[check_id], expected)
+                    self.assertEqual(actual[check_id], expected)
 
         self.assertIn("license-policy", EXPECTED_CHECKS["core"])
         self.assertEqual(EXPECTED_CHECKS["core"]["license-policy"][0], "core.license-policy")
@@ -699,17 +794,54 @@ class ProfileCheckContractTests(unittest.TestCase):
             "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
         )
         self.assertEqual(EXPECTED_CHECKS["core"]["license-policy"][3], ("pre-push", "full"))
-        self.assertEqual(set(EXPECTED_CHECKS["python"]), {"ruff-check", "ruff-format", "ty"})
+        self.assertEqual(
+            set(EXPECTED_CHECKS["python"]),
+            {"ruff-check", "ruff-format", "ty", "uv-lock", "pytest"},
+        )
         self.assertEqual(
             {check[0] for check in EXPECTED_CHECKS["python"].values()},
-            {"python.ruff", "python.ty"},
+            {"python.ruff", "python.ty", "python.uv", "python.pytest"},
         )
-        self.assertIn("clippy", EXPECTED_CHECKS["rust"])
+        self.assertEqual(EXPECTED_CHECKS["python"]["pytest"][3], ("pre-push", "full"))
+        self.assertEqual(
+            set(EXPECTED_CHECKS["rust"]),
+            {"rustfmt", "clippy", "nextest", "deny"},
+        )
         self.assertEqual(
             {check[0] for check in EXPECTED_CHECKS["rust"].values()},
-            {"rust.rustfmt", "rust.clippy"},
+            {"rust.rustfmt", "rust.clippy", "rust.nextest", "rust.deny"},
         )
         self.assertIn("full", EXPECTED_CHECKS["rust"]["clippy"][3])
+        self.assertEqual(
+            set(EXPECTED_CHECKS["typescript"]),
+            {"oxlint", "oxfmt-format", "tsc", "vitest"},
+        )
+        self.assertEqual(
+            {check[0] for check in EXPECTED_CHECKS["typescript"].values()},
+            {"typescript.oxlint", "typescript.oxfmt", "typescript.tsc", "typescript.vitest"},
+        )
+        self.assertEqual(EXPECTED_CHECKS["typescript"]["vitest"][3], ("pre-push", "full"))
+        self.assertEqual(
+            set(EXPECTED_CHECKS["go"]),
+            {"gofmt", "vet", "staticcheck", "govulncheck"},
+        )
+        self.assertEqual(EXPECTED_CHECKS["go"]["govulncheck"][3], ("full",))
+        self.assertEqual(
+            set(EXPECTED_CHECKS["security"]),
+            {"secrets", "vulnerabilities"},
+        )
+        self.assertEqual(
+            set(EXPECTED_CHECKS["security"]) | set(EXPECTED_CHECKS["core"]),
+            {
+                "secrets",
+                "vulnerabilities",
+                "sync-check",
+                "lefthook-validate",
+                "license-policy",
+            },
+        )
+        self.assertEqual(EXPECTED_CHECKS["security"]["secrets"][3], ("full",))
+        self.assertEqual(EXPECTED_CHECKS["security"]["vulnerabilities"][3], ("full",))
 
 
 class HookSnippetTests(unittest.TestCase):
@@ -737,6 +869,13 @@ class HookSnippetTests(unittest.TestCase):
         ),
         "rust.rustfmt": ("rustfmt --check {staged_files}",),
         "node.oxlint": ("oxlint {staged_files}",),
+        "typescript.oxlint": ("oxlint {staged_files}",),
+        "python.uv": ("uv lock --check",),
+        "go.fmt": ('test -z "$(gofmt -l {staged_files})"',),
+        "ci.actionlint": ("actionlint -no-color -shellcheck= -pyflakes= {staged_files}",),
+        "ci.zizmor": (
+            "zizmor --offline --format plain --no-progress --color never {staged_files}",
+        ),
     }
 
     def test_component_hook_snippets_exist(self) -> None:
@@ -746,6 +885,13 @@ class HookSnippetTests(unittest.TestCase):
         self.assertEqual(actual, set(self.EXPECTED_COMMANDS))
         self.assertLessEqual(actual, ALL_COMPONENTS_SET)
         self.assertNotIn("core.license-policy", actual)
+        self.assertNotIn("security.secrets", actual)
+        self.assertNotIn("security.vulnerabilities", actual)
+        for component in ("security.secrets", "security.vulnerabilities"):
+            self.assertFalse(
+                (REPO / "templates" / "hooks" / f"{component}.yml").exists(),
+                f"security component {component} must not have a hook snippet",
+            )
 
     def test_hook_snippet_names_match_known_components_and_no_profile_snippets(self) -> None:
         hook_dir = REPO / "templates" / "hooks"
@@ -776,13 +922,7 @@ class HookSnippetTests(unittest.TestCase):
                 self.assertNotIn("@@", text)
                 self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
                 for command in expected_commands:
-                    if component == "docs.mdformat":
-                        self.assertTrue(
-                            command in text or "mdformat --check {staged_files}" in text,
-                            f"missing mdformat hook command in {path}",
-                        )
-                    else:
-                        self.assertIn(command, text)
+                    self.assertIn(command, text)
 
                 job_blocks = re.split(r"(?m)^- ", text)
                 job_blocks = [
@@ -796,11 +936,26 @@ class HookSnippetTests(unittest.TestCase):
                         self.assertIn("name:", block)
                         self.assertIn("glob:", block)
                         self.assertIn("run:", block)
-                        if component in self.EXPECTED_COMMANDS:
+                        if component in self.EXPECTED_COMMANDS and any(
+                            "{staged_files}" in command for command in expected_commands
+                        ):
                             self.assertIn("{staged_files}", block)
                 for line in text.splitlines():
                     if line.strip() and not line.lstrip().startswith("#"):
                         self.assertRegex(line, r"^- |^  \S")
+
+    def test_docs_mdformat_check_and_hook_exclude_skills(self) -> None:
+        docs_checks = tomllib.loads(
+            (REPO / "stacks" / "docs" / "checks.toml").read_text(encoding="utf-8")
+        )["checks"]
+        mdformat = next(check for check in docs_checks if check["id"] == "mdformat")
+        self.assertIn("--exclude 'skills/**'", mdformat["command"])
+        self.assertEqual(mdformat["tiers"], ["fast", "full"])
+        hook = (REPO / "templates" / "hooks" / "docs.mdformat.yml").read_text(encoding="utf-8")
+        self.assertIn("mdformat --check --exclude 'skills/**' {staged_files}", hook)
+        readme = (REPO / "stacks" / "docs" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("--exclude 'skills/**'", readme)
+        self.assertIn("markdownlint", readme)
 
     def test_docs_hook_uses_markdownlint_cli2_config(self) -> None:
         docs_hook = (REPO / "templates" / "hooks" / "docs.markdownlint.yml").read_text(
@@ -825,8 +980,12 @@ class HookSnippetTests(unittest.TestCase):
             "name: markdownlint",
             "name: shellcheck",
             "name: ruff-check",
+            "name: uv-lock",
             "name: rustfmt",
             "name: oxlint",
+            "name: actionlint",
+            "name: zizmor-workflows",
+            "name: gofmt",
         )
         positions = [composed.index(marker) for marker in ordered_markers]
         self.assertEqual(positions, sorted(positions))
@@ -870,6 +1029,7 @@ class HookSnippetTests(unittest.TestCase):
         )
         self.assertIn("gitleaks protect --staged --redact --no-banner", template)
         self.assertIn("git diff --cached --check", template)
+        self.assertEqual(template.count("gitleaks"), 1)
         self.assertEqual(template.count("@@HOOK_JOBS@@"), 1)
         self.assertIn("pre-commit:", template)
         self.assertIn("NOT a commit or push hook", template)
@@ -979,7 +1139,9 @@ class RenderingIntegrationTests(unittest.TestCase):
                     )
 
     def test_all_profiles_render_deterministically(self) -> None:
-        all_profiles = ALL_PROFILES
+        # node and typescript intentionally share destination paths and require
+        # an explicit exclusion when selected together.
+        all_profiles = tuple(profile for profile in ALL_PROFILES if profile != "typescript")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             self._write_project(project, list(all_profiles))

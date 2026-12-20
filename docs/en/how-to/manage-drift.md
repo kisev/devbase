@@ -26,10 +26,12 @@ modifies files:
   manifests without `base_source` are outdated and require explicit `task dev:sync` to upgrade, while unknown or unsupported
   versions fail closed naming the manifest path and version;
 - local self-hosted DevBase uses `source = "."` and resolves `base_source` from its local checkout; engine and hooks
-  never fetch the base source or configuration over the network. CI setup for the future optional CI pack checks out
-  the exact public HTTPS commit with no token into a cache/temp directory and passes `--devbase <checkout>` to
-  `dev:check`/`dev:sync`; CI `sync` is allowed only when the recomputed fingerprint matches, otherwise the explicit
-  reviewed update flow is required instead of auto-sync;
+  never fetch the base source or configuration over the network. The optional `ci` profile's `devbase-setup` composite
+  action checks out the exact public HTTPS commit with no token into a cache/temp directory keyed by URL and commit and
+  passes `--devbase <checkout>` to `dev:check`/`dev:sync`; pinned CI `sync` prints `No changes` or fails closed before
+  writes on mismatch/drift, otherwise the explicit reviewed update flow is required instead of auto-sync. Managed
+  `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are never hand-edited, and
+  project-owned `.github/workflows/ci.yml` is never written by sync;
 - tool version drift against `core/tools.toml` is a non-fatal warning and does not rewrite `mise.toml`;
 - missing or non-scalar `[license] copyright_holder`/`copyright_year` paths required by generic `@@CONFIG:<path>@@`
   placeholders while `core.license` renders `LICENSE.tmpl` fail `sync`/`check` before writes and name the config path

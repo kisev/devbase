@@ -8,7 +8,7 @@ content, and how DevBase verifies its own changes and gates adoption by other re
 
 ## Meta-spec relationship
 
-DevBase capabilities (`profiles`, `sync`, `gates`, `planning-rules`, `governance`, `licenses`) live in DevBase's
+DevBase capabilities (`profiles`, `sync`, `gates`, `planning-rules`, `governance`, `licenses`, `ci`) live in DevBase's
 `openspec/specs/`. A consuming project keeps its own `openspec/specs/` for project-specific behavior and MUST NOT copy
 or duplicate shared DevBase requirements into it. Instead the project references the applicable DevBase capability and
 records its local mapping and any intentional deviation in its own OpenSpec change.
@@ -111,10 +111,11 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
 5. Map existing required checks into `fast`/`pre-push`/`full` in `.devbase/gates.toml`, preserving every previously
    required check in `full`, and map every required check of a selected component under `[profile_checks]` to a task
    that runs in `full` (keys keep the `<profile>.<check_id>` form), including
-   `"core.license-policy" = "dev:check-core-license-policy"` when the component is selected. The license policy check
-   runs in `pre-push` and `full` only, not `fast`, and has no `pre-commit` hook. Validation checks only selected
-   components' checks and fails naming any missing profile check. Run `task dev:measure` before and after for repeatable
-   timings.
+   `"core.license-policy" = "dev:check-core-license-policy"` when the component is selected and
+   `"ci.actionlint" = "dev:check-ci-actionlint"`/`"ci.zizmor" = "dev:check-ci-zizmor"` with both tasks in `fast`/`full`
+   when the optional `ci` profile/components are selected. The license policy check runs in `pre-push` and `full` only,
+   not `fast`, and has no `pre-commit` hook. Validation checks only selected components' checks and fails naming any
+   missing profile check. Run `task dev:measure` before and after for repeatable timings.
 6. Install the selected toolchain from explicit mise backend pins in a clean environment and verify each selected
    binary starts, including Trivy `0.77.0` (Apache-2.0) for the offline license inventory. Record the exact commands,
    exit codes and durations in the project adoption evidence; unit tests alone do not prove that the profile tools
@@ -129,11 +130,17 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    result; verify is advisory and does not replace tests, `task full` or `openspec validate --all`. Archive the project
    change only on explicit operator command.
 
-For CI, the future optional CI pack (not shipped by core in this change) resolves the public HTTPS `base_source.url`
-with no token or secret, checks out the exact full `base_source.commit` into a cache/temp directory keyed by URL and
-commit, verifies the commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. CI setup fails closed on
-commit or fingerprint mismatch. CI `sync` is permitted only when the recomputed fingerprint matches the manifest;
-otherwise it fails closed and requires the explicit reviewed update flow instead of auto-sync.
+For CI, the optional `ci` profile's `ci.github` component materializes `.github/actions/devbase-setup/action.yml`,
+which resolves the canonical public HTTPS `base_source.url` with no token or secret, validates the exact full commit,
+checks out `base_source.commit` into a cache/temp directory keyed by URL and commit, verifies the commit, and passes
+`--devbase <checkout>` to `dev:check` and `dev:sync`. Missing/legacy/malformed provenance and commit or fingerprint
+mismatches fail closed before writes. Pinned CI sync is a clean no-op printing `No changes` or fails closed before
+writes; any drift requires the explicit reviewed update flow instead of auto-sync. Managed `.github/workflows/devbase-*.yml`
+and the setup action are never hand-edited, while project-owned `.github/workflows/ci.yml` and its triggers are never
+written by sync. The security workflow requires the optional security profile's generated secret/offline vulnerability
+tasks with an explicit Trivy cache boundary and never duplicates `core.license-policy`; the docs-site workflow builds
+static Node LTS/npm Pages output without a Bun pin, VitePress core pin or server runtime. Release tags follow the manual
+immutable full `major.minor.patch` / moving `major.minor` policy with no `v` prefix and allowed consumer SHA pinning.
 
 ## Updating the base content
 
@@ -160,9 +167,9 @@ DevBase archives its own OpenSpec changes in dependency order, and only on an ex
 2. Archive `license-policy` only after the foundation specs exist and its `MODIFIED` delta specs validate against them.
 3. Archive `base-source` only after `license-policy` archives and its `MODIFIED` deltas validate against the archived
    foundation requirements.
-4. Only after that accept future optional packs or other separate changes in dependency order: Go/TypeScript/Python/
-   Rust test tools, CI workflows/composite setup, security, VitePress docs-site, bootstrap, Tauri and `npx skills` are
-   separate follow-up packs/changes, not core.
+4. Only after that accept optional packs or other separate changes in dependency order: Go/TypeScript/Python/Rust test
+   tools, CI workflows/composite setup, security, VitePress docs-site, bootstrap, Tauri and `npx skills` are separate
+   reviewed packs/changes, not core.
 
 Do not commit or archive a change without an explicit operator command. This repository stays a thin core plus the
 separate `packs/licenses/` license pack; do not expand core for new stacks, bootstrap templates, docs-site generation,
@@ -184,7 +191,7 @@ is missing, enable it with `openspec config profile` and `openspec update`. DevB
 copyable `templates/planning-rules/` fragments, `AGENTS.md` and documentation; consuming projects copy it into their own
 `AGENTS.md` and OpenSpec workflow because sync does not manage `AGENTS.md`, docs or `openspec/config.yaml`.
 
-DevBase dogfoods component selection: its own `.devbase/config.toml` selects `profiles = ["core"]`,
+DevBase dogfoods component selection: its own `.devbase/config.toml` selects `profiles = ["core", "ci"]`,
 `components = ["docs.ryl", "docs.tombi", "docs.markdownlint", "docs.mdformat", "python.ruff", "python.ty"]`,
 `exclude_components = []` and self-hosted `source = "."`, omitting shell components because the repository has no shell
 scripts. Its manifest uses `schema_version = 3` with `base_source` (`url = "https://github.com/kisev/devbase.git"` and
@@ -204,26 +211,36 @@ selected components. The DevBase-owned task mapping is:
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (maps `core.sync-check`) |
 | `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (maps `core.lefthook-validate`) |
 | `dev:check-core-license-policy` | `pre-push`, `full` | `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (maps `core.license-policy`) |
+| `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (maps `ci.actionlint`) |
+| `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (maps `ci.zizmor`) |
 | `dev:check-docs-ryl-check` | `fast`, `pre-push`, `full` | `ryl check .` |
 | `dev:check-docs-ryl-format` | `fast`, `pre-push`, `full` | `ryl format --check .` |
 | `dev:check-docs-tombi-lint` | `fast`, `pre-push`, `full` | `tombi lint --offline .` |
 | `dev:check-docs-tombi-format` | `fast`, `pre-push`, `full` | `tombi format --check --offline .` |
 | `dev:check-docs-markdownlint` | `fast`, `pre-push`, `full` | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` |
-| `dev:check-docs-mdformat` | `fast`, `pre-push`, `full` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check` |
+| `dev:check-docs-mdformat` | `fast`, `pre-push`, `full` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` |
 | `dev:check-python-ruff-check` | `fast`, `pre-push`, `full` | `ruff check .` |
 | `dev:check-python-ruff-format` | `fast`, `pre-push`, `full` | `ruff format --check .` |
 | `dev:check-python-ty` | `fast`, `pre-push`, `full` | `ty check .` |
 | `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
-`task fast` is the inner-loop gate and runs `devbase-check`, `lefthook-validate` and the selected docs and python
-component checks; it does not run the license policy check. `task pre-push` adds unit tests, OpenSpec validation and
-`dev:check-core-license-policy` to the fast checks, and `task full` is the complete merge gate (fast, license policy,
-tests and OpenSpec validation) and remains mandatory before merge. The `[profile_checks]` table maps
-`"core.sync-check"` to `devbase-check`, `"core.lefthook-validate"` to `lefthook-validate`,
-`"core.license-policy"` to `dev:check-core-license-policy` and every required check of the selected docs and python
-components to its generated `dev:check-<profile>-<id>` task; validation checks only the selected components' checks,
-keys keep the `<profile>.<check_id>` form, and every mapped task must appear in `full`.
+`task fast` is the inner-loop gate and runs `devbase-check`, `lefthook-validate`, the selected docs and python
+component checks and mandatory CI checks `dev:check-ci-actionlint`/`dev:check-ci-zizmor`; it does not run the license
+policy check. `task pre-push` adds unit tests, OpenSpec validation and `dev:check-core-license-policy` to the fast
+checks, and `task full` is the complete merge gate (fast, license policy, tests and OpenSpec validation) and remains
+mandatory before merge. The `[profile_checks]` table maps `"core.sync-check"` to `devbase-check`,
+`"core.lefthook-validate"` to `lefthook-validate`, `"core.license-policy"` to `dev:check-core-license-policy`,
+`"ci.actionlint"` to `dev:check-ci-actionlint`, `"ci.zizmor"` to `dev:check-ci-zizmor` and every required check of the
+selected docs and python components to its generated `dev:check-<profile>-<id>` task; validation checks only the
+selected components' checks, keys keep the `<profile>.<check_id>` form, and every mapped task must appear in `full`.
+
+The English DevBase skill package lives at `skills/devbase/SKILL.md` with optional references under
+`skills/devbase/references/`, discoverable with `npx skills` only as an explicit operator action. It is guidance only
+and adds no profile, component, sync destination, tool pin or required gate. The docs `mdformat` full check and staged
+hook exclude `skills/**` so mdformat 1.0.0 on Python 3.12 preserves YAML frontmatter; markdownlint still validates
+Markdown and all required gates stay intact. See [Skill](../reference/skill.md) and the
+[Russian counterpart](../../ru/reference/skill.md).
 
 DevBase verifies itself with:
 
@@ -238,23 +255,59 @@ openspec validate --all    # validate all specs and changes
 Tier repartitioning may move checks heavier but must never drop a required check; `full` is mandatory before merge. No
 LLM/OCR review runs as a blocking commit or push hook.
 
+## Commit conventions
+
+Every subsequent commit in DevBase and in projects generated or run via DevBase follows Conventional Commits 1.0.0:
+`<type>[optional scope]: <description>` with type `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`,
+`ci`, `chore` or `revert`; concise imperative English description; optional body/footer; `!` and/or
+`BREAKING CHANGE:` footer for breaking changes; and no secrets. The rule applies from adoption to subsequent commits
+only: existing history is never rewritten, and commits still require an explicit operator command. It is a documented
+convention, not a new required task, hook, CI check or tool, and existing gates remain unchanged.
+
+Consuming projects copy the canonical rule from
+[commits.md](../../../templates/planning-rules/commits.md) into their own `AGENTS.md` or OpenSpec workflow; generated
+projects receive the same rule through composed agent instructions. Sync does not manage `AGENTS.md`, docs or
+`openspec/config.yaml`, so this copyable fragment is the inheritance channel, just as with the advisory verify
+guidance.
+
+## Multilingual changelogs
+
+Every project in DevBase, consuming repositories and projects generated or run via DevBase keeps a multilingual
+changelog: per-locale `changelog/en.md` and `changelog/ru.md` with language-switch links, plus a root `CHANGELOG.md`
+language chooser linking both (like `docs/README.md`). New locales add `changelog/<locale>.md` with language-switch
+links and a chooser entry. Changelog files use Keep a Changelog-style sections (`Unreleased`, version/date when
+released, `Added`, `Changed`, `Fixed`, `Removed`, `Security`) and require concise human-written entries for
+user-visible changes. Commit messages follow Conventional Commits 1.0.0, but changelog entries are never auto-generated
+and add no automatic generator, tool, hook, task, CI check or new required gate; existing history is not rewritten.
+
+Consuming projects copy the canonical rule from
+[changelog.md](../../../templates/planning-rules/changelog.md) into their own `AGENTS.md` or OpenSpec workflow;
+generated projects receive initial `CHANGELOG.md`, `changelog/en.md` and `changelog/ru.md` from the bootstrap
+`_common` skeleton and inherit the rule through composed agent instructions. Sync does not manage `CHANGELOG.md` or
+`changelog/`. DevBase's own initial changelog records the foundation and current optional packs under `Unreleased`
+without invented release tags or versions. See [Changelog](../reference/changelog.md).
+
 ## Evidence-based baseline
 
 DevBase records its baseline in [Baseline](../reference/baseline.md) with exact commands, exit codes and durations from
 real executions, which must cover every required command of its selected components: `ruff check`,
 `ruff format --check`, `ty check .`, `markdownlint-cli2`, `mdformat --check`, `ryl check .` and `ryl format --check .`,
-`tombi lint`/`tombi format --check`, the offline license policy check through
+`tombi lint`/`tombi format --check`, `actionlint -no-color -shellcheck= -pyflakes=` and
+`zizmor --offline --format plain --no-progress --color never .github/workflows` for selected CI checks, the offline
+license policy check through
 `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (in `pre-push`/`full`), the unit test suite,
 `openspec validate --all`, `lefthook validate` and the sync/check no-op check (shellcheck/shfmt are recorded when shell
 components are selected). A green baseline requires every required command to have succeeded; passing unit tests alone
-cannot hide a failed lint, format, type or license-policy check. `ty = "1.5.0"` and `trivy = "0.77.0"` must be verified
-by a clean installation and binary start before the baseline is recorded, and the license-policy evidence must record
+cannot hide a failed lint, format, type or license-policy check. `ty = "1.5.0"`, `trivy = "0.77.0"` and the selected
+CI pins `actionlint` `1.7.12`/`zizmor` `1.33.1` must be verified by a clean installation and binary start before the
+baseline is recorded, and the license-policy evidence must record
 allow/deny/unknown/exception outcomes, offline Python/Rust/Node prerequisites, unsupported manifest fail-closed
 behavior (including `bun.lock`/`bun.lockb`) and Trivy's Apache-2.0 license.
 
 The selected toolchain is pinned with explicit mise backend identifiers (`"aqua:owenlamont/ryl"`,
-`"npm:markdownlint-cli2"` `0.24.2`, `"pipx:mdformat"` `1.0.0`, `ty = "1.5.0"`, node `22.24.0`, trivy `0.77.0`
-Apache-2.0 and the node-profile `npm:*` tools) and must install in a clean environment and start each selected binary.
+`"npm:markdownlint-cli2"` `0.24.2`, `"pipx:mdformat"` `1.0.0`, `"aqua:rhysd/actionlint"` `1.7.12`,
+`"aqua:zizmorcore/zizmor"` `1.33.1`, `ty = "1.5.0"`, node `22.24.0`, trivy `0.77.0` Apache-2.0 and the node-profile
+`npm:*` tools) and must install in a clean environment and start each selected binary.
 The `docs.markdownlint` component manages `.markdownlint-cli2.jsonc` instead of `.markdownlint.json`, and the generated
 `ty.toml` configures Python 3.12 type checking and excludes `.devbase/`.
 
@@ -265,8 +318,9 @@ The readiness gate for the separate `vibe` adoption change requires all of the f
 1. **Green evidence-based baseline**: every required command of the selected components has an executed result with exit
    code and duration in [Baseline](../reference/baseline.md) — ruff check and format, `ty check .`, markdownlint,
    mdformat, ryl, tombi, the license pack check in `pre-push`/`full`, tests (including base-source schema/loader/CLI/
-   check/sync and CI setup fixture tests), `openspec validate --all`, `lefthook validate` and the sync check for the
-   current `core`/docs/python selection, plus shellcheck/shfmt when shell components are selected — and all pass. The
+   check/sync, CI profile/workflow and setup fixture tests), `openspec validate --all`, `lefthook validate`, selected
+   `actionlint`/`zizmor` checks and the sync check for the current `core`/`ci`/docs/python selection, plus
+   shellcheck/shfmt when shell components are selected — and all pass. The
    baseline records the MIT `LICENSE` dogfooding, Trivy `0.77.0` Apache-2.0 evidence and license policy
    allow/deny/unknown/exception outcomes plus absent/unsupported manifest behavior, and base-source manifest v3,
    tag-resolution, fingerprint fail-closed, local `source = "."` and hooks no-fetch evidence.

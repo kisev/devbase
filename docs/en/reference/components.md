@@ -2,11 +2,13 @@
 
 **Language:** English | [Русский](../../ru/reference/components.md)
 
-Components are the first-class attachable units. Profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`) are
-additive presets over their profile's components; `core` always applies. A profile preset remains equivalent to
-selecting all of its components. Only selected components materialize files, generate `dev:check-<profile>-<id>` tasks
-and expand per-component lefthook jobs. The foundation catalog is centralized: profiles and components are defined by
-the engine and the profile check/template files under `stacks/<profile>/`.
+Components are the first-class attachable units. Profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`,
+`typescript`, `go`, `ci`, `security`) are additive presets over their profile's components; `core` always applies. A
+profile preset
+remains
+equivalent to selecting all of its components. Only selected components materialize files, generate
+`dev:check-<profile>-<id>` tasks and expand per-component lefthook jobs. The foundation catalog is centralized: profiles
+and components are defined by the engine and the profile check/template files under `stacks/<profile>/`.
 
 ## Component catalog
 
@@ -26,10 +28,27 @@ the engine and the profile check/template files under `stacks/<profile>/`.
 | `shell.shfmt` | `shell` | none (uses `.shellcheckrc` if selected) | `shell.shfmt` -> `dev:check-shell-shfmt` | `shfmt` |
 | `python.ruff` | `python` | `ruff.toml` | `python.ruff-check`, `python.ruff-format` -> `dev:check-python-ruff-check`, `dev:check-python-ruff-format` | `ruff-check`, `ruff-format` |
 | `python.ty` | `python` | `ty.toml` | `python.ty` -> `dev:check-python-ty` (`ty check .`) | none (types run in tiers) |
+| `python.uv` | `python` | none (project owns `pyproject.toml`/`uv.lock`) | `python.uv-lock` -> `dev:check-python-uv-lock` (`uv lock --check`, `fast`/`full`) | `uv-lock` on `pyproject.toml`/`uv.lock` |
+| `python.pytest` | `python` | none | `python.pytest` -> `dev:check-python-pytest` (`uv run pytest`, `pre-push`/`full`) | none (tests stay out of hooks) |
 | `rust.rustfmt` | `rust` | `rustfmt.toml` | `rust.rustfmt` -> `dev:check-rust-rustfmt` | `rustfmt` |
 | `rust.clippy` | `rust` | `clippy.toml` | `rust.clippy` -> `dev:check-rust-clippy` | none (clippy runs in tiers) |
+| `rust.nextest` | `rust` | none | `rust.nextest` -> `dev:check-rust-nextest` (`cargo nextest run`, `pre-push`/`full`) | none (tests stay out of hooks) |
+| `rust.deny` | `rust` | `deny.toml` (`[bans]`/`[sources]` only) | `rust.deny` -> `dev:check-rust-deny` (`cargo deny --offline check bans sources`, `pre-push`/`full`) | none (policy stays in tiers) |
 | `node.oxlint` | `node` | `.oxlintrc.json` | `node.oxlint` -> `dev:check-node-oxlint` | `oxlint` |
 | `node.oxfmt` | `node` | `.oxfmtrc.json` (required formatter) | `node.oxfmt` -> `dev:check-node-oxfmt` | none (check runs in `fast`/`full` tiers) |
+| `typescript.oxlint` | `typescript` | `.oxlintrc.json` | `typescript.oxlint` -> `dev:check-typescript-oxlint` (`oxlint .`, `fast`/`full`) | `oxlint` on JS/TS staged files |
+| `typescript.oxfmt` | `typescript` | `.oxfmtrc.json` | `typescript.oxfmt-format` -> `dev:check-typescript-oxfmt-format` (`oxfmt --check .`, `fast`/`full`) | none |
+| `typescript.tsc` | `typescript` | none | `typescript.tsc` -> `dev:check-typescript-tsc` (`tsc --noEmit`, `fast`/`full`) | none |
+| `typescript.vitest` | `typescript` | none | `typescript.vitest` -> `dev:check-typescript-vitest` (`vitest run`, `pre-push`/`full`) | none (tests stay out of hooks) |
+| `ci.actionlint` | `ci` | none | `ci.actionlint` -> `dev:check-ci-actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`, `fast`/`full`) | `actionlint` on staged `.github/workflows/*.{yml,yaml}` |
+| `ci.zizmor` | `ci` | none | `ci.zizmor` -> `dev:check-ci-zizmor` (`zizmor --offline --format plain --no-progress --color never .github/workflows`, `fast`/`full`) | `zizmor-workflows`/`zizmor-actions` on staged workflow/action YAML |
+| `ci.github` | `ci` | managed `.github/workflows/devbase-{fast,pre-push,full,security,docs-site}.yml` and `.github/actions/devbase-setup/action.yml` | none (artifact-only `github-actions` category) | none |
+| `go.fmt` | `go` | none | `go.gofmt` -> `dev:check-go-gofmt` (`test -z "$(gofmt -l .)"`, `fast`/`full`) | `gofmt` on staged `*.go` files |
+| `go.vet` | `go` | none | `go.vet` -> `dev:check-go-vet` (`go vet ./...`, `fast`/`full`) | none (vet stays in tiers) |
+| `go.staticcheck` | `go` | none | `go.staticcheck` -> `dev:check-go-staticcheck` (`staticcheck ./...`, `fast`/`full`) | none (lint stays in tiers) |
+| `go.govulncheck` | `go` | none | `go.govulncheck` -> `dev:check-go-govulncheck` (`govulncheck ./...`, `full` only) | none (full-only, no hook) |
+| `security.secrets` | `security` (optional, opt-in) | none (check-only) | `security.secrets` -> `dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`, `full` only) | none (existing `secret-scan` hook stays the only secret hook) |
+| `security.vulnerabilities` | `security` (optional, opt-in) | none (check-only) | `security.vulnerabilities` -> `dev:check-security-vulnerabilities` (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`, `full` only) | none (full-only, no hook) |
 
 The `core` preset includes the two license components by default: `core.license` is a light artifact-only component
 rendering the MIT `LICENSE` from the `packs/licenses/LICENSE.tmpl` template with generic `@@CONFIG:<path>@@` values for
@@ -41,9 +60,35 @@ no `pre-commit` hook. Existing projects can exclude `core.license` to keep their
 `core.license-policy` to remove its task, pack and gate requirement. See the
 [License policy reference](license-policy.md) for tiers, overrides, offline metadata, CLI behavior and pack boundary.
 
-The Node profile has exactly two components: `node.oxlint` and `node.oxfmt`. `oxfmt` is the required formatter; no
-additional formatter component, template, check, hook or canonical pin is shipped. The Python profile's type check is
-`python.ty` using `ty.toml` with Python 3.12 and `.devbase` exclusion.
+The legacy Node profile has exactly two components: `node.oxlint` and `node.oxfmt`. `oxfmt` is the required formatter;
+no additional formatter component, template, check, hook or canonical pin is shipped for `node`. The Python preset is
+the set of `python.ruff`, `python.ty`, `python.uv` and `python.pytest`; its type check is `python.ty` using `ty.toml`
+with Python 3.12 and `.devbase` exclusion, `python.uv` runs `uv lock --check` with a staged-file hook, and
+`python.pytest` runs `uv run pytest` in `pre-push`/`full` without a hook. The Rust preset is the set of `rust.rustfmt`,
+`rust.clippy`, `rust.nextest` and `rust.deny`; `deny.toml` is limited to `[bans]` and `[sources]`, and
+`core.license-policy` remains the authoritative dependency license gate.
+
+The optional `typescript` profile is the set of `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
+`typescript.vitest` on Node LTS `22.24.0` with npm and `package-lock.json` as the pinned default runtime. Preferred
+dependencies are one Oxc stack plus `tsc --noEmit` and Vitest. Bun is optional and user-installed only, is not pinned,
+and carries a `NOASSERTION`/statically linked LGPL license caveat outside the permissive allow tier; `bun.lock`,
+`bun.lockb` and lockfile-less `package.json` fail closed in license policy. Because `node.oxlint`/`node.oxfmt` and
+`typescript.oxlint`/`typescript.oxfmt` materialize the same `.oxlintrc.json`/`.oxfmtrc.json` destinations, selecting
+colliding components (including `node` with `typescript`) fails closed before writes with an error naming destination
+and components; resolve it by selecting one profile or excluding a conflicting component. The optional `go` profile is
+the set of `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`, prefers the Go standard library and `flag` CLI
+package, pins `go = "1.27.5"`, `staticcheck = "2026.2.2"` and
+`"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"`, and runs `govulncheck ./...` in `full` only with the documented
+vulnerability-database/network caveat. See [Stack profiles and preferred dependencies](stacks.md) for the full
+per-stack checks, pins, backends, licenses and hooks.
+
+The optional `security` profile is the additive, opt-in preset over the check-only components `security.secrets` and
+`security.vulnerabilities`; `core` alone never selects it. Both components materialize no managed artifacts or hooks,
+generate only `dev:check-security-secrets` and `dev:check-security-vulnerabilities` in `full` (not `fast`/`pre-push`) and
+map under `[profile_checks]` with keys `security.secrets` and `security.vulnerabilities`. They reuse the existing
+`gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins with no new pin, keep the existing `core.lefthook` staged `secret-scan`
+hook as the only secret hook, require a separately provisioned offline Trivy cache, and leave `packs/licenses/` and
+`core.license-policy` authoritative and unchanged. See [Security profile and checks](security.md).
 
 ## Mandatory runtime components
 
@@ -57,5 +102,13 @@ Each `stacks/<profile>/checks.toml` declares executable contracts with fields `i
 `command` and `tiers`. `sync` renders only selected components' checks as managed `dev:check-<profile>-<id>` tasks in
 `.devbase/taskfile.yml`. Every required selected component check must be mapped under `[profile_checks]` in
 `.devbase/gates.toml` to a task that appears in `full`; check keys keep the form `<profile>.<check_id>`. The
-`core.license-policy` check is a `pre-push`/`full` check and must not be placed in `fast` or a commit hook. See
+`core.license-policy` check is a `pre-push`/`full` check and must not be placed in `fast` or a commit hook. New
+stack checks follow the same selected-component rule: `python.pytest`, `typescript.vitest`, `rust.nextest` and
+`rust.deny` run in `pre-push`/`full` without hooks, `go.govulncheck` runs in `full` only without a hook or `pre-push`
+entry, and every selected component check must map in `full`; selected `ci.actionlint`/`ci.zizmor` checks map to
+`dev:check-ci-actionlint`/`dev:check-ci-zizmor` in `fast`/`full` with required tools that cannot be excluded. Selected
+security checks map `"security.secrets" = "dev:check-security-secrets"` and
+`"security.vulnerabilities" = "dev:check-security-vulnerabilities"` in `full` only without hooks; excluding a security
+component removes only its own task and gate requirement while preserving selected `core.license-policy`. See
+[Stack profiles and preferred dependencies](stacks.md), [Security profile and checks](security.md), [CI reference](ci.md),
 [Configuration](config.md), [Gates](gates.md) and [CLI](cli.md).

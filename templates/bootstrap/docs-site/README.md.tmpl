@@ -1,0 +1,116 @@
+# @@PROJECT_NAME@@ documentation site
+
+Static bilingual documentation site scaffolded with DevBase. It uses **VitePress `1.6.4`** with **Node LTS `22.24.0`
+and `npm`** as the default runtime and package manager. Commit `package.json` and `package-lock.json`; no Bun lockfile
+is included or used.
+
+## Setup
+
+Run the local DevBase source entrypoint once to materialize the managed taskfile and files (the root Taskfile includes
+`.devbase/taskfile.yml` locally), then verify and sync with the Taskfile wrappers:
+
+```bash
+DEVBASE_SOURCE="@@DEVBASE_SOURCE@@"
+python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .
+task dev:sync -- --dry-run
+task dev:sync
+task dev:check
+npm ci
+```
+
+`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` materializes managed DevBase files
+from the local source configured in `.devbase/config.toml`, including docs checks and the selected `ci` GitHub Actions
+workflows; `task dev:check` verifies managed files and drift. The VitePress dependency is pinned exactly in
+`package.json` and `package-lock.json`; content and configuration remain project-owned.
+
+## Commands
+
+```bash
+npm run docs:dev       # start the local VitePress development server
+npm run docs:build     # build static output into docs/.vitepress/dist/
+npm run docs:preview   # preview the static build locally
+npm run docs:llms      # optional offline llms.txt and llms-full.txt generator
+```
+
+`docs:llms` is optional and opt-in: it derives `llms.txt` and `llms-full.txt` from local `docs/en` and `docs/ru`
+Markdown files after a build and does not weaken or replace any required check. The optional generator lives at
+`scripts/generate-llms.mjs`.
+
+## Documentation layout and locales
+
+- `docs/index.md` is the language chooser; `docs/en/index.md` and `docs/ru/index.md` are the locale home pages.
+- Each locale has the four Diátaxis sections: `tutorials/`, `how-to/`, `reference/` and `explanation/`.
+- VitePress config defines `en` and `ru` locales, localized navigation, sidebars, local search translations, outline and
+  page-footer labels, and the built-in language switcher. Every page also carries an explicit language-switch link to
+  its counterpart.
+- **README to index note:** VitePress maps `index.md` to the directory route (`/en/`, `/ru/`). Existing documentation
+  trees that use `README.md` as the locale index must rename it to `index.md` and update links, or link to the
+  rewritten route; links to `README.md` are not rewritten automatically. This template provides `index.md` locale
+  pages; common skeleton `README.md` files remain ordinary project documentation.
+
+## Base path
+
+`docs/.vitepress/config.ts` reads the Pages base path from `VITEPRESS_BASE` (exported by `actions/configure-pages`),
+then `DOCS_BASE`, and defaults to `/devbase/`:
+
+```bash
+DOCS_BASE=/ npm run docs:build
+```
+
+Output is static HTML in `docs/.vitepress/dist/` with no server runtime requirement.
+After `npm ci`, `npm run docs:build` and `npm run docs:llms` work offline.
+
+## GitHub Pages deployment reference
+
+The project-owned caller `.github/workflows/docs.yml` invokes the managed reusable workflow
+`./.github/workflows/devbase-docs-site.yml`. The managed workflow and `.github/actions/devbase-setup/action.yml` come
+from DevBase's `ci` profile (`ci.github` component) and are materialized locally by `task dev:sync`; no remote
+workflow or configuration is fetched in hooks. Do not hand-edit managed workflows or actions.
+
+- **Caller triggers:** push to `main` and `workflow_dispatch`.
+- **Permissions:** caller job `docs-site` grants `contents: read`, `pages: write` and `id-token: write`; the managed
+  workflow top level keeps `contents: read`, its build job uses `contents: read` and `pages: read`, and its deploy job
+  uses `pages: write` and `id-token: write` in the `github-pages` environment. Concurrency is serialized without cancel.
+- **Build and deploy:** the managed workflow runs `actions/configure-pages`, restores the npm cache, installs with
+  `npm ci --no-audit --no-fund`, runs `npm run docs:build` with `VITEPRESS_BASE` set from the Pages base path, uploads
+  `docs/.vitepress/dist` with `actions/upload-pages-artifact`, and deploys with `actions/deploy-pages`.
+- **Pages setup:** in repository settings choose GitHub Actions as the Pages source.
+- **Reported URL:** the workflow exposes `page_url` from the deploy job output.
+
+Third-party actions in managed workflows are pinned to immutable full commit SHAs; local `./` workflow and action
+references remain local path references. Consumers may pin DevBase reusable workflows and the composite action by full
+commit SHA without weakening required gates; do not edit managed action pins by hand.
+
+## Runtime, license and security notes
+
+- **Node LTS `22.24.0` + `npm` only.** Use `package-lock.json`. Bun is optional/user-installed only and is not pinned
+  or required: its license metadata is `NOASSERTION` and its distribution includes statically linked LGPL components,
+  which conflicts with DevBase's permissive-only policy and stays fail-closed in license policy.
+- **Dependency licenses:** VitePress `1.6.4` and its committed lockfile resolve only permissive packages; keep
+  `core.license-policy` authoritative and run it in `pre-push`/`full` only. Do not add non-permissive packages or
+  weaken it.
+- **Static/offline caveats:** hooks and DevBase sync/check are offline; `docs:build`, `docs:preview` and `docs:llms`
+  run offline after `npm ci`. Do not run build tooling from hooks.
+- **Development-server advisories:** VitePress `1.6.4` resolves Vite 5 and esbuild 0.21 with known
+  development/preview-server advisories reported by `npm audit` (severity counts depend on the advisory database
+  snapshot). Keep `docs:dev` and `docs:preview` local, do not expose them to untrusted networks, and prefer the static
+  build output for deployment.
+- **Commit convention:** every commit in this project follows Conventional Commits 1.0.0
+  (`<type>[optional scope]: <description>`), as composed into `AGENTS.md` from the core agent rules; commits are made
+  only on an explicit operator command.
+
+## Gate checks
+
+```bash
+task dev:sync
+task dev:check
+task fast
+task pre-push
+task full
+```
+
+`full` remains the mandatory merge gate and includes the generated core, docs and ci component checks mapped under
+`[profile_checks]` in `.devbase/gates.toml`. `task fast` runs the DevBase drift check (`task dev:check`), hook
+validation, docs checks and CI checks; `task pre-push` and `task full` add the static build `test` and
+`core.license-policy`. The docs profile lints Markdown, YAML and TOML; the ci profile runs `actionlint` and `zizmor`;
+`npm run docs:build` remains the project static build test.

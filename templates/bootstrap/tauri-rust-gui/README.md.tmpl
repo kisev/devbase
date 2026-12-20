@@ -1,0 +1,178 @@
+# @@PROJECT_NAME@@
+
+Tauri 2 Rust desktop GUI starter with a minimal TypeScript + Vite frontend, bootstrapped with DevBase from the local
+source `@@DEVBASE_SOURCE@@`.
+
+Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
+materialized as `LICENSE` by the `core.license` component.
+
+## Stack decision
+
+- **Tauri 2 is the default Rust GUI stack.** The Rust backend lives in `src-tauri/` and pins `tauri` `2.13.1` and
+  `tauri-build` `2.8.1` on the Tauri 2 line; the Tauri CLI is `@tauri-apps/cli` `2.13.1`.
+- **Minimal TypeScript + Vite frontend.** The frontend is a small TypeScript app served by Vite `8.4.4` with Node LTS
+  `22.24.0` and `npm` as the default runtime and package manager. The frontend framework choice remains open; start
+  minimal and record any framework addition in the project's OpenSpec change.
+- **Rune is a future stack to revisit later.** Rune is documented here for planning only and is not implemented in this
+  template: there are no Rune crates, files, scripts or dependencies. Revisit Rune in a separate reviewed DevBase change
+  before adopting it.
+- **No Electron and no Bun by default.** Tauri 2 is the desktop shell; Electron is not part of this stack.
+  Bun is optional and user-installed only; it is not pinned or required in this template. Its license metadata is
+  `NOASSERTION` and its distribution includes statically linked LGPL components, so DevBase's permissive-only policy
+  keeps Bun out of the default toolchain.
+
+## Quick start
+
+Run the local DevBase source entrypoint once to materialize the managed taskfile and files (the root Taskfile includes
+`.devbase/taskfile.yml` locally), then verify and sync with the Taskfile wrappers:
+
+```bash
+DEVBASE_SOURCE="@@DEVBASE_SOURCE@@"
+python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .
+task dev:sync -- --dry-run
+task dev:sync
+npm ci
+task dev:check
+npm run tauri -- dev
+```
+
+`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` and `task dev:check` use the
+materialized taskfile: sync materializes DevBase-managed files for the selected `core`, `ci`, `rust` and `typescript`
+profiles from the local DevBase checkout without network access, including root `.devbase/` fragments, `LICENSE`,
+`.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`, `.oxlintrc.json`, `.oxfmtrc.json`,
+`.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml`; check verifies managed files and
+drift. Never hand-edit managed files; change DevBase or project configuration and re-sync.
+
+## Tauri 2 development, build and signing
+
+```bash
+npm run dev                # Vite frontend only on http://127.0.0.1:1420
+npm run build              # type-check and build the frontend into dist/
+npm run tauri -- dev       # Tauri 2 desktop development app
+npm run tauri -- build     # Tauri 2 release bundle for the current platform
+npm run check              # oxlint, oxfmt --check, tsc --noEmit and Vitest
+```
+
+`task dev` runs `npm run tauri -- dev` and `task build` runs `npm run tauri -- build`. `src-tauri/tauri.conf.json` wires
+`beforeDevCommand` to `npm run dev`, `beforeBuildCommand` to `npm run build`, `devUrl` to `http://127.0.0.1:1420` and
+`frontendDist` to `../dist`. Tauri capabilities are deny-by-default; `src-tauri/capabilities/default.json` grants only
+`core:default` to the `main` window. Add permissions narrowly when a plugin requires them.
+
+Tauri 2 icons are generated from a project-owned square PNG, not committed as binaries in this template; see
+`src-tauri/icons/README.md` and run `npm run tauri -- icon path/to/app-icon.png` before packaging.
+
+Code-signing and updater-signing material must stay outside the repository in environment variables or CI secrets:
+
+```bash
+export TAURI_SIGNING_PRIVATE_KEY="$(cat /path/outside/repo/signing.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="<from-secret-manager>"
+```
+
+Use the platform's environment variables or CI secret store for macOS notarization and Windows certificate signing,
+rotate keys outside the repository, and never print or commit private keys, tokens or passwords.
+
+## Layout
+
+- `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `index.html` — frontend metadata, strict
+  TypeScript configuration, Vite config and app shell. `src/main.ts` is the minimal typed entry point;
+  `src/main.test.ts` is the Vitest smoke test.
+- `Cargo.toml` — project-owned Cargo workspace root so `cargo fmt`, `cargo clippy`, `cargo nextest run` and
+  `cargo deny --offline check bans sources` work from the project root.
+- `src-tauri/Cargo.toml` — Tauri 2 application crate with Tauri 2-line version constraints `tauri` `2.13.1` and
+  `tauri-build` `2.8.1` (Cargo resolves exact versions through `Cargo.lock`); `src-tauri/build.rs`,
+  `src-tauri/src/main.rs`, `src-tauri/src/lib.rs` — minimal Tauri entry point and library surface;
+  `src-tauri/tauri.conf.json` and `src-tauri/capabilities/default.json` — Tauri 2 configuration and default capability.
+- `src-tauri/icons/README.md` — icon generation instructions.
+- `.config/nextest.toml`, `deny.toml` — project-owned Rust test runner profile and cargo-deny bans/sources policy.
+- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`, `AGENTS.md`, `docs/` and
+  `.github/workflows/ci.yml` — project-owned DevBase configuration, entry points and documentation composed with the
+  common bootstrap skeleton.
+- `.github/workflows/ci.yml` — project-owned CI caller invoking only local `./.github/workflows/devbase-*.yml`
+  reusable workflows. The selected `ci` profile (`ci.github`) materializes those managed workflows and
+  `.github/actions/devbase-setup/action.yml` during sync; third-party actions in managed workflows are pinned to
+  immutable full commit SHAs, while local `./` workflow and action references remain local path references.
+
+## Verification and gates
+
+The selected `core`, `ci`, `rust` and `typescript` profiles map every required component check under
+`[profile_checks]` in `.devbase/gates.toml`; all mapped tasks appear in `full`. The `ci` profile contributes the
+mandatory `ci.actionlint` and `ci.zizmor` checks plus `ci.github`, which materializes the managed CI workflows and
+setup action.
+
+| Task | Command |
+| --- | --- |
+| `task dev:check-ci-actionlint` | `actionlint -no-color -shellcheck= -pyflakes=` |
+| `task dev:check-ci-zizmor` | `zizmor --offline --format plain --no-progress --color never .github/workflows` |
+| `task dev:check-rust-rustfmt` | `cargo fmt --all -- --check` |
+| `task dev:check-rust-clippy` | `cargo clippy --all-targets --all-features -- -D warnings` |
+| `task dev:check-rust-nextest` | `cargo nextest run` |
+| `task dev:check-rust-deny` | `cargo deny --offline check bans sources` |
+| `task dev:check-typescript-oxlint` | `oxlint .` |
+| `task dev:check-typescript-oxfmt-format` | `oxfmt --check .` |
+| `task dev:check-typescript-tsc` | `tsc --noEmit` |
+| `task dev:check-typescript-vitest` | `vitest run` |
+| `task test` | `npm test` and `cargo nextest run` |
+| `task fast` | sync check, hooks, CI actionlint/zizmor, rustfmt, oxlint, oxfmt --check and tsc |
+| `task pre-push` / `task full` | fast plus clippy, nextest, cargo-deny, Vitest, tests and license policy |
+
+`task full` remains the mandatory merge gate. `core.license-policy` runs only in `pre-push`/`full`, never in `fast`, and
+has no hook. Run `cargo fetch --locked` once when a `Cargo.lock` exists so offline metadata and
+`cargo deny --offline check bans sources` work from the local Cargo cache.
+
+## Rust profile guidance
+
+The `rust` profile selects `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `rust.deny`:
+
+- Keep `cargo fmt --all -- --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- Run tests with `cargo nextest run`; `.config/nextest.toml` stays project-owned.
+- `cargo-deny` is scoped to `cargo deny --offline check bans sources` and `deny.toml` configures `bans` and `sources`
+  only. It intentionally defines no `[licenses]` or advisory database rules: dependency license policy stays owned by
+  `core.license-policy` (`task dev:check-core-license-policy`,
+  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`), remains authoritative and fail-closed on
+  denied or unknown licenses, and runs only in `pre-push`/`full` with no hook.
+- No hook or check fetches network configuration; keep tests, hooks and fixtures deterministic and offline.
+
+## License notes
+
+Direct pinned dependencies use permissive licenses:
+
+- Tauri: `@tauri-apps/cli` `2.13.1` (Apache-2.0 OR MIT), `tauri` crate `2.13.1` and `tauri-build` crate `2.8.1`
+  (Tauri 2 line; Apache-2.0 OR MIT).
+- Frontend: Vite `8.4.4` (MIT), TypeScript `7.1.2` (Apache-2.0), Vitest `5.1.2` (MIT), oxlint `1.95.0` and oxfmt
+  `0.80.0` (MIT), Node LTS `22.24.0` (MIT with bundled third-party notices).
+- If the frontend later adds `@tauri-apps/api` for command/event bindings, pin a verified Tauri 2.x release explicitly
+  and review its Apache-2.0 OR MIT license; the JS API version is published independently from the `2.13.1` CLI/core
+  crate line, so do not guess a matching patch version.
+- Bun is optional and user-installed only; it is not pinned or required in this template because its license metadata
+  is `NOASSERTION` and its distribution includes statically linked LGPL components, which conflicts with DevBase's
+  permissive-only tool policy. No Electron dependency is included.
+
+`core.license-policy` remains the authoritative dependency license gate. Every new Rust, npm or Tauri plugin dependency
+must pass its allow/deny/unknown rules and be reviewed in the project's OpenSpec change.
+
+## Commit convention
+
+Every commit in this project inherits Conventional Commits 1.0.0 from the composed core agent rules:
+
+`<type>[optional scope]: <description>`
+
+- Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- Optional scope: write it in parentheses, for example `feat(tauri): ...`.
+- Description: concise, imperative English (for example `add`, not `added`), with no trailing period.
+- Optional body and footer(s): separate them from the description with a blank line.
+- Breaking changes: mark them with `!` after the type or scope before the colon and/or a `BREAKING CHANGE:` footer.
+- Secrets and history: commit messages must not contain secrets, tokens or credentials; never rewrite existing
+  history (no history rewriting).
+- The rule is a documented convention only, not a new required gate, hook or tool; create commits only on an explicit
+  operator command.
+
+## Agent instructions
+
+The bootstrap renderer composes `AGENTS.md` from the DevBase core rules (`templates/agents/core.md`) and the Rust stack
+rules (`templates/agents/rust.md`); the `tauri-rust-gui` template declares `.bootstrap.toml` metadata
+(`schema_version = 1`, `agent = "rust"`) and inherits the Rust agent rules without a separate Tauri agent file. The
+metadata file is not materialized into the project. Keep the shared core/Rust rules and this README aligned when the
+project adds Tauri commands, permissions, frontend frameworks or plugins.
+
+Never write secrets into source, tests, fixtures, docs, icons or logs; secrets belong only in environment variables and
+CI secret stores.

@@ -26,10 +26,12 @@ DevBase владеет только назначениями, записанны
   `schema_version = 2` без `base_source` устарели и требуют явного `task dev:sync` для обновления, а неизвестные или
   неподдерживаемые версии падают fail-closed с указанием пути к манифесту и версии;
 - локальный self-hosted DevBase использует `source = "."` и разрешает `base_source` из своей локальной копии; движок и
-  хуки никогда не загружают base source или конфигурацию по сети. CI-настройка будущего необязательного CI pack делает
-  checkout точно публичного HTTPS commit без токена в каталог `cache/temp` и передаёт `--devbase <checkout>` в
-  `dev:check`/`dev:sync`; CI `sync` разрешён только когда пересчитанный отпечаток совпадает, иначе требуется явный
-  проверенный процесс обновления;
+  хуки никогда не загружают base source или конфигурацию по сети. Composite action `devbase-setup` необязательного
+  профиля `ci` делает checkout точного публичного HTTPS commit без токена в каталог `cache/temp` с ключом из URL и
+  commit и передаёт `--devbase <checkout>` в `dev:check`/`dev:sync`; закреплённый CI `sync` печатает `No changes` или
+  падает fail-closed до записи при несовпадении/дрейфе, иначе требуется явный проверенный процесс обновления вместо
+  auto-sync. Управляемые `.github/workflows/devbase-*.yml` и `.github/actions/devbase-setup/action.yml` никогда не
+  редактируются вручную, а принадлежащий проекту `.github/workflows/ci.yml` никогда не записывается sync;
 - дрейф версий инструментов относительно `core/tools.toml` — некритичное предупреждение, не перезаписывающее
   `mise.toml`;
 - отсутствующие или нескалярные пути `[license] copyright_holder`/`copyright_year`, требуемые универсальными

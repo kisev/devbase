@@ -1,0 +1,18 @@
+# DevBase executable check contract for the ci profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "actionlint"
+component = "ci.actionlint"
+tool = "actionlint"
+description = "Lint GitHub Actions workflow YAML with actionlint"
+command = "actionlint -no-color -shellcheck= -pyflakes="
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "zizmor"
+component = "ci.zizmor"
+tool = "zizmor"
+description = "Audit GitHub Actions workflow YAML offline with zizmor"
+command = "zizmor --offline --format plain --no-progress --color never .github/workflows"
+tiers = ["fast", "full"]

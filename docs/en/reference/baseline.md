@@ -1,274 +1,383 @@
-# DevBase foundation, license pack and base-source baseline
+# DevBase foundation, optional packs and final verification baseline
 
 **Language:** English | [Русский](../../ru/reference/baseline.md)
 
-Recorded on 2026-12-19 for `devbase-foundation` with the reworked `license-policy` pack and `base-source` changes
-applied, including the component model, `python.ty`, the `docs.ryl` migration, the standalone `packs/licenses/` pack,
-the fixed MIT `LICENSE` artifact, pinned `base_source` provenance and advisory OpenSpec verify guidance. The changes
-are archived in order under `openspec/changes/archive/2026-12-19-devbase-foundation`,
-`openspec/changes/archive/2026-12-19-license-policy` and `openspec/changes/archive/2026-12-19-base-source`;
-`openspec/changes/` has no active changes and `openspec/specs/` contains six specs (`gates`, `governance`, `licenses`,
-`planning-rules`, `profiles`, `sync`).
+Recorded on 2026-12-20 for the current DevBase tree. The foundation changes
+(`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` and
+`openspec/changes/archive/2026-12-19-base-source`) and the nine optional-pack changes (`stack-expansion`, `ci-pack`,
+`security-pack`, `bootstrap`, `docs-site`, `tauri-rust-gui`, `devbase-skill`, `conventional-commits` and
+`multilingual-changelog`) are archived under `openspec/changes/archive/2026-12-20-*`; `openspec/changes/` has no
+active changes.
+`openspec/specs/` contains fourteen specs (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
+`licenses`, `planning-rules`, `profiles`, `security`, `skill`, `stacks`, `sync`, `tauri`);
+`openspec validate --all` reports `Totals: 14 passed, 0 failed (14 items)` with 0 warnings. Archiving was performed by
+explicit operator command; no commit or push was performed by this verification work, and commit or push require
+explicit operator approval. All required gates remain intact and `full` remains the mandatory merge gate.
 
-## Environment and component selection
+## Environment, provenance and component selection
 
-- Repository git revision (diagnostic only): `7432acb4f2f3c49608a6f89a155008b19268dd170078958ea95f05e0cb15a838`.
-  The manifest uses `schema_version = 3` with
-  `base_source` with `url = "https://github.com/kisev/devbase.git"` and full
-  `commit = "7432acb4f2f3c49608a6f89a155008b19268dd170078958ea95f05e0cb15a838"`,
-  content-based `base_fingerprint` `93d97c3694a3d638b9c27ad1e5ce896505b50a160cf34c2792a5cbb0e60d9e1e`, diagnostic
-  `base_revision` and the selected `components`. The engine accepts full 40- or 64-character lowercase hexadecimal
-  commit SHAs (SHA-1 or SHA-256); tags resolve to a full commit at sync time and moving refs are rejected.
-- DevBase dogfoods `profiles = ["core"]` with explicit components `docs.ryl`, `docs.tombi`, `docs.markdownlint`,
-  `docs.mdformat`, `python.ruff` and `python.ty`, and local `source = "."`. Effective selected components are
-  `core.sync`, `core.taskfile`, `core.lefthook`, `core.editorconfig`, `core.license`, `core.license-policy` plus those
-  docs/python components. DevBase has no shell scripts, so it selects no shell components.
-- All license domain logic lives in the standalone `packs/licenses/` pack (`license_policy.py` standard-library CLI,
-  `license-policy.toml`, `LICENSE.tmpl`, `README.md` and independent `tests/test_pack_license.py`). Core
-  `scripts/devbase.py` has no license logic, SPDX/Trivy/`.venv`/cargo/Bun branches or license schema validation and
-  renders generic `@@CONFIG:license.copyright_holder@@`/`@@CONFIG:license.copyright_year@@` placeholders.
-- `core.license` is artifact-only: it renders the fixed MIT `LICENSE` from `packs/licenses/LICENSE.tmpl` using
-  `[license] copyright_holder` and `copyright_year` (no `spdx` field is required or validated) and is recorded in
-  `.devbase/manifest.json`. `core.license-policy` is a thin descriptor that materializes
-  `.devbase/packs/licenses/license_policy.py` and `.devbase/packs/licenses/license-policy.toml` and provides check
-  `core.license-policy` rendered as `dev:check-core-license-policy`
-  (`python3 .devbase/packs/licenses/license_policy.py licenses --project .`) only in `pre-push` and `full`. It is not
-  in `fast`, and no `pre-commit` hook snippet exists. Both components are non-mandatory and can be excluded;
-  `core.sync` and `core.taskfile` remain mandatory runtime components.
-- Source templates and checks stay under `stacks/`; active root linter configs are materialized managed files
-  recorded in `.devbase/manifest.json`.
-- Node profile is limited to `node.oxlint` and `node.oxfmt` (required formatter); Prettier is not shipped. Node is not
-  selected by DevBase.
-- No new tool pins were added by the license or base-source rework. Trivy remains `trivy = "0.77.0"`, license
-  `Apache-2.0`, upstream mise registry backend `aqua:aquasecurity/trivy`; it is the only license inventory scanner.
-  Grant/Syft and ecosystem-specific scanners remain rejected to avoid toolchain sprawl.
-- OpenSpec: 2.4.1. Task: 3.55.0. Lefthook: 2.3.3. `python3` on PATH: Python 3.15.3; `mise.toml` pins Python `3.12`
-  (clean isolated install resolves `Python 3.12.16`); `scripts/devbase.py` and `packs/licenses/license_policy.py`
-  require Python 3.12+ standard library only.
+- Repository git revision (diagnostic only): `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`.
+  `.devbase/manifest.json` uses `schema_version = 3` with `base_source` `url = "https://github.com/kisev/devbase.git"`
+  and full `commit = "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390"`, content-based
+  `base_fingerprint` `d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f` and diagnostic `base_revision`
+  `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`. The manifest `base_source` commit matches
+  `base_revision`; `task dev:sync` and `task dev:sync -- --dry-run` report `No changes`.
+- `.devbase/devbase.py` SHA-256 is `984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd`, identical to
+  `scripts/devbase.py`; `task dev:check` prints `OK` and `python3 .devbase/devbase.py gates --project .` prints `ok`.
+- DevBase dogfoods `profiles = ["core", "ci"]` with explicit components `docs.ryl`, `docs.tombi`,
+  `docs.markdownlint`, `docs.mdformat`, `python.ruff` and `python.ty`, and local `source = "."`. Effective selected
+  components are `core.sync`, `core.taskfile`, `core.lefthook`, `core.editorconfig`, `core.license`,
+  `core.license-policy`, `docs.ryl`, `docs.tombi`, `docs.markdownlint`, `docs.mdformat`, `python.ruff`, `python.ty`,
+  `ci.actionlint`, `ci.zizmor` and `ci.github`. DevBase has no shell scripts, so it selects no shell components, and
+  it selects no security components: its dogfooded gates contain no security tasks. The `ci.github` component
+  materializes the five managed workflows `.github/workflows/devbase-fast.yml`, `devbase-pre-push.yml`,
+  `devbase-full.yml`, `devbase-security.yml`, `devbase-docs-site.yml` and
+  `.github/actions/devbase-setup/action.yml`; project-owned `.github/workflows/ci.yml` is not managed or written.
+- Optional packs and shared conventions are present without changing the foundation boundaries: stack expansion
+  (`python.uv`, `python.pytest`, `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`,
+  `rust.nextest`, `rust.deny`, `go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck`), CI pack
+  (`ci.actionlint`, `ci.zizmor`, `ci.github`), opt-in security profile (`security.secrets`,
+  `security.vulnerabilities`), offline bootstrap renderer, VitePress docs-site template, Tauri 2 Rust GUI template,
+  English DevBase skill and the Conventional Commits 1.0.0 shared rule. The standalone `packs/licenses/` pack remains
+  the license domain owner; `core.license` renders MIT holder/year without `spdx`, and `core.license-policy`
+  (`dev:check-core-license-policy`) runs only in `pre-push` and `full` with no commit hook and never in `fast`.
+  `full` remains mandatory, hooks stay deterministic, offline and file-scoped with no generative LLM/OCR review, and
+  the centralized catalog remains canonical with no declarative profile manifests. Node LTS `22.24.0` with npm is the
+  pinned default only for Node-based templates (`typescript`, `docs-site`, `tauri-rust-gui`); no `bun` pin exists,
+  Bun is optional/user-installed with the `NOASSERTION` and statically linked LGPL caveat, and `bun.lock`,
+  `bun.lockb` and lockfile-less `package.json` remain fail-closed. The docs `mdformat` full check and staged hook
+  exclude `skills/**` so mdformat 1.0.0 on Python 3.12 preserves YAML frontmatter while markdownlint and all gates
+  stay intact.
+- Conventional Commits 1.0.0 applies to subsequent commits in DevBase and generated or run-via-DevBase projects:
+  `<type>[optional scope]: <description>` with type `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `build`, `ci`, `chore` or `revert`, concise imperative English summary, optional body/footer, breaking changes
+  marked with `!` and/or a `BREAKING CHANGE:` footer, no secrets and no history rewrite. It is a documented
+  convention carried by `templates/planning-rules/commits.md` and guidance docs, not a new required gate, hook, tool
+  or CI step; commits remain explicit-operator-command only.
+- Canonical pins live in `core/tools.toml` and mirror `mise.toml`: 29 tools, all permissive/allow-tier licensed.
+  The current optional-pack pins are `uv = "0.14.0"` (Apache-2.0 OR MIT), `"pipx:pytest" = "9.2.0"` (MIT),
+  `"npm:typescript" = "7.1.2"` (Apache-2.0), `"npm:vitest" = "5.1.2"` (MIT), `cargo-nextest = "0.9.154"` (MIT OR
+  Apache-2.0), `cargo-deny = "0.22.3"` (MIT OR Apache-2.0), `go = "1.27.5"` (BSD-3-Clause),
+  `staticcheck = "2026.2.2"` (MIT), `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` (BSD-3-Clause),
+  `"aqua:rhysd/actionlint" = "1.7.12"` (MIT), `"aqua:zizmorcore/zizmor" = "1.33.1"` (MIT) and
+  `"npm:@tauri-apps/cli" = "2.13.1"` (Apache-2.0 OR MIT). Existing pins include `node = "22.24.0"`,
+  `gitleaks = "8.30.1"` and `trivy = "0.77.0"` (the single scanner pin for license inventory and vulnerability
+  scanning); VitePress
+  `1.6.4` is a project-template dependency of the docs-site template, not a DevBase core pin. No `bun`, VitePress or
+  `ghalint` core pin exists.
 
 ### YAML migration pilot
 
-The `docs.ryl` component replaces the previous `.yamllint.yml`-based YAML linting: the project migrates from
-`.yamllint.yml` to `.ryl.toml` as the single source of truth for YAML lint and formatting. `docs.ryl` runs `ryl check .`
-and `ryl format --check .`; the pinned tool is `"aqua:owenlamont/ryl" = "0.30.1"`. The migration carried the existing
-rules into `.ryl.toml`: `ryl check .` exited `0` with the existing line-length warning on
-`.devbase/taskfile.yml` (`78:121`, `170 > 120 characters`), and `ryl format --check .` reported
-`18 files already formatted` (exit `0`).
+The `docs.ryl` component migrates YAML linting and formatting from `.yamllint.yml` to `.ryl.toml`. `ryl check .`
+exited `0` with the existing line-length warning on `.devbase/taskfile.yml` (`78:121`, `192 > 120 characters`), and
+`ryl format --check .` reported `38 files already formatted` with exit `0`.
 
 ## Clean toolchain install and binary starts
 
-The tool pins were not changed by the license or base-source rework; the full pinned set was reinstalled cleanly into a
-temporary directory with a copy of this repository's `mise.toml` and isolated `MISE_DATA_DIR`, `MISE_CACHE_DIR` and
-`MISE_CONFIG_DIR`:
+The full pinned toolchain was reinstalled cleanly into a temporary directory containing a copy of this repository's
+`mise.toml` with isolated `MISE_DATA_DIR`, `MISE_CACHE_DIR` and `MISE_CONFIG_DIR`:
 
 ```bash
 env MISE_DATA_DIR="$PWD/data" MISE_CACHE_DIR="$PWD/cache" \
   MISE_CONFIG_DIR="$PWD/config" MISE_TRUSTED_CONFIG_PATHS="$PWD" mise install
 ```
 
-- Result: exit `0`, `17/17` tools installed in 50.5 s (no new pins added by this rework).
-- `mise install --dry-run` in that environment: exit `0` (`mise all tools are installed`).
-- Each pinned binary started with exit `0` via `mise exec -- <binary> --version`:
+- Result: exit `0`, `29/29` tools installed in 110.5 s (110454 ms).
+- `mise install --dry-run` in that environment: exit `0`, 57 ms (`mise all tools are installed`).
+- Each pinned binary started with exit `0` via `mise exec -- <binary> <version-flag>` in the clean environment:
 
-| Tool / mise identifier | Observed version |
-| --- | --- |
-| `task` | `3.55.0` |
-| `lefthook` | `2.3.3` |
-| `python` | `Python 3.12.16` |
-| `node` | `v22.24.0` |
-| `gitleaks` | `8.30.1` |
-| `trivy` | `0.77.0` |
-| `aqua:owenlamont/ryl` | `0.30.1` |
-| `tombi` | `1.12.0` |
-| `npm:markdownlint-cli2` | `0.24.2` (markdownlint `0.42.2`) |
-| `pipx:mdformat` | `1.0.0` |
-| `shellcheck` | `0.12.0` |
-| `shfmt` | `3.15.0` |
-| `ruff` | `0.17.8` |
-| `ty` | `1.5.0` |
-| `rust` | `1.88.0` |
-| `npm:oxlint` | `1.95.0` |
-| `npm:oxfmt` | `0.80.0` |
+| Tool / mise identifier | Command | Observed version | Exit | Duration |
+| --- | --- | --- | --- | --- |
+| `task` | `mise exec -- task --version` | `3.55.0` | 0 | 91 ms |
+| `lefthook` | `mise exec -- lefthook version` | `2.3.3` | 0 | 62 ms |
+| `python` | `mise exec -- python --version` | `Python 3.12.16` | 0 | 59 ms |
+| `node` | `mise exec -- node --version` | `v22.24.0` | 0 | 64 ms |
+| `gitleaks` | `mise exec -- gitleaks version` | `8.30.1` | 0 | 381 ms |
+| `trivy` | `mise exec -- trivy --version` | `Version: 0.77.0` | 0 | 129 ms |
+| `aqua:owenlamont/ryl` | `mise exec -- ryl --version` | `ryl 0.30.1` | 0 | 61 ms |
+| `tombi` | `mise exec -- tombi --version` | `tombi 1.12.0` | 0 | 59 ms |
+| `npm:markdownlint-cli2` | `mise exec -- markdownlint-cli2 --version` | `v0.24.2` (markdownlint `v0.42.2`) | 0 | 315 ms |
+| `pipx:mdformat` | `mise exec -- mdformat --version` | `mdformat 1.0.0` | 0 | 450 ms |
+| `shellcheck` | `mise exec -- shellcheck --version` | `0.12.0` | 0 | 59 ms |
+| `shfmt` | `mise exec -- shfmt --version` | `v3.15.0` | 0 | 61 ms |
+| `ruff` | `mise exec -- ruff --version` | `ruff 0.17.8` | 0 | 65 ms |
+| `ty` | `mise exec -- ty --version` | `ty 1.5.0` | 0 | 76 ms |
+| `uv` | `mise exec -- uv --version` | `uv 0.14.0` | 0 | 65 ms |
+| `pipx:pytest` | `mise exec -- pytest --version` | `pytest 9.2.0` | 0 | 334 ms |
+| `rust` | `mise exec -- rustc --version` | `rustc 1.88.0` | 0 | 726 ms |
+| `cargo-nextest` | `mise exec -- cargo-nextest --version` | `cargo-nextest 0.9.154` | 0 | 59 ms |
+| `cargo-deny` | `mise exec -- cargo-deny --version` | `cargo-deny 0.22.3` | 0 | 59 ms |
+| `npm:oxlint` | `mise exec -- oxlint --version` | `1.95.0` | 0 | 118 ms |
+| `npm:oxfmt` | `mise exec -- oxfmt --version` | `0.80.0` | 0 | 173 ms |
+| `npm:typescript` | `mise exec -- tsc --version` | `Version 7.1.2` | 0 | 105 ms |
+| `npm:vitest` | `mise exec -- vitest --version` | `vitest/5.1.2` (node `v22.24.0`) | 0 | 117 ms |
+| `npm:@tauri-apps/cli` | `mise exec -- tauri --version` | `tauri-cli 2.13.1` | 0 | 683 ms |
+| `go` | `mise exec -- go version` | `go1.27.5 linux/amd64` | 0 | 57 ms |
+| `staticcheck` | `mise exec -- staticcheck -version` | `staticcheck 2026.2.2 (0.8.2)` | 0 | 73 ms |
+| `go:golang.org/x/vuln/cmd/govulncheck` | `mise exec -- govulncheck -version` | `govulncheck@v1.11.0` (Go `1.27.5`) | 0 | 288 ms |
+| `aqua:rhysd/actionlint` | `mise exec -- actionlint --version` | `1.7.12` | 0 | 61 ms |
+| `aqua:zizmorcore/zizmor` | `mise exec -- zizmor --version` | `zizmor 1.33.1` | 0 | 60 ms |
 
-Pins and backend identifiers live in `mise.toml` and `core/tools.toml`; `tests/test_toolchain.py` keeps them aligned and
-verifies that the selected binaries start.
+Pins, backends and permissive license metadata live in `mise.toml` and `core/tools.toml`; `tests/test_toolchain.py`
+keeps them aligned and covers selected-binary startup.
 
 ## Gate mapping (`.devbase/gates.toml`)
 
-- `required`: `test`, `openspec-validate`, `devbase-check`, `lefthook-validate`, `dev:check-core-license-policy`, and
-  every other selected component check (`dev:check-docs-ryl-check`, `dev:check-docs-ryl-format`,
-  `dev:check-docs-tombi-lint`, `dev:check-docs-tombi-format`, `dev:check-docs-markdownlint`,
-  `dev:check-docs-mdformat`, `dev:check-python-ruff-check`, `dev:check-python-ruff-format`,
-  `dev:check-python-ty`).
-- `fast`: `devbase-check`, `lefthook-validate` and the selected docs/python checks only (11 tasks); it explicitly does
-  not include `dev:check-core-license-policy`.
-- `pre-push` and `full`: `test`, `openspec-validate` and the `fast` checks plus `dev:check-core-license-policy`
-  (14 tasks each); `full` is mandatory before merge.
-- `[profile_checks]`: maps `"core.license-policy" = "dev:check-core-license-policy"` as well as the other selected
-  component checks. Sync renders generated tasks from selected components' `stacks/<profile>/checks.toml` into
-  `.devbase/taskfile.yml`; `.devbase/lefthook.yml` contains no `license-policy` hook job.
+- `required` has 16 tasks: `test`, `openspec-validate`, `devbase-check`, `lefthook-validate`,
+  `dev:check-core-license-policy`, `dev:check-ci-actionlint`, `dev:check-ci-zizmor`, the six docs checks
+  `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format`, `dev:check-docs-tombi-lint`,
+  `dev:check-docs-tombi-format`, `dev:check-docs-markdownlint`, `dev:check-docs-mdformat` and the three Python
+  checks `dev:check-python-ruff-check`, `dev:check-python-ruff-format`, `dev:check-python-ty`.
+- `fast` has 13 tasks: `devbase-check`, `dev:check-ci-actionlint`, `dev:check-ci-zizmor`, `lefthook-validate`, the
+  six docs checks and the three Python checks. It explicitly excludes `dev:check-core-license-policy` and any
+  security task.
+- `pre-push` and `full` have 16 tasks each: `test`, `openspec-validate` and all `fast` checks plus
+  `dev:check-core-license-policy`. `full` is the mandatory merge gate and cannot be weakened or bypassed.
+- `[profile_checks]` maps every selected component check to its generated task, including
+  `"core.license-policy" = "dev:check-core-license-policy"`, `"ci.actionlint" = "dev:check-ci-actionlint"` and
+  `"ci.zizmor" = "dev:check-ci-zizmor"`. No `license-policy` or security hook job exists in `.devbase/lefthook.yml`.
 
-## Executed commands, exit codes and durations
+## Final verification commands, exit codes and durations
 
-Run sequentially from the repository root after `dev:sync`; durations are wall-clock milliseconds on this host and are
-intended for before/after comparison. All commands below exited `0`; the unit suite, `task pre-push`, `task full` and
-`task dev:measure` pass on the updated `tests/test_templates_hooks.py` fixtures.
-
-| Check | Command | Exit | Duration |
-| --- | --- | --- | --- |
-| sync dry-run | `task dev:sync -- --dry-run` | 0 | 140 ms |
-| DevBase check (direct) | `python3 .devbase/devbase.py check --project .` | 0 | 98 ms |
-| DevBase check | `task dev:check` | 0 | 139 ms |
-| Gates validation | `python3 .devbase/devbase.py gates --project .` | 0 | 93 ms |
-| License policy | `task dev:check-core-license-policy` | 0 | 134 ms |
-| lefthook | `lefthook validate` | 0 | 11 ms |
-| YAML lint | `ryl check .` | 0 | 39 ms |
-| YAML format | `ryl format --check .` | 0 | 41 ms |
-| TOML lint | `tombi lint --offline .` | 0 | 193 ms |
-| TOML format | `tombi format --check --offline .` | 0 | 208 ms |
-| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 1268 ms |
-| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check` | 0 | 1336 ms |
-| Python lint | `ruff check .` | 0 | 16 ms |
-| Python format | `ruff format --check .` | 0 | 21 ms |
-| Python types | `ty check .` | 0 | 89 ms |
-| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -q` | 0 | 54552 ms |
-| OpenSpec | `openspec validate --all` | 0 | 848 ms |
-| Staged whitespace | `git diff --cached --check` | 0 | 4 ms |
-| Fast tier | `task fast` | 0 | 3873 ms |
-| Pre-push tier | `task pre-push` | 0 | 61848 ms |
-| Full tier | `task full` | 0 | 59857 ms |
-| Measure | `task dev:measure` | 0 | 128735 ms |
-
-Key outputs: `task dev:sync -- --dry-run` printed `No changes`; `task dev:check` and direct `devbase.py check` printed
-`OK`; `python3 .devbase/devbase.py gates --project .` printed `ok`; `task dev:check-core-license-policy` printed
-`OK no dependency manifests found` and the license task is absent from `task fast` and `.devbase/lefthook.yml`;
-`lefthook validate` printed `all good`; `markdownlint-cli2` reported 0 issues in 91 files; `mdformat --check` exited
-`0` with no findings; `ryl format` reported 18 files already formatted; `tombi` reported 17 files linted and 17 files
-did not need formatting; `ruff format --check` reported 115 files already formatted; the unit suite ran
-`Ran 145 tests in 54.404s` and reported `OK`; `openspec validate --all` reported
-`Totals: 6 passed, 0 failed (6 items)` for `spec/gates`, `spec/governance`, `spec/licenses`, `spec/planning-rules`,
-`spec/profiles` and `spec/sync`, with only long-requirement WARNINGs (10 total: gates 1, governance 4, profiles 2,
-sync 3) and empty active changes.
-
-Fixture detail: `python3 -m unittest tests.test_templates_hooks -q` passes (18 tests OK). The updated fixtures now
-perform an explicit local sync before pinned CI check/sync, so `task fast`, `task pre-push`, `task full` and
-`task dev:measure` all pass; the license policy task remains absent from `fast` and runs in `pre-push`/`full`.
-
-`task dev:measure` reported machine-readable tier totals for the passing run: `fast` 5037 ms (11 tasks, all
-exit `0`), `pre-push` 61230 ms (14 tasks, all exit `0`), `full` 62317 ms (14 tasks, all exit `0`).
-
-## License policy pack fixture evidence
-
-Temporary fixture directories were created under `/tmp/opencode/devbase-license-baseline/` with minimal project-owned
-`.devbase/config.toml` files containing `[license.policy] allow = []` / `deny = []` and exception tables where noted.
-No fixture files are committed and no network access was used. Fixture commands were run from the repository root with
-the standalone pack CLI (options `--project`, `--policy`, `--format`; the pack CLI uses `--policy`, not `--devbase`).
-Fixture commands used `--project "$FIXTURES/<case>"` with `FIXTURES=/tmp/opencode/devbase-license-baseline` and the real
-offline Trivy `0.77.0` binary. Rust fixtures also used real
-`cargo metadata --offline` and a local `CARGO_HOME` registry cache or vendored source. Non-zero exits are expected policy
-denials/prerequisite/unsupported/empty-inventory failures, not baseline failures; every unknown, denied, unsupported
-and missing-inventory case returns non-zero (no false green).
-
-| Fixture case / exact fixture path or environment | Exit | Duration | Concise output |
-| --- | --- | --- | --- |
-| Node allowed MIT (`node-mit`) | 0 | 178 ms | `ALLOWED npm:mit-lib@1.0.0 MIT tier=allow`; `OK 1 packages checked` |
-| Node denied GPL (`node-gpl`) | 1 | 172 ms | `DENIED npm:gpl-lib@2.0.0 GPL-3.0-only tier=deny-strong` |
-| Node denied weak copyleft (`node-mpl`) | 1 | 182 ms | `DENIED npm:mpl-lib@3.0.0 MPL-2.0 tier=deny-weak` |
-| Node unknown/missing license (`node-unknown`) | 1 | 181 ms | `UNKNOWN npm:unknown-lib@4.0.0 UNKNOWN tier=unknown` |
-| Node project allow cannot override canonical deny (`node-project-allow-deny`) | 1 | 182 ms | `DENIED npm:gpl-lib@2.0.0 GPL-3.0-only tier=deny-strong` |
-| Node explicit exception (`node-exception`) | 0 | 174 ms | `EXCEPTION npm:gpl-lib@2.0.0 GPL-3.0-only tier=exception reason=Approved legal exception for internal compatibility`; `OK 1 packages checked` |
-| Node normalized compound SPDX exception (`node-compound-exception`) | 0 | 179 ms | `EXCEPTION npm:compound-lib@1.0.0 MIT AND GPL-3.0-only tier=exception reason=Approved normalized compound expression exception`; `OK 1 packages checked` |
-| Python allowed `.venv` dist-info (`python-pass`) | 0 | 181 ms | `ALLOWED pypi:apache-demo@2.0.0 Apache-2.0 tier=allow`; `ALLOWED pypi:demo@1.0.0 MIT tier=allow`; `OK 2 packages checked` |
-| Python GPL deny (`python-gpl`) | 1 | 186 ms | `DENIED pypi:gpl-demo@1.0.0 GPL-3.0-only tier=deny-strong` |
-| Python unknown metadata (`python-unknown`) | 1 | 180 ms | `UNKNOWN pypi:unknown-demo@1.0.0 UNKNOWN tier=unknown` |
-| Python missing `.venv` (`python-missing-uv-sync`) | 1 | 193 ms | `` error: Python dependency metadata missing in project .venv for pypi:demo@1.0.0; run `uv sync` to install Python dependencies before the license check `` |
-| Python `.venv` union validates extra packages (`python-env-union`) | 1 | 179 ms | `ALLOWED pypi:demo@1.0.0 MIT tier=allow`; `DENIED pypi:extra-gpl@1.0.0 GPL-3.0-only tier=deny-strong`; `UNKNOWN pypi:extra-unknown@1.0.0 UNKNOWN tier=unknown` |
-| Python installed environment missing locked package (`python-env-missing`) | 1 | 190 ms | `` error: Python dependency metadata missing in project .venv for pypi:missing-demo@2.0.0; run `uv sync` to install Python dependencies before the license check `` |
-| Rust cargo metadata allowed (`CARGO_HOME=/tmp/opencode/empty-cargo-home ... --project "$FIXTURES/rust-cargo-metadata-pass"`) | 0 | 410 ms | `ALLOWED cargo:demo@1.0.0 MIT OR Apache-2.0 tier=allow selected=MIT`; `OK 1 packages checked` |
-| Rust registry-cache allowed (`CARGO_HOME="$FIXTURES/rust-registry-cache-pass-cargo-home" ... --project "$FIXTURES/rust-registry-cache-pass"`) | 0 | 220 ms | `ALLOWED cargo:demo@1.0.0 MIT tier=allow`; `OK 1 packages checked` |
-| Rust GPL deny (`CARGO_HOME=/tmp/opencode/empty-cargo-home ... --project "$FIXTURES/rust-gpl"`) | 1 | 218 ms | `DENIED cargo:demo@1.0.0 GPL-3.0-only tier=deny-strong` |
-| Rust missing metadata (`CARGO_HOME=/tmp/opencode/empty-cargo-home ... --project "$FIXTURES/rust-missing-cargo-fetch"`) | 1 | 215 ms | `` error: Rust dependency metadata not found in local cargo registry cache for cargo:demo@1.0.0; run `cargo fetch --locked` to populate the local crate cache `` |
-| Unsupported `bun.lock` (`unsupported-bun-lock`) | 1 | 92 ms | `unsupported dependency manifest: bun.lock; license policy cannot verify this ecosystem yet` |
-| Unsupported `bun.lockb` (`unsupported-bun-lockb`) | 1 | 92 ms | `unsupported dependency manifest: bun.lockb; license policy cannot verify this ecosystem yet` |
-| Unsupported `package.json` without JS lockfile (`unsupported-package-json`) | 1 | 91 ms | `unsupported dependency manifest: package.json; license policy cannot verify this ecosystem yet` |
-| Absent manifests (`absent-manifests`) | 0 | 94 ms | `OK no dependency manifests found` |
-| Go declared dependency missing Trivy license metadata (`go-unknown`) | 1 | 170 ms | `UNKNOWN golang:example.invalid/demo@v1.0.0 UNKNOWN tier=unknown` |
-| Empty inventory for declaring manifest (`empty-inventory-shrinkwrap`, text) | 1 | 173 ms | `dependency inventory is empty for manifest: npm-shrinkwrap.json; license policy cannot verify dependencies` |
-| Empty inventory for declaring manifest (`empty-inventory-shrinkwrap`, `--format json`) | 1 | 177 ms | `{"error": "dependency inventory is empty", "findings": [], "inventory_manifests": ["npm-shrinkwrap.json"], "no_manifest": false, "ok": false, "schema_version": 1}` |
-| Custom policy table via `--policy` (`--project "$FIXTURES/node-mit" --policy "$FIXTURES/deny-mit-policy.toml"`) | 1 | 178 ms | `DENIED npm:mit-lib@1.0.0 MIT tier=deny-strong` |
-
-The pack tests (`tests.test_pack_license`: `Ran 25 tests in 4.442s`, 25 tests OK) cover allow/deny/unknown tiers,
-weak copyleft, SPDX
-`AND`/`OR`/`WITH` and parentheses, malformed expressions, project deny precedence and project allow versus canonical
-deny, normalized compound SPDX exception matching, Python `.venv` metadata union and missing-package validation,
-missing/invalid Trivy fail-closed behavior, Go missing-metadata `UNKNOWN`, empty-inventory fail-closed behavior,
-scanner errors, policy path override/errors and invalid project policy validation; `packs/licenses/license_policy.py`
-has no imports from core and no network use.
-
-## Base-source verification evidence
-
-Base-source behavior was verified with local git fixtures in `tests/test_base_source.py`; commands below were run from
-the repository root and use no network. `manifest-v3`, `v2-outdated-upgrade`, `moving-ref-rejection`/manifest rejection,
-`fingerprint-mismatch-check`, `tag-to-commit`, pinned CI check/sync mismatch and commit mismatch, clean no-op and
-drift fail-closed, local explicit update, self-hosted `source = "."`, offline manifest-only rejection, CI setup checkout
-and hooks no-fetch are separate commands with the exact durations observed below. All exited `0` (`OK` from the
-targeted unittest). Pinned CI sync requires an existing manifest with matching `base_source.commit` and
-`base_fingerprint` and a clean no-op working tree/manifest; a pinned `--devbase` without a manifest fails closed with
-`manifest not found; CI sync requires an existing manifest with a matching base fingerprint;` and
-`run an explicit local sync first`.
-
-| Evidence case | Command | Exit | Duration | Concise output |
-| --- | --- | --- | --- | --- |
-| Manifest v3 shape/loader | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_sync_writes_schema_v3_manifest_with_base_source -q` | 0 | 321 ms | `OK`; schema 3, `base_source` URL + full commit, fingerprint 64 hex, check `OK` |
-| Legacy v2 outdated and explicit upgrade | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_loader_reads_legacy_v2_as_outdated_and_sync_upgrades -q` | 0 | 481 ms | `OK`; check reports `OUTDATED .devbase/manifest.json` base_source/3 without writes; sync upgrades |
-| Legacy v2 fails pinned CI sync | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_legacy_v2_manifest_fails_closed_for_pinned_ci_sync -q` | 0 | 421 ms | `OK`; check/sync fail closed naming `base_source`, snapshot unchanged |
-| Unknown manifest schema fails closed | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_unknown_manifest_schema_versions_fail_closed_naming_path_and_version -q` | 0 | 1121 ms | `OK`; path and `unsupported schema_version` named, no writes |
-| 40/64 commit validation + moving refs/URL rejection | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_base_source_validation_rejects_moving_refs_and_non_public_urls -q` | 0 | 112 ms | `OK`; 40-char accepted; moving refs/short/uppercase/non-public/token URLs rejected |
-| Direct 40- or 64-char SHA validation | `python3 -c 'import sys;sys.path.insert(0,"scripts");import devbase as d;print([d.validate_base_source({"url":d.BASE_SOURCE_URL,"commit":c})["commit"] for c in ("a"*40,"b"*64)])'` | 0 | 61 ms | both 40-char and 64-char lowercase commits accepted |
-| Manifest moving ref or token URL fails before writes | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_manifest_with_moving_ref_or_token_url_fails_closed_before_writes -q` | 0 | 1122 ms | `OK`; branch/tag/short/uppercase/token-url manifests fail closed; `invalid manifest`, no writes |
-| Tag resolves to full commit | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_tag_resolves_to_full_commit_and_manifest_stores_commit_only -q` | 0 | 963 ms | `OK`; tag moves resolve to full commit, manifest stores commit only, no tag/`main` |
-| Fingerprint mismatch check no writes | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_check_reports_fingerprint_mismatch_without_writes -q` | 0 | 344 ms | `OK`; `STALE_BASE recorded <fingerprint> current <fingerprint>`, snapshot unchanged |
-| CI check/sync fingerprint gating + explicit update | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_pinned_ci_check_sync_fail_closed_on_fingerprint_mismatch_before_writes -q` | 0 | 1040 ms | `OK`; pinned check reports `STALE_BASE`, pinned sync reports `base fingerprint mismatch`, no writes; local explicit sync updates; matching CI check/sync `No changes` |
-| Pinned checkout commit mismatch fails closed | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_pinned_checkout_commit_mismatch_fails_closed_even_with_matching_fingerprint -q` | 0 | 639 ms | `OK`; `BASE_SOURCE_COMMIT`, `base_source.commit mismatch` before writes |
-| Pinned CI sync clean no-op succeeds | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_pinned_ci_sync_clean_state_is_noop_success -q` | 0 | 345 ms | `OK`; matching checkout reports `No changes`, snapshot unchanged |
-| Pinned CI sync drift fails closed | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_pinned_ci_sync_fails_closed_on_drift_without_writes -q` | 0 | 708 ms | `OK`; modified/missing managed file or manifest diff fails closed requiring clean no-op state, no writes |
-| Local explicit sync updates fingerprint/commit | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_local_explicit_sync_updates_fingerprint_and_source_commit -q` | 0 | 517 ms | `OK`; `STALE_BASE`, explicit sync updates manifest and managed file; check `OK` |
-| Local self-hosted `source = "."` no-stale semantics | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_local_self_hosted_source_dot_content_fingerprint_semantics -q` | 0 | 428 ms | `OK`; committed generated files change HEAD without stale, sync `No changes`, manifest unchanged |
-| Offline manifest-only check rejected | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_offline_manifest_only_check_is_rejected -q` | 0 | 314 ms | `OK`; fails naming local base checkout, base drift, fingerprint verification and manifest-only check; no writes |
-| Local git CI setup checkout + `--devbase` | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_ci_setup_contract_local_git_checkout_and_devbase_override -q` | 0 | 819 ms | `OK`; exact commit detached checkout into local cache, public HTTPS URL without token, `--devbase` check/sync `No changes`; newer checkout needs explicit update |
-| Hooks and engine never fetch | `python3 -m unittest tests.test_base_source.BaseSourceTests.test_hooks_and_engine_do_not_fetch_base_source -q` | 0 | 433 ms | `OK`; lefthook has no base_source/fetch/curl/wget/remotes, check `OK`, sync `No changes`, remote untouched |
-
-## Shell profile contract verification
-
-DevBase itself selects no shell components, but the shipped shell contract was executed against a temporary valid
-`hello.sh` fixture:
+Run sequentially from the repository root on the final tree; all commands below exited `0` unless noted. Durations are
+wall-clock milliseconds on this host and are intended for comparison.
 
 | Check | Command | Exit | Duration |
 | --- | --- | --- | --- |
-| shellcheck | `find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune -o -type f -name '*.sh' -print0 \| xargs -0 -r shellcheck` | 0 | 12 ms |
-| shfmt | `find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune -o -type f -name '*.sh' -print0 \| xargs -0 -r shfmt -d` | 0 | 12 ms |
+| sync dry-run | `task dev:sync -- --dry-run` | 0 | 217 ms |
+| DevBase check | `task dev:check` | 0 | 254 ms |
+| Gate validation | `python3 .devbase/devbase.py gates --project .` | 0 | 127 ms |
+| License policy | `task dev:check-core-license-policy` | 0 | 223 ms |
+| lefthook | `lefthook validate` | 0 | 12 ms |
+| CI actionlint task | `task dev:check-ci-actionlint` | 0 | 85 ms |
+| CI zizmor task | `task dev:check-ci-zizmor` | 0 | 380 ms |
+| actionlint direct | `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 42 ms |
+| zizmor direct | `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 327 ms |
+| YAML lint | `ryl check .` | 0 | 59 ms |
+| YAML format | `ryl format --check .` | 0 | 53 ms |
+| TOML lint | `tombi lint --offline .` | 0 | 303 ms |
+| TOML format | `tombi format --check --offline .` | 0 | 285 ms |
+| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 2735 ms |
+| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | 0 | 3674 ms |
+| Docs mdformat task | `task dev:check-docs-mdformat` | 0 | 4354 ms |
+| Python lint | `ruff check .` | 0 | 19 ms |
+| Python format | `ruff format --check .` | 0 | 27 ms |
+| Python types | `ty check .` | 0 | 128 ms |
+| OpenSpec | `openspec validate --all` | 0 | 788 ms |
+| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 115685 ms |
+| Fast tier | `task fast` | 0 | 8280 ms |
+| Pre-push tier | `task pre-push` | 0 | 127070 ms |
+| Full tier | `task full` | 0 | 109034 ms |
+| Measure | `task dev:measure` | 0 | 221285 ms |
 
-## Other verified evidence
+Key outputs: `task dev:sync -- --dry-run` printed `No changes`; `task dev:check` and direct check printed `OK`;
+`gates --project .` printed `ok`; `task dev:check-core-license-policy` printed `OK no dependency manifests found`;
+`lefthook validate` printed `all good`; `actionlint` and `zizmor` printed no findings (`zizmor`
+`No findings to report. Good job! (5 ignored, 2 suppressed)`); `markdownlint-cli2` reported `0 issues in 0 files`;
+`mdformat --check` exited `0` with no findings; `ryl format` reported `38 files already formatted`; `tombi`
+reported `28 files linted successfully` / `28 files did not need formatting`; `ruff format --check` reported
+`203 files already formatted`; `ty check .` reported `All checks passed!`; the full unit suite reported
+`Ran 349 tests in 115.446s` and `OK`; `openspec validate --all` reported
+`Totals: 14 passed, 0 failed (14 items)` for fourteen specs and no active changes with 0 warnings.
 
-- `task dev:sync -- --dry-run`: `No changes` and writes nothing; `task dev:check`: `OK`;
-  `python3 .devbase/devbase.py gates --project .`: `ok`; `task dev:check-core-license-policy`:
-  `OK no dependency manifests found` and confirmed absent from `task fast` and lefthook hooks.
-- Unit suite: `Ran 145 tests in 54.404s` with 0 skipped and all tests passing; the pack, base-source, core license,
-  templates/hooks and docs suites are green (`tests.test_pack_license`: `Ran 25 tests in 4.442s`, 25 tests OK;
-  `tests.test_base_source`: `Ran 17 tests in 8.113s`, 17 tests OK; `tests.test_devbase_core`: 46 tests OK;
-  `tests.test_templates_hooks`: 18 tests OK; `tests.test_docs_examples`: `Ran 25 tests in 10.748s`, 25 tests OK
-  including advisory OpenSpec verify workflow guidance). Tests read `openspec/specs/governance/spec.md` and the
-  archived foundation path under `openspec/changes/archive/2026-12-19-devbase-foundation`. `scripts/devbase.py` and
-  `packs/licenses/license_policy.py` remain standard-library only; no secret material is present in fixtures/docs; no
-  consuming repository was modified.
-- `openspec validate --all`: `Totals: 6 passed, 0 failed (6 items)` for all six specs (`gates`, `governance`,
-  `licenses`, `planning-rules`, `profiles`, `sync`) with only long-requirement WARNINGs (10 total across gates,
-  governance, profiles and sync); after archiving foundation, license-policy and base-source in order,
-  `openspec/changes/` has no active changes.
-- No network access was used by the offline license fixtures or local git base-source fixtures.
+`task dev:measure` reported machine-readable tier totals for the passing run: `fast` 7453 ms (13 tasks, all
+exit `0`), `pre-push` 106402 ms (16 tasks, all exit `0`) and `full` 107293 ms (16 tasks, all exit `0`).
+
+## Optional-pack verification evidence
+
+### Stack expansion
+
+- Centralized catalog provides expanded Python (`python.ruff`, `python.ty`, `python.uv`, `python.pytest`), optional
+  TypeScript (`typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`) on Node LTS `22.24.0`
+  with npm and `package-lock.json`, expanded Rust (`rust.rustfmt`, `rust.clippy`, `rust.nextest`, `rust.deny`) and
+  optional Go (`go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck`). `deny.toml` is limited to `[bans]` and
+  `[sources]`; `core.license-policy` stays authoritative. `python.pytest`, `typescript.vitest`, `rust.nextest`,
+  `rust.deny` and `go.govulncheck` stay out of hooks; `go.govulncheck` runs in `full` only with the documented
+  vulnerability-database/network caveat, and unit fixtures never invoke it or use the network. Selecting `node` with
+  `typescript` (or colliding individual components) fails closed before writes naming destination and components;
+  legacy `node` behavior, `uv`/`pytest`/`oxlint`/`oxfmt`/`tsc`/`vitest`/`cargo-nextest`/`cargo-deny`/`go`/
+  `staticcheck`/`govulncheck` pins, explicit backends, permissive metadata and absence of a `bun` pin are asserted by
+  the stack tests. Offline stack fixtures sync/check without network or secrets; no Bun lockfile support is claimed.
+- Targeted suite:
+  `python3 -m unittest tests.test_devbase_core tests.test_toolchain tests.test_stack_python`
+  `tests.test_stack_typescript tests.test_stack_rust tests.test_stack_go -v`
+  exited `0`, 92 tests OK, 47557 ms.
+- New pins clean install and binary starts are recorded in the clean toolchain table above (`uv` `0.14.0`,
+  `pipx:pytest` `9.2.0`, `npm:typescript` `7.1.2`, `npm:vitest` `5.1.2`, `cargo-nextest` `0.9.154`, `cargo-deny`
+  `0.22.3`, `go` `1.27.5`, `staticcheck` `2026.2.2`, `govulncheck` `1.11.0`).
+
+### CI pack
+
+- Optional `ci` profile over `ci.actionlint`, `ci.zizmor` and `ci.github`. Both `actionlint` and `zizmor` checks are
+  mandatory selected-component checks mapped under `[profile_checks]` into `fast`/`full` with no bypass; hooks are
+  deterministic, file-scoped and offline; `ghalint` is optional guidance only, not pinned, shipped or required. The
+  five managed reusable `workflow_call` workflows and the composite `devbase-setup` action are materialized by sync;
+  the caller `.github/workflows/ci.yml` stays project-owned and unmanaged. The setup action validates public HTTPS
+  `base_source.url` without token, checks out the exact full commit into a cache/temp directory keyed by URL and
+  commit, passes `--devbase <checkout>` to `dev:check`/pinned `dev:sync`, and pinned CI sync fails closed on
+  fingerprint/commit mismatch or drift while a clean no-op prints `No changes`. The security workflow boundary
+  consumes optional security tasks and provisions an offline Trivy cache in a separate online step; the docs-site
+  workflow uses Node `22.24.0`/npm and Pages least-privilege permissions with no Bun/VitePress core pin or server
+  runtime. Release policy uses immutable full `major.minor.patch` tags only after a green `full`, moving `major.minor`
+  on patches, `main` latest, no `v` prefix, consumer SHA pinning allowed without weakening gates, and a manual release
+  checklist with no automatic tag/release/publishing workflow. Dogfooding maps both CI checks in `fast` and `full`.
+- `python3 -m unittest tests.test_ci_contracts tests.test_ci_workflows -v` exited `0`, `44 tests in 8.749s`, `OK`
+  (8867 ms). Direct and task-level `actionlint`/`zizmor` checks on `.github/workflows` exited `0` with no
+  findings.
+
+### Security pack
+
+- Optional, opt-in `security` profile over check-only `security.secrets` and `security.vulnerabilities`; `core` alone
+  never selects it and DevBase dogfooding contains no security tasks. `security.secrets` generates
+  `dev:check-security-secrets` and runs `gitleaks dir . --redact --no-banner --exit-code 1` (`gitleaks = "8.30.1"`,
+  `full` only, mandatory redaction); `security.vulnerabilities` generates `dev:check-security-vulnerabilities` and runs
+  `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`
+  (`trivy = "0.77.0"`, `full` only) with a separately provisioned offline cache via `TRIVY_CACHE_DIR`; a missing
+  database fails closed non-zero and never reports a clean scan. Both reuse existing pins (no new pin), map under
+  `[profile_checks]` into `full` only, add no hooks (the existing staged `secret-scan` hook stays the only secret
+  hook), keep `packs/licenses/`/`core.license-policy` authoritative and unchanged, and do not duplicate or replace
+  the license gate.
+- Offline `tests/test_security.py` fixtures use fake gitleaks/Trivy binaries to verify exact argv/redaction, no
+  secret marker leakage, missing-DB non-zero failure, cached-DB pass, selection/exclusion, fixture sync/check/gates
+  and no security files contain secret material. No real Trivy vulnerability DB scan is claimed as green.
+  `python3 -m unittest tests.test_security -v` exited `0`, `Ran 9 tests in 3.330s`, `OK` (4314 ms
+  ms). Clean-install binary starts for existing `gitleaks 8.30.1` and `trivy 0.77.0` are in the table above.
+
+### Bootstrap
+
+- `scripts/bootstrap.py` is a standard-library offline renderer with `list` and `render`, dynamic sorted template
+  discovery (skipping `_common` and hidden directories), deterministic substitution of only
+  `@@PROJECT_NAME@@`/`@@COPYRIGHT_HOLDER@@`/`@@COPYRIGHT_YEAR@@`/`@@DEVBASE_SOURCE@@`, fail-closed validation and no
+  overwrite without explicit `--force`. `templates/bootstrap/_common/` provides the shared skeleton selecting
+  `core`+`ci` plus the stack overlay, preserving license policy in `pre-push`/`full` only, CI checks in
+  `fast`/`full`, project-owned `.github/workflows/ci.yml` caller and composed `AGENTS.md` from core and stack agent
+  rules with one H1. Four base templates (`python`, `typescript`, `rust`, `go`) render deterministically offline and
+  inherit the Conventional Commits 1.0.0 rule in `AGENTS.md`, README and bilingual docs; the Python template's
+  stdlib `unittest`/CLI smoke runs offline; isolated render/sync/check/gates fixtures pass and no secrets or
+  unresolved placeholders remain. Docs-site, Tauri, DevBase skill and root `conventional-commits` shared files are
+  separate changes; Bun is not pinned/default, Bun lockfiles stay fail-closed, license policy is unchanged and `full`
+  remains the merge gate.
+- `python3 -m unittest tests.test_bootstrap_contract tests.test_bootstrap_python tests.test_bootstrap_go`
+  `tests.test_bootstrap_rust tests.test_bootstrap_typescript tests.test_bootstrap_docs_site`
+  `tests.test_bootstrap_tauri -v`
+  exited `0`, 78 tests OK, 11142 ms
+  (includes 17 contract, 9 Python, 5 Go, 7 Rust, 15 TypeScript, 12 docs-site and 13 Tauri tests).
+
+### Docs-site
+
+- Temp fixture `/tmp/opencode/devbase-docs-site-evidence/docs-evidence` rendered by
+  `python3 scripts/bootstrap.py render docs-site --project docs-evidence --holder "Example Organization"`
+  `--year 2026 --devbase-source /home/kisev/Projects/Github/kisev/devbase --output <temp>`
+  exited `0` in 56 ms, rendering 27
+  files. Fixture commands exited `0`:
+  - `python3 /home/kisev/Projects/Github/kisev/devbase/scripts/devbase.py sync --project .`
+    printed `No changes` in 94 ms;
+  - `python3 /home/kisev/Projects/Github/kisev/devbase/scripts/devbase.py check --project .`
+    printed `OK` in 99 ms;
+  - `python3 /home/kisev/Projects/Github/kisev/devbase/scripts/devbase.py gates --project .`
+    printed `ok` in 90 ms;
+  - a repeated dry-run printed `No changes`.
+- `mise exec -- node --version` exited `0` (`v22.24.0`, 71 ms); `mise exec -- npm --version` exited `0` (`10.9.9`,
+  230 ms). `CI=true npm ci --no-audit --no-fund` in the fixture exited `0` in 2022 ms (`added 126 packages in 2s`;
+  npm registry access was used for installation and is reported honestly, while no secrets were used); installed
+  VitePress version check `node -p "require('./node_modules/vitepress/package.json').version"` exited `0` and printed
+  `1.6.4` in 44 ms. `VITEPRESS_BASE=/docs-evidence/ npm run docs:build` exited `0` in 3137 ms
+  (`vitepress v1.6.4`, build complete in 2.68s) and `docs/.vitepress/dist/index.html` exists (with `en/`, `ru/`,
+  `assets/`, `404.html`, `hashmap.json`, `vp-icons.css`). `VITEPRESS_BASE=/docs-evidence/ npm run docs:llms` exited
+  `0` in 176 ms (`llms.txt` 2631 bytes/12 pages, `llms-full.txt` 31878 bytes); a second run produced identical
+  SHA-256 hashes `a9d010453664f13505f9105dda2f40815aa2a666a951db0dd1e7ea15a8f766ca` (`llms.txt`) and
+  `5fe0ae6b5039fc31e5f9a595b1457178cbe5624ba4a13a470da91501d6ac8fa9` (`llms-full.txt`). The rendered config selects
+  `core`, `docs`, `ci`, materializes managed workflows and keeps project-owned `.github/workflows/docs.yml` unchanged.
+- `python3 -m unittest tests.test_bootstrap_docs_site -v` covered template rendering, bilingual Diátaxis trees,
+  language switches, VitePress config/base precedence, Pages caller, deterministic llms output, skeleton gates and
+  rendered fixture sync/check/gates (included in the bootstrap target above, 12 tests); docs tests are included in
+  the targeted docs suite.
+
+### Tauri 2 Rust GUI template
+
+- Temp fixture `/tmp/opencode/devbase-tauri-evidence/tauri-evidence` rendered by
+  `python3 scripts/bootstrap.py render tauri-rust-gui --project tauri-evidence --holder "Example Organization"`
+  `--year 2026 --devbase-source /home/kisev/Projects/Github/kisev/devbase --output <temp>`
+  exited `0` in 57 ms,
+  rendering 28 files. `devbase.py sync|check|gates` exited `0` (`check` `OK`, `gates` `ok`, repeated dry-run
+  `No changes`; sync materialized managed workflows/setup action and left project-owned `.github/workflows/ci.yml`
+  unchanged; manifest `schema_version = 3` with selected `core.*`, `ci.*`, `rust.*`, `typescript.*` components and
+  MIT `LICENSE`).
+- `mise exec -- tauri --version` exited `0` (`tauri-cli 2.13.1`, 122 ms); `mise exec -- rustc --version` exited `0`
+  (`rustc 1.88.0`, 358 ms). `cargo metadata --manifest-path <fixture>/Cargo.toml --no-deps --format-version 1`
+  exited `0` in 459 ms and `--no-deps --offline` exited `0` in 23 ms; both reported `tauri` requirement `^2.13.1`,
+  `tauri-build` requirement `^2.8.1`, edition `2021`, `rust_version` `1.88`, cdylib/rlib/staticlib library target,
+  binary target and custom build script. Full `cargo build` was not run because it would fetch/build the large Tauri
+  dependency graph; this is an environment limitation, not hidden as a pass. The template uses Tauri 2 as the default
+  Rust GUI, minimal TypeScript + Vite on Node LTS `22.24.0`/npm, capabilities `core:default` deny-by-default,
+  signing/key environment variable guidance, icon generation instructions only (no binary placeholder icons), no
+  Electron, no Bun pin and Rune documented only as a future stack with no implementation. `tests.test_bootstrap_tauri`
+  (13 tests) covers static/render/fixture contracts offline and is included in the bootstrap target above.
+
+### DevBase skill
+
+- `skills/devbase/SKILL.md` plus `skills/devbase/references/foundation.md` and `optional-packs.md` are English,
+  valid `npx skills` frontmatter (`name: devbase`, single non-empty description), linked, secret/placeholder-free and
+  cover the current foundation, settled optional packs, Conventional Commits 1.0.0, operator permission boundaries
+  and no consuming-repository modification. `npx skills` is operator-only and was not invoked by tests or hooks.
+  `docs.mdformat` check and hook exclude `skills/**` while markdownlint still covers Markdown and all gates stay
+  intact. `python3 -m unittest tests.test_devbase_skill -v` exited `0`, `Ran 12 tests`, `OK`
+  (114 ms). No new tool pin, profile, component, sync destination or commit hook was added.
+
+### Multilingual changelog
+
+- DevBase keeps top-level `CHANGELOG.md` as a language chooser linking `changelog/en.md` and `changelog/ru.md`;
+  localized files carry language-switch links, Keep a Changelog-style sections (`[Unreleased]`, version/date when
+  released, `Added`, `Changed`, `Fixed`, `Removed`, `Security`) and human-written user-visible entries. The convention
+  is documented in `templates/planning-rules/changelog.md` and bilingual `docs/en/reference/changelog.md` /
+  `docs/ru/reference/changelog.md`, surfaces in `AGENTS.md`, `openspec/config.yaml`, governance/planning-rules,
+  bootstrap common skeleton `CHANGELOG.md` plus `changelog/en.md`/`changelog/ru.md`, and `templates/agents/core.md`
+  inheritance, and aligns the DevBase skill references. New locales add `changelog/<locale>.md` with language-switch
+  links and a chooser entry. Commit messages follow Conventional Commits 1.0.0, but changelog entries are never
+  auto-generated; no generator, release automation, tool pin, hook, task, CI check or new required gate is added.
+  Sync does not manage `CHANGELOG.md` or `changelog/`. Initial `Unreleased` entries describe the foundation and
+  settled optional packs without invented release tags or versions.
+- Verification: `tests/test_planning_rules.py` (14 tests), `tests/test_devbase_skill.py` (12 tests),
+  `tests/test_docs_examples.py` (34 tests) and the bootstrap contract/template tests cover the fragment, chooser and
+  language links, sections, docs parity, skill guidance, rendered common files and agent inheritance, and absence of
+  any new changelog generator or required gate. The multilingual-changelog worker's targeted evidence reported 138
+  tests OK across the 10 changed/related modules and 75 tests OK for core/offline/templates; the final full suite and
+  required gates are recorded in the final verification table above.
+
+### Conventional Commits 1.0.0
+
+- Documented in `templates/planning-rules/commits.md`, `templates/planning-rules/README.md`, `AGENTS.md`,
+  `openspec/config.yaml`, EN/RU governance and planning-rules pages and the skill references; generated bootstrap
+  projects inherit the same rule through composed `AGENTS.md` and README/docs tests. `tests/test_planning_rules.py`
+  covers format, all types, imperative English, breaking-change markers `!`/`BREAKING CHANGE:`, no secrets, no
+  history rewrite, DevBase/consuming/generated scope and absence of new commitlint/hook/check/tool gates.
+  `python3 -m unittest tests.test_docs_examples tests.test_planning_rules`
+  `tests.test_templates_hooks tests.test_offline_project -v`
+  exited `0`, 72 tests OK, 17380 ms (34 docs
+  examples, 14 planning rules, 19 templates/hooks and 5 offline-project tests). Archiving was performed by explicit
+  operator command; no commit, push or history rewrite was performed.
+
+### Foundation regression suites
+
+- `python3 -m unittest tests.test_pack_license tests.test_base_source -v` exited `0`, `42 tests in 12.428s`, `OK`
+  (12552 ms): 25 license-pack tests and 17 base-source tests cover offline policy tiers,
+  SPDX/exception/unsupported-manifest fail-closed behavior, schema v3 provenance, legacy v2 outdated/upgrade,
+  fingerprint/commit/drift fail-closed pinned sync, explicit local sync, self-hosted `source = "."`, offline
+  manifest-only rejection, CI setup checkout and no-fetch hooks. `tests/test_docs_examples.py` remains green
+  including baseline, localized links, language switches, identical fenced blocks and no-secret checks.
+
+## Advisory OpenSpec verify closeout
+
+Advisory `openspec-verify-change` (`opsx verify`) was completed for all nine optional-pack changes before archive
+(now under `openspec/changes/archive/2026-12-20-*`) after all tasks were marked complete. Findings were addressed
+(including OpenSpec long-requirement warning cleanup, the Conventional Commits docs-test assertion and residual EN/RU
+stacks documentation backtick and docs-site long-line markdownlint fixes), and no CRITICAL findings remain; each
+archived task record documents its verify closeout. Verify is advisory only and never replaces tests, `task fast`,
+`task pre-push`, `task full`, `openspec validate --all` or explicit operator approval. No commit, push, tag or history
+rewrite was performed; commit or push requires an explicit operator command.
 
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in
-[Governance](../explanation/governance.md) and referencing the DevBase `base_source` commit and `base_fingerprint` from
-the synced manifest.
+[Governance](../explanation/governance.md) and referencing the DevBase `base_source` commit and `base_fingerprint`
+from the synced manifest.

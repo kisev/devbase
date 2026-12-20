@@ -1,0 +1,12 @@
+// Command @@PROJECT_NAME@@ prints a greeting.
+package main
+
+import (
+	"os"
+
+	"example.com/@@PROJECT_NAME@@/internal/app"
+)
+
+func main() {
+	os.Exit(app.Run(os.Args[1:], os.Stdout))
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import tomllib
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "devbase.py"
 
 # Tool key in mise/tools.toml -> executable name to invoke.
 TOOL_BINARIES = {
@@ -26,18 +28,72 @@ TOOL_BINARIES = {
     "shfmt": "shfmt",
     "ruff": "ruff",
     "ty": "ty",
+    "uv": "uv",
+    "pipx:pytest": "pytest",
     "rust": "rustc",
+    "cargo-nextest": "cargo-nextest",
+    "cargo-deny": "cargo-deny",
     "npm:oxlint": "oxlint",
     "npm:oxfmt": "oxfmt",
+    "npm:typescript": "tsc",
+    "npm:vitest": "vitest",
+    "npm:@tauri-apps/cli": "tauri",
+    "go": "go",
+    "staticcheck": "staticcheck",
+    "go:golang.org/x/vuln/cmd/govulncheck": "govulncheck",
+    "aqua:rhysd/actionlint": "actionlint",
+    "aqua:zizmorcore/zizmor": "zizmor",
 }
 
-BACKEND_PREFIXES = ("npm:", "pypi:", "pipx:", "aqua:")
+BACKEND_PREFIXES = ("npm:", "pypi:", "pipx:", "aqua:", "go:")
+
+# Logical check tool name -> (canonical pin key, executable binary).
+LOGICAL_CHECK_TOOL_PINS = {
+    "uv": ("uv", "uv"),
+    "pytest": ("pipx:pytest", "pytest"),
+    "oxlint": ("npm:oxlint", "oxlint"),
+    "oxfmt": ("npm:oxfmt", "oxfmt"),
+    "tsc": ("npm:typescript", "tsc"),
+    "vitest": ("npm:vitest", "vitest"),
+    "cargo-nextest": ("cargo-nextest", "cargo-nextest"),
+    "cargo-deny": ("cargo-deny", "cargo-deny"),
+    "go": ("go", "go"),
+    "staticcheck": ("staticcheck", "staticcheck"),
+    "govulncheck": ("go:golang.org/x/vuln/cmd/govulncheck", "govulncheck"),
+    "actionlint": ("aqua:rhysd/actionlint", "actionlint"),
+    "zizmor": ("aqua:zizmorcore/zizmor", "zizmor"),
+}
+
+
+def _load_devbase_module():
+    spec = importlib.util.spec_from_file_location("devbase_toolchain_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+DEVBASE = _load_devbase_module()
 
 EXPECTED_PINS = {
     "npm:markdownlint-cli2": "0.24.2",
     "pipx:mdformat": "1.0.0",
     "ty": "1.5.0",
     "aqua:owenlamont/ryl": "0.30.1",
+    "uv": "0.14.0",
+    "pipx:pytest": "9.2.0",
+    "cargo-nextest": "0.9.154",
+    "cargo-deny": "0.22.3",
+    "npm:oxlint": "1.95.0",
+    "npm:oxfmt": "0.80.0",
+    "npm:typescript": "7.1.2",
+    "npm:vitest": "5.1.2",
+    "npm:@tauri-apps/cli": "2.13.1",
+    "go": "1.27.5",
+    "staticcheck": "2026.2.2",
+    "go:golang.org/x/vuln/cmd/govulncheck": "1.11.0",
+    "aqua:rhysd/actionlint": "1.7.12",
+    "aqua:zizmorcore/zizmor": "1.33.1",
 }
 
 
@@ -76,11 +132,7 @@ class ToolchainTests(unittest.TestCase):
                 self.assertEqual(mise_tools[tool], version)
                 self.assertIn(tool, TOOL_BINARIES)
 
-        for backend_tool in (
-            "aqua:owenlamont/ryl",
-            "npm:markdownlint-cli2",
-            "pipx:mdformat",
-        ):
+        for backend_tool in sorted(tool for tool in canonical_tools if ":" in tool):
             with self.subTest(backend_tool=backend_tool):
                 self.assertIn(backend_tool, mise_tools)
                 self.assertTrue(backend_tool.startswith(BACKEND_PREFIXES))
@@ -104,34 +156,50 @@ class ToolchainTests(unittest.TestCase):
                     "pipx:mdformat",
                 ],
                 "shell": ["shellcheck", "shfmt"],
-                "python": ["ruff", "ty"],
-                "rust": ["rust"],
+                "python": ["ruff", "ty", "uv", "pipx:pytest"],
+                "rust": ["rust", "cargo-nextest", "cargo-deny"],
                 "node": ["node", "npm:oxlint", "npm:oxfmt"],
+                "typescript": [
+                    "node",
+                    "npm:oxlint",
+                    "npm:oxfmt",
+                    "npm:typescript",
+                    "npm:vitest",
+                ],
+                "go": ["go", "staticcheck", "go:golang.org/x/vuln/cmd/govulncheck"],
+                "ci": ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"],
+                "security": ["gitleaks", "trivy"],
             },
         )
+        self.assertEqual(profile_tools["ci"], ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"])
+        self.assertEqual(profile_tools["security"], ["gitleaks", "trivy"])
+        for security_tool in ("gitleaks", "trivy"):
+            with self.subTest(security_tool=security_tool):
+                self.assertIn(security_tool, canonical_tools)
+                self.assertIn(security_tool, mise_tools)
+                self.assertEqual(canonical_tools[security_tool], mise_tools[security_tool])
+        for scanner in ("grant", "syft", "grype", "osv-scanner"):
+            with self.subTest(absent_scanner=scanner):
+                self.assertNotIn(scanner, canonical_tools)
+                self.assertNotIn(scanner, mise_tools)
+                self.assertNotIn(scanner, profile_tool_names)
+                self.assertFalse(any(scanner in key.lower() for key in canonical_tools))
         removed_tools = (
-            "uv",
-            "pipx:pytest",
-            "cargo-nextest",
-            "cargo-deny",
             "bun",
-            "npm:typescript",
-            "npm:vitest",
+            "ghalint",
             "npm:vitepress",
-            "go",
-            "staticcheck",
-            "go:golang.org/x/vuln/cmd/govulncheck",
-            "actionlint",
-            "zizmor",
-            "npm:@tauri-apps/cli",
         )
         for tool in removed_tools:
             with self.subTest(removed_tool=tool):
                 self.assertNotIn(tool, canonical_tools)
                 self.assertNotIn(tool, mise_tools)
-        for profile in ("typescript", "go", "ci"):
-            with self.subTest(removed_profile=profile):
-                self.assertNotIn(profile, profile_tools)
+                self.assertNotIn(tool, profile_tool_names)
+        for plain_key in ("actionlint", "zizmor"):
+            with self.subTest(plain_tool_key=plain_key):
+                self.assertNotIn(plain_key, canonical_tools)
+                self.assertNotIn(plain_key, mise_tools)
+        self.assertEqual(canonical_tools["gitleaks"], "8.30.1")
+        self.assertEqual(canonical_tools["trivy"], "0.77.0")
         self.assertEqual(canonical_tools["npm:markdownlint-cli2"], "0.24.2")
         self.assertEqual(canonical_tools["pipx:mdformat"], "1.0.0")
         self.assertEqual(canonical_tools["ty"], "1.5.0")
@@ -139,6 +207,72 @@ class ToolchainTests(unittest.TestCase):
         for tool, expected_version in EXPECTED_PINS.items():
             with self.subTest(pin=tool):
                 self.assertEqual(canonical_tools[tool], expected_version)
+                self.assertEqual(mise_tools[tool], expected_version)
+
+    def test_logical_check_tools_map_to_canonical_pins_and_binaries(self) -> None:
+        canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
+        mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
+        canonical_tools = canonical_data["tools"]
+        mise_tools = mise_data["tools"]
+        profile_tools = canonical_data["profile_tools"]
+        profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
+        component_tools = {tool for tools in DEVBASE.COMPONENT_TOOLS.values() for tool in tools}
+        for logical_tool, (pin_key, binary) in LOGICAL_CHECK_TOOL_PINS.items():
+            with self.subTest(logical_tool=logical_tool):
+                self.assertIn(logical_tool, component_tools)
+                self.assertIn(pin_key, canonical_tools)
+                self.assertIn(pin_key, mise_tools)
+                self.assertIn(pin_key, EXPECTED_PINS)
+                self.assertEqual(canonical_tools[pin_key], EXPECTED_PINS[pin_key])
+                self.assertEqual(mise_tools[pin_key], EXPECTED_PINS[pin_key])
+                self.assertIn(pin_key, profile_tool_names)
+                self.assertEqual(TOOL_BINARIES[pin_key], binary)
+        self.assertEqual(
+            set(LOGICAL_CHECK_TOOL_PINS),
+            {
+                "uv",
+                "pytest",
+                "oxlint",
+                "oxfmt",
+                "tsc",
+                "vitest",
+                "cargo-nextest",
+                "cargo-deny",
+                "go",
+                "staticcheck",
+                "govulncheck",
+                "actionlint",
+                "zizmor",
+            },
+        )
+
+    def test_tauri_cli_pin_is_canonical_and_template_matches(self) -> None:
+        canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
+        mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
+        template_mise = tomllib.loads(
+            (REPO / "templates" / "bootstrap" / "tauri-rust-gui" / "mise.toml.tmpl").read_text(
+                encoding="utf-8"
+            )
+        )
+
+        canonical_tools = canonical_data["tools"]
+        profile_tools = canonical_data["profile_tools"]
+        profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
+        self.assertEqual(canonical_tools["npm:@tauri-apps/cli"], "2.13.1")
+        self.assertEqual(mise_data["tools"]["npm:@tauri-apps/cli"], "2.13.1")
+        self.assertEqual(template_mise["tools"]["npm:@tauri-apps/cli"], "2.13.1")
+        self.assertEqual(TOOL_BINARIES["npm:@tauri-apps/cli"], "tauri")
+        self.assertTrue("npm:@tauri-apps/cli".startswith(BACKEND_PREFIXES))
+        self.assertNotIn("npm:@tauri-apps/cli", profile_tool_names)
+        for tool in ("bun", "electron", "npm:electron", "npm:vitepress", "vitepress"):
+            with self.subTest(absent_tool=tool):
+                self.assertNotIn(tool, canonical_tools)
+                self.assertNotIn(tool, mise_data["tools"])
+                self.assertNotIn(tool, template_mise["tools"])
+        for tools in (canonical_tools, mise_data["tools"], template_mise["tools"]):
+            self.assertFalse(any("bun" in key.lower() for key in tools))
+            self.assertFalse(any("electron" in key.lower() for key in tools))
+            self.assertFalse(any("vitepress" in key.lower() for key in tools))
 
     def test_selected_toolchain_binaries_start(self) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))

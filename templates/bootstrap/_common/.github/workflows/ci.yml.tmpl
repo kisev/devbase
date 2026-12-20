@@ -1,0 +1,32 @@
+# Project-owned CI caller for @@PROJECT_NAME@@.
+# Shared reusable workflows (devbase-fast.yml, devbase-pre-push.yml and
+# devbase-full.yml) are local managed files materialized by DevBase sync.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    uses: ./.github/workflows/devbase-fast.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+    permissions:
+      contents: read
+
+  pre-push:
+    needs: fast
+    uses: ./.github/workflows/devbase-pre-push.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+    permissions:
+      contents: read
+
+  full:
+    needs: pre-push
+    uses: ./.github/workflows/devbase-full.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+    permissions:
+      contents: read

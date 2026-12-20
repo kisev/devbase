@@ -1,0 +1,5 @@
+# Workspace root so the Rust profile checks (cargo fmt/clippy/nextest/deny)
+# run from the project root while the Tauri application crate stays in src-tauri.
+[workspace]
+resolver = "2"
+members = ["src-tauri"]

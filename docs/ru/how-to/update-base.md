@@ -28,9 +28,12 @@ DevBase хранит `base_fingerprint` на основе содержимого
    `task dev:sync -- --resolve overwrite` только для
    намеренного разрешения конфликтов локальных правок. В CI sync разрешён только когда пересчитанный отпечаток
    совпадает с манифестом; несовпадение падает fail-closed и требует явного проверенного процесса обновления (локальный
-   sync или отдельный pull request обновления), но не auto-sync. CI-настройка делает checkout точно публичного HTTPS
-   `base_source.commit` без токена в каталог `cache/temp` и передаёт `--devbase <checkout>` в
-   `dev:check`/`dev:sync`. Движок и хуки никогда не загружают base source или конфигурацию по сети.
+   sync или отдельный pull request обновления), но не auto-sync. Action `devbase-setup` необязательного профиля `ci`
+   делает checkout точно публичного HTTPS `base_source.commit` без токена в каталог `cache/temp` с ключом из URL и
+   commit и передаёт `--devbase <checkout>` в `dev:check`/`dev:sync`; управляемые `.github/workflows/devbase-*.yml` и
+   `.github/actions/devbase-setup/action.yml` никогда не редактируются вручную, а принадлежащий проекту
+   `.github/workflows/ci.yml` никогда не записывается. Движок и хуки никогда не загружают base source или конфигурацию
+   по сети.
 5. Повторно запустите `task dev:measure` и гейты проекта (включая проверку политики лицензий в `pre-push`/`full` с её
    офлайн-предусловиями Python `.venv`/кэша Rust cargo), затем закоммитьте проверенный diff. Откат — обычный
    `git revert`.

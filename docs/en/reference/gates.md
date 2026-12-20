@@ -16,6 +16,22 @@ required check from the selected components to a task that must appear in `full`
 
 Moving a check to a heavier tier is allowed; dropping a required check is not. `full` remains mandatory before merge.
 
+Expanded stack checks keep their declared tiers: `python.ruff`, `python.ty`, `python.uv` (`uv lock --check`),
+`typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc`, `rust.rustfmt`, `go.gofmt`, `go.vet` and `go.staticcheck`
+run in `fast`/`full`; `python.pytest` (`uv run pytest`), `typescript.vitest` (`vitest run`), `rust.clippy`,
+`rust.nextest` (`cargo nextest run`) and `rust.deny` (`cargo deny --offline check bans sources`) run in `pre-push`/`full`
+without commit hooks; `go.govulncheck` (`govulncheck ./...`) runs in `full` only with no `pre-push` entry and no hook.
+Selected CI checks
+`ci.actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`) and `ci.zizmor`
+(`zizmor --offline --format plain --no-progress --color never .github/workflows`) are mandatory in `fast` and `full`
+with no bypass; `ghalint` is optional guidance only and never a pin, task, hook, workflow job or replacement gate.
+Selected optional security checks `security.secrets` (redacted gitleaks) and `security.vulnerabilities` (offline Trivy
+`--scanners vuln`) run in `full` only with no `pre-push` entry and no hook; they are absent from `fast`, use the exact
+commands in [Security profile and checks](security.md), require a separately provisioned offline Trivy cache and fail
+closed when it is missing.
+`fast` never runs the license policy check, tests, `vitest`, `pytest`, `nextest`, `cargo-deny`, `govulncheck` or
+security checks.
+
 ## `[profile_checks]`
 
 Keys keep the form `<profile>.<check_id>` and map to a task that runs in `full`. Validation checks only selected
@@ -36,6 +52,22 @@ includes `core.license` and `core.license-policy`):
 - `"python.ruff-format" = "dev:check-python-ruff-format"`
 - `"python.ty" = "dev:check-python-ty"`
 
+Additional component checks are mapped only when their components are selected, using keys such as
+`"python.uv-lock" = "dev:check-python-uv-lock"`, `"python.pytest" = "dev:check-python-pytest"`,
+`"typescript.tsc" = "dev:check-typescript-tsc"`, `"typescript.vitest" = "dev:check-typescript-vitest"`,
+`"rust.nextest" = "dev:check-rust-nextest"`, `"rust.deny" = "dev:check-rust-deny"`,
+`"go.gofmt" = "dev:check-go-gofmt"` and `"go.govulncheck" = "dev:check-go-govulncheck"`. Selected CI components map
+`"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` and both generated tasks must
+appear in `fast` and `full`; omitting either mapping or removing either task from `full` fails gate validation naming
+the check. Their tools are required while selected and cannot be excluded through `overrides.excluded_tools`. Selected
+optional security components map `"security.secrets" = "dev:check-security-secrets"` and
+`"security.vulnerabilities" = "dev:check-security-vulnerabilities"` in `full` only; omitting either mapping or removing
+either task from `full` fails gate validation naming the `security.*` key, and excluding a security component with
+`exclude_components` removes only its own task and gate requirement. Their checks reuse existing `gitleaks`/`trivy`
+pins, add no hooks or artifacts and require a provisioned offline Trivy cache. Summary
+table rows and per-component IDs live in [Stack profiles and preferred dependencies](stacks.md), the
+[CI reference](ci.md) and the [Security profile and checks](security.md).
+
 ## License policy gate
 
 Because `core` always applies, `core.license-policy` is selected by default unless excluded. The license domain lives in
@@ -44,11 +76,19 @@ the separate `packs/licenses/` pack, and its check key `core.license-policy` map
 `python3 .devbase/packs/licenses/license_policy.py licenses --project .`). The check runs **only in `pre-push` and
 `full`** (not `fast`) and contributes no `pre-commit` hook. It must appear in `full` through `[profile_checks]` and
 must not be placed in `fast`; validation fails naming `core.license-policy` when it is unmapped or its task is missing
-from `full`. DevBase dogfooding places `dev:check-core-license-policy` in `required`, `pre-push` and `full`.
+from `full`. DevBase dogfooding places `dev:check-core-license-policy` in `required`, `pre-push` and `full`, and maps
+both mandatory CI checks `"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` with
+their tasks in `required`, `fast`, `pre-push` and `full`.
 
 `core.license-policy` and `core.license` are non-mandatory components: excluding `core.license-policy` with
 `exclude_components` removes the generated task, the pack requirement and the gate requirement; excluding `core.license`
-removes the `LICENSE` artifact (and `[license]` holder/year requirement) without affecting the policy check. Missing
+removes the `LICENSE` artifact (and `[license]` holder/year requirement) without affecting the policy check.
+`rust.deny` (`cargo deny --offline check bans sources`) is limited to bans and sources and never replaces, relaxes or
+duplicates `core.license-policy`; when `core.license-policy` is selected, `dev:check-core-license-policy` stays required
+in `full`. Excluding `rust.deny` removes only the bans/sources check and `deny.toml` artifact. Optional security
+components likewise never replace, weaken or duplicate `core.license-policy`: their commands do not run license scans
+(`--scanners license` is forbidden) or invoke the license pack, and selecting, excluding or failing a security component
+never removes or bypasses the selected license-policy task or its `pre-push`/`full` mapping. Missing
 Python `.venv` or Rust cargo cache metadata does not affect commit or `fast`; it fails `pre-push`/`full` with an
 explicit `uv sync`/`cargo fetch --locked` prerequisite and never reports a false green. Policy overrides in
 `[license.policy]` read by the pack can only tighten rules or explicitly exception individual packages with a reason and

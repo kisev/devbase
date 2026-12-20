@@ -24,7 +24,7 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 | `tombi-lint` | `docs.tombi` | `tombi` | `tombi lint --offline .` | `fast`, `full` |
 | `tombi-format` | `docs.tombi` | `tombi` | `tombi format --check --offline .` | `fast`, `full` |
 | `markdownlint` | `docs.markdownlint` | `markdownlint` | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | `fast`, `full` |
-| `mdformat` | `docs.mdformat` | `mdformat` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check` | `fast`, `full` |
+| `mdformat` | `docs.mdformat` | `mdformat` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | `fast`, `full` |
 
 Each selected component's checks are rendered as `dev:check-docs-<id>` in `.devbase/taskfile.yml`, for example
 `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format`, `dev:check-docs-markdownlint` and
@@ -54,7 +54,9 @@ to `full`; projects map `<profile>.<id>` check keys to generated tasks under `[p
 - `.mdformat.toml` (component `docs.mdformat`): `wrap = "keep"`, consecutive list numbering enabled, LF endings,
   validation enabled. The `exclude` key is intentionally omitted because mdformat 1.0 allows it only on Python 3.13
   and DevBase pins Python 3.12; use CLI `--exclude` patterns plus repository ignore files and hook globs for
-  exclusions. Full-gate mdformat uses a `find` exclusion for `.git`, `.agents`, `.devbase` and `node_modules`.
+  exclusions. Full-gate mdformat uses a `find` exclusion for `.git`, `.agents`, `.devbase` and `node_modules` and
+  passes `--exclude 'skills/**'` so mdformat 1.0.0 on Python 3.12 does not reformat YAML frontmatter in skill files;
+  `markdownlint` still validates skill Markdown and the required gates are unchanged.
 
 ## Hook jobs
 
@@ -66,7 +68,8 @@ selected:
   `*.toml`.
 - `docs.markdownlint.yml`: `markdownlint-cli2 {staged_files}` on `*.{md,markdown}` (using auto-detected
   `.markdownlint-cli2.jsonc`).
-- `docs.mdformat.yml`: `mdformat --check {staged_files}` on `*.{md,markdown}`.
+- `docs.mdformat.yml`: `mdformat --check --exclude 'skills/**' {staged_files}` on `*.{md,markdown}`, preserving
+  skill frontmatter while keeping markdownlint coverage intact.
 
 All jobs are file-scoped, deterministic and run offline against local config files. No generative LLM/OCR or network
 command is part of any snippet.

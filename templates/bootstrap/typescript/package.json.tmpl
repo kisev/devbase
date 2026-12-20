@@ -1,0 +1,26 @@
+{
+  "name": "@@PROJECT_NAME@@",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript project scaffolded with DevBase using Node LTS and npm.",
+  "engines": {
+    "node": "22.24.0",
+    "npm": ">=10.0.0 <12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

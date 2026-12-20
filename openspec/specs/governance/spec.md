@@ -10,14 +10,8 @@ Makes DevBase itself spec-driven and defines how its specifications act as meta-
 
 Every behavior change in DevBase MUST go through an OpenSpec change in `openspec/changes/<name>/` and MUST archive into
 `openspec/specs/`. `openspec validate --all` MUST pass before and after archiving. Changes MUST follow the approved
-order and readiness gate: `devbase-foundation` archives first so foundation base specs exist under `openspec/specs/`,
-then `license-policy` validates its MODIFIED deltas and archives, then `base-source` validates and archives; optional
-packs (Go/TypeScript/Python/Rust test tools, CI, security, VitePress docs-site, bootstrap, Tauri, `npx skills`) happen
-only after license-policy and base-source as separate optional packs/changes, not in core. `license-policy` readiness
-requires the standalone pack, generic core boundary, `pre-push`/`full` tier placement, no hook, and green baseline
-evidence before archive/adoption. Base-source readiness requires the manifest/loader/CLI/check/sync contract,
-fail-closed fingerprint verification, CI setup contract fixture, bilingual docs and green baseline evidence before
-archive/adoption.
+order: `devbase-foundation` archives first, then `license-policy` and `base-source`, with optional packs (stacks, CI,
+security, docs-site, bootstrap, Tauri, `npx skills`) only after them as separate changes, not in core.
 
 #### Scenario: Shared behavior change has a spec delta
 
@@ -61,13 +55,8 @@ archive/adoption.
 
 DevBase `openspec/specs/` MUST define shared behavior for consuming projects. A consuming project MUST reference the
 applicable DevBase capability/spec instead of duplicating shared requirements, and MUST record any intentional
-deviation in its own OpenSpec change. License policy overrides (`[license.policy]` allow/deny/exceptions) are project
-deviations and MUST be recorded in the project's OpenSpec change; they MUST NOT silently weaken required gates or
-bypass `core.license-policy`. Every future DevBase toolchain addition MUST be verified in the permissive/allow-tier
-and clean-install/binary-start tested and recorded in toolchain documentation and both baselines before it is pinned;
-non-permissive tools MUST be rejected and no second license scanner may replace Trivy `0.77.0`. For base provenance,
-projects reference `base_source` and `base_fingerprint` semantics in their own OpenSpec change and record any
-pin/update deviation; public HTTPS no-token resolution is the shared default.
+deviation in its own OpenSpec change. Future toolchain additions MUST be permissive/allow-tier with
+clean-install/binary-start evidence before pinning; non-permissive tools MUST be rejected.
 
 #### Scenario: Project adopts shared behavior by reference
 
@@ -88,17 +77,19 @@ pin/update deviation; public HTTPS no-token resolution is the shared default.
 - **THEN** its license MUST be in the allow/permissive tier with clean-install and binary-start evidence recorded before
   pinning; Trivy `0.77.0` (`Apache-2.0`, `aqua:aquasecurity/trivy`) remains the only license inventory scanner
 
+#### Scenario: License overrides and base provenance remain recorded deviations
+
+- **WHEN** a project overrides `[license.policy]` allow/deny/exceptions or records base provenance pin/update deviations
+- **THEN** the deviation and reason are recorded in the project's OpenSpec change, public HTTPS no-token resolution stays
+  the shared default, and required gates and `core.license-policy` are not silently weakened or bypassed
+
 ### Requirement: Changes are verified against artifacts before archiving
 
 Before archiving or declaring a change ready, agents SHOULD run the advisory `openspec-verify-change` (`opsx verify`)
-implementation-vs-artifacts verification, fix CRITICAL findings and record the verification result in the change or
-closeout record. Verify is advisory: it MUST NOT replace or weaken tests, `task fast`, `task pre-push`, `task full` or
-`openspec validate --all`, MUST NOT become a required task gate or CI step, and MUST NOT authorize commit or archive
-without an explicit operator command. When the verify skill is unavailable, repositories SHOULD document that it can be
-enabled with `openspec config profile` and `openspec update`. DevBase MUST ship this guidance in copyable
-`templates/planning-rules/` fragments and agent/documentation materials; consuming projects copy it into their own
-`AGENTS.md` and OpenSpec workflow because sync does not manage `AGENTS.md`, docs or `openspec/config.yaml`. Archiving
-remains operator-only.
+implementation-vs-artifacts verification, fix CRITICAL findings and record the result. Verify MUST NOT replace or weaken
+tests, `task fast`/`pre-push`/`full`, `openspec validate --all`, become a required gate or CI step, or authorize commit
+or archive without an explicit operator command. DevBase MUST ship copyable guidance in `templates/planning-rules/` and
+agent/docs materials.
 
 #### Scenario: Advisory verify reports findings before archive
 
@@ -121,7 +112,8 @@ remains operator-only.
 
 - **WHEN** a consuming project adopts DevBase
 - **THEN** it copies the advisory verify closeout from the planning-rule fragments and agent/documentation guidance
-  into its own `AGENTS.md` and OpenSpec workflow because sync does not manage those files
+  into its own `AGENTS.md` and OpenSpec workflow because sync does not manage `AGENTS.md`, docs or
+  `openspec/config.yaml`
 
 #### Scenario: Archive still requires operator approval
 
@@ -130,21 +122,11 @@ remains operator-only.
 
 ### Requirement: Synced projects expose their base provenance
 
-A consuming project's manifest MUST carry `base_source` with fields `url` and `commit` alongside `base_fingerprint`
-and diagnostic `base_revision`. For this change the canonical values are
-`base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40- or 64-char commit SHA>" }`. The
-commit MUST be an exact full commit SHA; tags MAY be resolved at sync time but moving refs MUST NOT be stored.
-Manifests use `schema_version = 3`; legacy `schema_version = 1` and `2` manifests without `base_source` MUST be
-accepted as outdated and upgraded only by explicit local sync, while unknown/unsupported versions MUST fail closed
-naming the manifest path and version. Local self-hosted DevBase keeps `source = "."`. The later CI composite/setup
-contract MUST resolve the public HTTPS `base_source.url` without a token, check out the exact `base_source.commit`
-into a cache/temp directory and pass `--devbase <checkout>` to `dev:check` and `dev:sync`; the engine MUST recompute
-the fingerprint from that checkout. `dev:check` reports `STALE_BASE`/outdated and MUST NOT write; local explicit
-`dev:sync` is the reviewed update flow and writes the new provenance/managed diff; pinned CI `dev:sync` MUST fail
-closed before writes on fingerprint or commit mismatch and on any planned file or manifest change (clean no-op state
-required), otherwise requiring the explicit reviewed update flow. Hooks MUST NOT fetch, and an offline manifest-only
-check MUST be rejected because it cannot detect base drift or fingerprint. Outdated base provenance MUST require
-explicit sync.
+A project's manifest MUST carry `base_source` (`url`, `commit`), `base_fingerprint` and `base_revision`. `base_source`
+MUST use public HTTPS `https://github.com/kisev/devbase.git` without a token and an exact full 40/64-character commit
+SHA, never moving refs. Manifests use `schema_version = 3`; legacy versions require explicit sync, unknown versions MUST
+fail closed. `dev:check` reports `STALE_BASE` without writing; local `dev:sync` is the reviewed update; pinned CI sync
+MUST be a clean no-op.
 
 #### Scenario: Outdated base is visible before update
 
@@ -175,3 +157,61 @@ explicit sync.
 - **WHEN** DevBase uses `source = "."` locally
 - **THEN** `base_source` resolves from the local checkout with exact commit and content fingerprint, no network fetch
   occurs in hooks or engine commands, and an offline manifest-only check is rejected
+
+### Requirement: Commits follow Conventional Commits 1.0.0
+
+DevBase commits and commits in projects generated or run via DevBase MUST follow Conventional Commits 1.0.0 using
+`<type>[optional scope]: <description>`. Descriptions MUST use concise English imperative mood; body and footer are
+optional; breaking changes MUST use `!` and/or a `BREAKING CHANGE:` footer, and messages MUST NOT contain secrets. The
+rule applies to subsequent commits without history rewriting, and commits require an explicit operator command.
+
+#### Scenario: Commit header follows the conventional format
+
+- **WHEN** a contributor or agent creates a subsequent commit in DevBase or in a project generated or run via DevBase
+- **THEN** the commit header has `<type>[optional scope]: <description>` with an allowed type (`feat`, `fix`, `docs`,
+  `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`) and an imperative English description, and a
+  free-form message without a valid type and colon is corrected before committing
+
+#### Scenario: Breaking changes are explicit
+
+- **WHEN** a commit introduces a breaking change
+- **THEN** its header uses the `!` marker before the colon and/or its footer includes `BREAKING CHANGE:` describing the
+  break
+
+#### Scenario: Commit content stays safe and operator-gated
+
+- **WHEN** a commit message includes a body or footer or a commit is requested
+- **THEN** the message contains no secrets and the commit is created only on an explicit operator command
+
+#### Scenario: Existing history is not rewritten
+
+- **WHEN** the rule is adopted in a repository with older nonconforming commits
+- **THEN** existing commits remain unchanged and the rule applies only to commits created after adoption
+
+### Requirement: Commit convention is documented and inherited without a new gate
+
+DevBase MUST document the commit convention in `AGENTS.md`, `openspec/config.yaml`, `templates/planning-rules/commits.md`,
+the governance and planning-rules explanations in English and Russian, and tests. Consuming projects MUST inherit the
+rule by copying that copyable fragment or through generated-project agent instructions; sync MUST NOT need to manage
+`AGENTS.md`, docs or `openspec/config.yaml`. The rule MUST stay a documented convention without a new required task,
+hook, check or tool.
+
+#### Scenario: DevBase documentation and tests state the rule
+
+- **WHEN** the repository guidance, configuration, copyable fragments and bilingual explanations are inspected
+- **THEN** each states the Conventional Commits 1.0.0 format, allowed types, breaking-change syntax, English
+  imperative descriptions, secret prohibition and scope for DevBase and consuming/generated projects, and tests assert
+  the rule and reject stale free-form or new-gate claims
+
+#### Scenario: Consuming and generated projects inherit the rule
+
+- **WHEN** a consuming project copies `templates/planning-rules/commits.md` into its own documentation or a generated
+  project composes its `AGENTS.md` from bootstrap agent instructions
+- **THEN** the inherited project receives the same Conventional Commits 1.0.0 rule without sync managing its
+  `AGENTS.md`, docs or `openspec/config.yaml`
+
+#### Scenario: No new required gate or tool is introduced
+
+- **WHEN** hooks, tasks, CI configuration and tool pins are inspected after this change
+- **THEN** existing gates remain unchanged, no Conventional Commits hook, task, CI check or commitlint-style tool is
+  added, and the rule remains a documented convention with commits still requiring explicit operator approval

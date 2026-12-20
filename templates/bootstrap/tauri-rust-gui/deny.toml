@@ -1,0 +1,16 @@
+# Managed by DevBase (profile: rust). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+#
+# cargo-deny scope is bans and sources only. Dependency policy remains owned
+# by core.license-policy (`dev:check-core-license-policy`); this file
+# configures neither dependency-license rules nor a vulnerability database.
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

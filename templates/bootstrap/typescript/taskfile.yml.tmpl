@@ -1,0 +1,56 @@
+# Project-owned Taskfile for @@PROJECT_NAME@@. Shared DevBase tasks are included
+# locally from .devbase/taskfile.yml; no remote include is fetched.
+version: '3'
+
+includes:
+  devbase:
+    taskfile: .devbase/taskfile.yml
+    flatten: true
+
+tasks:
+  hooks:
+    desc: Install local lefthook git hooks
+    cmds:
+      - lefthook install
+
+  test:
+    desc: Run @@PROJECT_NAME@@ TypeScript tests with Vitest
+    cmds:
+      - npm test
+
+  devbase-check:
+    desc: Check DevBase managed files, content fingerprint and gates
+    cmds:
+      - task dev:check
+
+  lefthook-validate:
+    desc: Validate lefthook configuration
+    cmds:
+      - lefthook validate
+
+  fast:
+    desc: Fast gate (sync, hook validation, CI and TypeScript checks)
+    cmds:
+      - task devbase-check
+      - task lefthook-validate
+      - task dev:check-ci-actionlint
+      - task dev:check-ci-zizmor
+      - task dev:check-typescript-oxlint
+      - task dev:check-typescript-oxfmt-format
+      - task dev:check-typescript-tsc
+
+  pre-push:
+    desc: Pre-push gate (fast checks, TypeScript tests and license policy)
+    cmds:
+      - task fast
+      - task test
+      - task dev:check-core-license-policy
+      - task dev:check-typescript-vitest
+
+  full:
+    desc: Full merge gate (all required checks and tests)
+    cmds:
+      - task fast
+      - task dev:check-core-license-policy
+      - task test
+      - task dev:check-typescript-vitest

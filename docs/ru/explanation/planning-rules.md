@@ -34,11 +34,36 @@ DevBase поставляет правила авторинга OpenSpec как �
 руководства в потребляющие проекты, потому что sync не управляет `AGENTS.md`, документацией или
 `openspec/config.yaml`.
 
+Сообщения коммитов в DevBase и в потребляющих, сгенерированных или запускаемых через DevBase проектах следуют
+Conventional Commits 1.0.0 с заголовком `<type>[optional scope]: <description>` и типом `feat`, `fix`, `docs`, `style`,
+`refactor`, `perf`, `test`, `build`, `ci`, `chore` или `revert`; описания — краткие, в повелительном наклонении на
+английском, тело и футер необязательны, ломающие изменения помечаются `!` и/или футером `BREAKING CHANGE:`, а сообщения
+коммитов не содержат секретов. См. <a href="governance.md#соглашение-о-коммитах">Соглашение о коммитах</a> и копируемый
+фрагмент
+[commits.md](../../../templates/planning-rules/commits.md). Правило применяется только к последующим коммитам без
+переписывания истории, коммиты по-прежнему требуют явной команды оператора и не добавляется новый обязательный гейт,
+хук или инструмент.
+
+Каждый проект также ведёт мультиязычный журнал изменений: `changelog/en.md` и `changelog/ru.md`, корневой
+`CHANGELOG.md` в роли выбора языка со ссылками на оба файла, ссылки переключения языка и новые локали как
+`changelog/<locale>.md` со ссылками переключения языка. Используйте секции в стиле Keep a Changelog (`Unreleased`,
+версия/дата при релизе, `Added`, `Changed`, `Fixed`, `Removed`, `Security`) и краткие написанные вручную записи для
+видимых пользователю изменений; сообщения коммитов следуют Conventional Commits 1.0.0, но записи никогда не
+генерируются автоматически. См. <a href="governance.md#мультиязычные-журналы-изменений">Мультиязычные журналы
+изменений</a> и копируемый фрагмент
+[changelog.md](../../../templates/planning-rules/changelog.md). Правило не добавляет автоматический генератор,
+инструмент, хук, задачу, CI-проверку или новый обязательный гейт, и существующая история не переписывается. Sync не
+управляет `CHANGELOG.md` и `changelog/`.
+
 Копируйте фрагменты напрямую:
 
 - [task-record.fragment.md](../../../templates/planning-rules/task-record.fragment.md) — запись одной задачи.
 - [change-record.fragment.md](../../../templates/planning-rules/change-record.fragment.md) — сводка планирования
   изменения.
+- [commits.md](../../../templates/planning-rules/commits.md) — правило Conventional Commits 1.0.0 для DevBase и
+  наследуемых проектов.
+- [changelog.md](../../../templates/planning-rules/changelog.md) — правило мультиязычного журнала изменений для
+  DevBase и наследуемых проектов.
 
 Полный валидный пример находится в
 [`templates/examples/example-change/`](../../../templates/examples/example-change/); `tests/test_planning_rules.py`

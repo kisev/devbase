@@ -25,14 +25,11 @@ profile MUST NOT be materialized into the repository.
 
 ### Requirement: Templates and checks are independently selectable components
 
-Each profile MUST be composed of named components that bundle a template artifact, its executable checks or both.
-A consuming project MUST be able to select profile presets and/or individual components and exclude non-mandatory
-components in `.devbase/config.toml`. Unselected components MUST NOT materialize artifacts, hook jobs or generated
-check tasks. Mandatory runtime components MUST NOT be excludable. The `core` preset MUST include non-mandatory
-`core.license` (artifact-only MIT `LICENSE` rendered from `packs/licenses/LICENSE.tmpl`) and `core.license-policy`
-(check-only; no artifact beyond its synced pack files and no hook). Both license components MUST be thin catalog
-descriptors pointing at `packs/licenses/` files, MUST be excludable, and MUST NOT cause core to import or validate
-license domain logic.
+Each profile MUST be composed of named components bundling template artifacts, checks or both.
+`.devbase/config.toml` MUST allow selecting presets and/or components and excluding non-mandatory components;
+unselected components MUST NOT materialize artifacts, hook jobs or check tasks, and mandatory runtime components MUST
+NOT be excludable. `core` MUST include thin excludable descriptors `core.license` and `core.license-policy` pointing at
+`packs/licenses/` without core license domain logic.
 
 #### Scenario: Single component is attached
 
@@ -50,6 +47,13 @@ license domain logic.
 - **WHEN** a project excludes `core.license` or `core.license-policy` from the `core` preset
 - **THEN** the excluded component's `LICENSE` destination or license check task and gate requirement are omitted while
   the other core components remain; excluding a mandatory runtime component fails before writing any file
+
+#### Scenario: License components stay thin catalog descriptors
+
+- **WHEN** `core.license` and `core.license-policy` catalog descriptors are inspected
+- **THEN** both point at `packs/licenses/`, `core.license` renders MIT `LICENSE` from `packs/licenses/LICENSE.tmpl`
+  with no check, `core.license-policy` is check-only with no artifact beyond synced pack files and no hook, and core
+  neither imports license domain logic nor validates `spdx`
 
 #### Scenario: DevBase dogfoods component selection
 
@@ -75,12 +79,10 @@ deviation MUST be recorded in the project's OpenSpec change.
 
 ### Requirement: Profiles define executable check contracts
 
-Each profile MUST declare the required checks it provides, how they execute and their verification tiers. Every
-required profile check MUST be mapped to at least one tier and to `full`. Configuration-only adoption that never
-invokes a selected tool is not a valid profile gate. For the core license pack, `core.license` is artifact-only and has
-no check, while `core.license-policy` declares check `license-policy` in `stacks/core/checks.toml` with tiers
-`["pre-push", "full"]` only and command
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .`.
+Each profile MUST declare its required checks, how they execute and their verification tiers. Every required profile
+check MUST be mapped to a tier and to `full`; configuration-only adoption that never invokes a selected tool is not a
+valid gate. `core.license` is artifact-only with no check, while `core.license-policy` declares check `license-policy`
+in `pre-push`/`full` only with the synced pack CLI.
 
 #### Scenario: Python profile includes its declared checks
 
@@ -98,6 +100,12 @@ no check, while `core.license-policy` declares check `license-policy` in `stacks
 - **WHEN** `core.license-policy` is selected and sync renders its check contract
 - **THEN** generated task `dev:check-core-license-policy` runs the synced pack CLI in `pre-push` and `full`, is absent
   from `fast`, and has no staged hook job
+
+#### Scenario: Core license check contract declares exact command and tiers
+
+- **WHEN** `stacks/core/checks.toml` and generated tasks are inspected with `core.license-policy` selected
+- **THEN** `license-policy` declares tiers `["pre-push", "full"]` only and command
+  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`, while `core.license` has no check
 
 #### Scenario: Profile check missing from full is rejected
 
@@ -120,3 +128,114 @@ silently rewriting it.
 
 - **WHEN** a project pins a tool version different from the canonical DevBase version
 - **THEN** `dev:check` reports the tool name, project version and canonical version, and writes no files
+
+### Requirement: Expanded stack presets are additive selected-component profiles
+
+The profile catalog MUST add optional `typescript` and `go` profiles and expand existing `python` and `rust` presets over
+named components, while `core` always applies and existing `node`, `docs` and `shell` presets remain available.
+Selecting a profile preset MUST be equivalent to selecting its components explicitly; unselected components MUST NOT
+materialize artifacts, checks or hooks.
+
+#### Scenario: Expanded presets equal their components
+
+- **WHEN** a project selects the `python`, `rust`, `typescript` or `go` profile preset
+- **THEN** it receives the same artifacts, generated tasks, hooks and tool requirements as selecting that preset's
+  components explicitly
+
+#### Scenario: Expanded profiles remain additive and isolated
+
+- **WHEN** a project selects a subset that includes `typescript` or `go`
+- **THEN** only selected profile artifacts, checks and hooks are materialized, unselected profile checks do not appear,
+  and unknown profile names are rejected before writing any file
+
+#### Scenario: Components remain individually selectable and excludable
+
+- **WHEN** a project adds an individual expanded component or excludes a non-mandatory component from a preset
+- **THEN** only the effective selection is materialized while required runtime components remain non-excludable
+
+### Requirement: Stack metadata stays in the centralized catalog contract
+
+Stack metadata MUST remain in `scripts/devbase.py` (`PROFILES`, `COMPONENTS`, `COMPONENT_TOOLS`, `CATALOG`),
+`stacks/<profile>/checks.toml`, `templates/hooks/<component>.yml`, `core/tools.toml` and `mise.toml`. No declarative
+`stacks/<profile>/profile.toml`, component fragments or `core/license-policy.toml` MAY be introduced. Every new check
+MUST be a selected-component check mapped under `[profile_checks]` to a task in `full`.
+
+#### Scenario: Centralized catalog boundary is preserved
+
+- **WHEN** the repository and `scripts/devbase.py` are inspected after implementation
+- **THEN** expanded metadata, artifacts, checks, hooks and pins live in the centralized catalog and existing
+  `stacks/<profile>/checks.toml`, `templates/hooks/`, `core/tools.toml` and `mise.toml` files; no declarative
+  `profile.toml`, component fragment or `core/license-policy.toml` exists and the engine remains standard-library only
+  and offline
+
+#### Scenario: Selected new checks cannot disappear from full
+
+- **WHEN** a project selects a new Python, TypeScript, Rust or Go component check and omits its `[profile_checks]`
+  mapping or removes its task from `full`
+- **THEN** gate validation fails non-zero and names the missing component check, while excluding the component removes
+  only its task and gate requirement
+
+#### Scenario: Existing required gates remain mapped
+
+- **WHEN** the change is validated against DevBase's own configuration and gate fixtures
+- **THEN** no existing required check or control task is removed from `full`, and all existing profiles continue to
+  render their declared checks and hooks unchanged
+
+### Requirement: Optional ci profile extends the centralized profile catalog
+
+The profile catalog MUST add optional profile `ci` as an additive preset over `ci.actionlint`, `ci.zizmor` and
+`ci.github` in `scripts/devbase.py`; `core` always applies and existing optional profiles stay unchanged. `ci` MUST equal
+selecting its components explicitly, components MUST be selectable/excludable, unselected components MUST NOT materialize
+artifacts, checks or hooks, and unknown profiles MUST fail before writes. CI metadata MUST stay centralized without
+declarative manifests.
+
+#### Scenario: CI profile preset equals explicit components
+
+- **WHEN** a project selects the `ci` profile and another selects all three CI components explicitly
+- **THEN** both receive identical artifacts, generated tasks, hooks and manifest components
+
+#### Scenario: CI components respect exclusion and unselected behavior
+
+- **WHEN** a project excludes a CI component or does not select `ci`
+- **THEN** only the effective selection materializes artifacts/checks/hooks and no unselected CI output appears
+
+#### Scenario: Existing profiles and gating remain unchanged
+
+- **WHEN** profiles, components and gates are inspected after adding `ci`
+- **THEN** existing profile presets (`docs`, `shell`, `python`, `rust`, `node`) and required gates stay intact, unknown
+  profiles still fail before writes, and selected CI checks are mapped in `full` without weakening existing checks
+
+#### Scenario: CI metadata remains centralized
+
+- **WHEN** the repository is inspected for declarative profile/component files
+- **THEN** no `stacks/ci/profile.toml` or `stacks/ci/components/*.toml` exists and CI metadata is defined in the
+  centralized catalog, `stacks/ci/checks.toml`, `templates/hooks/` and canonical pin files
+
+### Requirement: Optional security preset is additive and isolated
+
+The profile catalog MUST add optional `security` with components `security.secrets` and `security.vulnerabilities`.
+The `core` preset MUST remain unchanged with no security components, and selecting only `core` MUST NOT select the
+`security` profile or its checks. Profile presets MUST equal their components, exclusions MUST remove only the excluded
+component's task/gate requirement, and security metadata MUST stay in the centralized catalog without declarative
+manifests or new tool pins.
+
+#### Scenario: Core preset remains free of security components
+
+- **WHEN** DevBase's catalog and a project selecting only `profiles = ["core"]` are inspected
+- **THEN** `PROFILES` includes optional `security` after existing profiles, `COMPONENTS` includes `security.secrets`
+  and `security.vulnerabilities` under the `security` profile, and the core-only project's components, tasks and gates
+  contain no security entries
+
+#### Scenario: Security preset matches explicit components
+
+- **WHEN** a project selects the `security` preset and another selects `security.secrets` and
+  `security.vulnerabilities` explicitly
+- **THEN** both have equivalent effective components, generated tasks and gate requirements, and `core` components
+  remain present in both
+
+#### Scenario: Profile catalog boundary and pins stay intact
+
+- **WHEN** the implementation metadata is reviewed
+- **THEN** security profile/component/check metadata lives in `scripts/devbase.py`, `stacks/security/checks.toml` and
+  `core/tools.toml` with `profile_tools.security = ["gitleaks", "trivy"]`, no declarative `profile.toml` or component
+  fragments are added, and no existing tool version or `mise.toml` pin is changed

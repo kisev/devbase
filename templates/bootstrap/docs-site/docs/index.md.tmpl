@@ -1,0 +1,19 @@
+# @@PROJECT_NAME@@ documentation
+
+**Language:** English | [Русский](ru/index.md)
+
+Choose a language:
+
+- [English documentation](en/index.md)
+- [Русская документация](ru/index.md)
+
+The documentation site is built statically with VitePress `1.6.4` on Node LTS `22.24.0` and `npm`. Content is
+organized by Diátaxis into `tutorials/`, `how-to/`, `reference/` and `explanation/` under both `docs/en/` and
+`docs/ru/`, with language-switch links between every page pair.
+
+VitePress locale index routes use `index.md`. Existing `README.md` index pages must be renamed to `index.md` and have
+links updated, or link to the rewritten route; links to `README.md` are not rewritten automatically. Common skeleton
+`README.md` files remain ordinary project documentation.
+
+Static build output is written to `docs/.vitepress/dist/` by `npm run docs:build`; optional `npm run docs:llms` writes
+`llms.txt` and `llms-full.txt` without network access.

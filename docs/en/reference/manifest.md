@@ -87,16 +87,19 @@ detect base drift or recompute the fingerprint; verification always needs the su
 
 ## CI source checkout contract
 
-The future optional CI pack (not shipped by core in this change) consumes this contract for its public HTTPS setup:
-with no token or secret it validates `base_source.url == "https://github.com/kisev/devbase.git"` and a full
-40-character lowercase `base_source.commit` (64-character for SHA-256 repositories), checks out exactly that commit
-(never a branch or moving tag) into a cache/temp directory keyed by URL and commit, and passes the directory as
-`--devbase <checkout>` to `dev:check` and
-`dev:sync`. CI setup fails closed if the checked-out commit differs or the recomputed fingerprint mismatches. In CI,
-`sync` is permitted only in a clean no-op state where the commit and recomputed fingerprint match the manifest and no
-managed-file drift or manifest change is pending; any mismatch or drift fails closed before writes and requires the
-explicit reviewed update flow (local sync or a dedicated update pull request), never auto-sync. No network fetch occurs
-in `pre-commit`/`pre-push` hooks or engine commands.
+The optional `ci` profile's `ci.github` component materializes the composite action
+`.github/actions/devbase-setup/action.yml`, which consumes this contract for its public HTTPS setup: with no token or
+secret it validates `base_source.url == "https://github.com/kisev/devbase.git"` and a full 40-character lowercase
+`base_source.commit` (64-character for SHA-256 repositories), checks out exactly that commit (never a branch or moving
+tag) into a cache/temp directory keyed by URL and commit, verifies it, and passes the directory as
+`--devbase <checkout>` to `dev:check` and `dev:sync`. CI setup fails closed on missing/legacy/malformed provenance,
+checked-out commit mismatch or recomputed fingerprint mismatch. In CI, `sync` is permitted only in a clean no-op state
+that prints `No changes`, where the commit and recomputed fingerprint match the manifest and no managed-file drift or
+manifest change is pending; any mismatch, drift or manifest change fails before writes and requires the explicit
+reviewed update flow (local sync or a dedicated update pull request), never auto-sync. Selected `ci.github` managed
+workflow/action destinations are recorded under `files`; project-owned `.github/workflows/ci.yml` is never managed. No
+network fetch occurs in `pre-commit`/`pre-push` hooks or engine commands; only the CI setup step checks out the base
+source.
 
-See [Update the base content](../how-to/update-base.md), [Configuration](config.md), [CLI](cli.md) and
-[Architecture](../explanation/architecture.md).
+See [Update the base content](../how-to/update-base.md), [Configuration](config.md), [CLI](cli.md),
+[CI reference](ci.md) and [Architecture](../explanation/architecture.md).

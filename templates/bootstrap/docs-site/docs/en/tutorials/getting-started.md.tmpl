@@ -1,0 +1,45 @@
+# Getting started
+
+**Language:** English | [Русский](../../ru/tutorials/getting-started.md)
+
+This tutorial builds the @@PROJECT_NAME@@ documentation site from a fresh checkout.
+
+## Install dependencies
+
+The docs site uses Node LTS `22.24.0` with `npm` and pins VitePress `1.6.4` through `package.json` and
+`package-lock.json`:
+
+```bash
+npm ci
+```
+
+## Run locally
+
+```bash
+npm run docs:dev
+```
+
+## Build static output
+
+```bash
+npm run docs:build
+```
+
+VitePress writes the static site to `docs/.vitepress/dist/`. The output has no server runtime requirement and can be
+served by any static host, including GitHub Pages.
+
+## Preview the static build
+
+```bash
+npm run docs:preview
+```
+
+`docs:dev` and `docs:preview` are local development servers. Do not expose them to untrusted networks; see
+[Site configuration](../reference/site-config.md) for the VitePress/Vite development-server advisories.
+
+## Optional helpers
+
+After a build, run `npm run docs:llms` to generate `llms.txt` and `llms-full.txt` from local `docs/en` and `docs/ru`
+Markdown content without network access. The helper is optional, opt-in and non-blocking: it is not part of `fast`,
+`pre-push`, `full` or CI deployment. `core.license-policy` remains the authoritative license gate; there is no
+duplicated license helper script.

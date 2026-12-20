@@ -1,0 +1,24 @@
+export function greeting(name: string): string {
+  const trimmed = name.trim();
+  return `Hello, ${trimmed.length > 0 ? trimmed : "world"} from @@PROJECT_NAME@@!`;
+}
+
+function mount(): void {
+  const app = document.querySelector<HTMLElement>("#app");
+  if (!app) {
+    return;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Greet";
+  const output = document.createElement("p");
+  output.id = "output";
+  button.addEventListener("click", () => {
+    output.textContent = greeting("Tauri");
+  });
+  app.append(button, output);
+}
+
+if (typeof document !== "undefined") {
+  mount();
+}

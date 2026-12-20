@@ -1,0 +1,48 @@
+# Managed by DevBase (profile: ci). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+name: DevBase full
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devbase-full-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full:
+    name: Full merge gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup DevBase
+        uses: ./.github/actions/devbase-setup  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+      - name: Run full gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          task full
+      - name: Check managed files against recorded base
+        shell: bash
+        run: |
+          set -euo pipefail
+          task dev:check
+      - name: Measure verification tiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          task --silent dev:measure > devbase-measure.json
+      - name: Upload tier measurements
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: devbase-measure
+          path: devbase-measure.json
+          if-no-files-found: error
+          retention-days: 7

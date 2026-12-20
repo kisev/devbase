@@ -1,0 +1,33 @@
+package app
+
+import (
+	"bytes"
+	"testing"
+)
+
+func TestRunDefaultGreeting(t *testing.T) {
+	var stdout bytes.Buffer
+	if code := Run(nil, &stdout); code != 0 {
+		t.Fatalf("Run(nil) exit code = %d, want 0", code)
+	}
+	if got, want := stdout.String(), "Hello, world!\n"; got != want {
+		t.Fatalf("Run(nil) output = %q, want %q", got, want)
+	}
+}
+
+func TestRunNamedGreeting(t *testing.T) {
+	var stdout bytes.Buffer
+	if code := Run([]string{"--name", "DevBase"}, &stdout); code != 0 {
+		t.Fatalf("Run(--name) exit code = %d, want 0", code)
+	}
+	if got, want := stdout.String(), "Hello, DevBase!\n"; got != want {
+		t.Fatalf("Run(--name) output = %q, want %q", got, want)
+	}
+}
+
+func TestRunRejectsUnknownFlag(t *testing.T) {
+	var stdout bytes.Buffer
+	if code := Run([]string{"--unknown"}, &stdout); code != 2 {
+		t.Fatalf("Run(--unknown) exit code = %d, want 2", code)
+	}
+}

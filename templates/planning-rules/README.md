@@ -29,8 +29,26 @@ verification, while changes to shared behavior still require full delta specs an
 - [serialization-points.md](serialization-points.md) — serialization points for shared and generated files.
 - [vertical-slices.md](vertical-slices.md) — vertical, independently mergeable slices.
 - [ceremony.md](ceremony.md) — full planning versus minimal change records.
+- [commits.md](commits.md) — copyable Conventional Commits 1.0.0 rule for DevBase and inherited projects.
+- [changelog.md](changelog.md) — copyable multilingual changelog rule for DevBase and inherited projects.
 - [task-record.fragment.md](task-record.fragment.md) — copy-pasteable task record.
 - [change-record.fragment.md](change-record.fragment.md) — copy-pasteable change planning record.
+
+## Commit convention
+
+Every subsequent commit in DevBase and in consuming or generated projects follows Conventional Commits 1.0.0. Copy
+[commits.md](commits.md) into the project's guidance or OpenSpec workflow. The rule is a documented convention, not a
+new required hook, task, CI check or tool, and existing history is not rewritten.
+
+## Changelog convention
+
+Every project maintains a multilingual changelog: per-locale `changelog/en.md` and `changelog/ru.md` plus a root
+`CHANGELOG.md` language chooser linking both, with new locales added as `changelog/<locale>.md` with language-switch
+links. Use Keep a Changelog-style sections (`Unreleased`, version/date when released, `Added`, `Changed`, `Fixed`,
+`Removed`, `Security`) and human-written user-visible entries on changes; commit messages follow Conventional Commits
+1.0.0, but no automatic generator, tool or new required gate is added. Copy [changelog.md](changelog.md) into the
+project's guidance or OpenSpec workflow; generated projects receive initial files from the bootstrap common skeleton
+and inherit the rule through composed agent instructions.
 
 ## Advisory pre-archive verification
 

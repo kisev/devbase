@@ -17,6 +17,21 @@
 Перенос проверки на более тяжёлый уровень разрешён; удалять обязательную проверку нельзя. `full` остаётся обязательным
 перед merge.
 
+Проверки расширенных стеков сохраняют объявленные уровни: `python.ruff`, `python.ty`, `python.uv` (`uv lock --check`),
+`typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc`, `rust.rustfmt`, `go.gofmt`, `go.vet` и `go.staticcheck`
+работают в `fast`/`full`; `python.pytest` (`uv run pytest`), `typescript.vitest` (`vitest run`), `rust.clippy`,
+`rust.nextest` (`cargo nextest run`) и `rust.deny` (`cargo deny --offline check bans sources`) — в `pre-push`/`full` без
+commit-хуков; `go.govulncheck` (`govulncheck ./...`) — только в `full` без записи в `pre-push` и без хука. Выбранные CI-проверки
+`ci.actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`) и `ci.zizmor`
+(`zizmor --offline --format plain --no-progress --color never .github/workflows`) обязательны в `fast` и `full` без
+обхода; `ghalint` — только необязательная рекомендация и никогда не пин, задача, хук, задание workflow или заменяющий
+гейт. Выбранные необязательные security-проверки `security.secrets` (gitleaks с редактированием) и
+`security.vulnerabilities` (офлайн Trivy `--scanners vuln`) работают только в `full`, без записи в `pre-push` и без
+хука; они отсутствуют в `fast`, используют точные команды из [Профиля безопасности и проверки](security.md), требуют
+отдельно подготовленный офлайн-кэш Trivy и падают fail-closed при его отсутствии.
+`fast` никогда не запускает проверку политики лицензий, тесты, `vitest`, `pytest`, `nextest`, `cargo-deny`,
+`govulncheck` или security-проверки.
+
 ## `[profile_checks]`
 
 Ключи имеют вид `<profile>.<check_id>` и сопоставляются с задачей, запускаемой в `full`. Валидация проверяет только
@@ -37,6 +52,24 @@ docs и python, без shell; `core` включает `core.license` и `core.li
 - `"python.ruff-format" = "dev:check-python-ruff-format"`
 - `"python.ty" = "dev:check-python-ty"`
 
+Дополнительные проверки компонентов сопоставляются только при выборе их компонентов, с ключами вроде
+`"python.uv-lock" = "dev:check-python-uv-lock"`, `"python.pytest" = "dev:check-python-pytest"`,
+`"typescript.tsc" = "dev:check-typescript-tsc"`, `"typescript.vitest" = "dev:check-typescript-vitest"`,
+`"rust.nextest" = "dev:check-rust-nextest"`, `"rust.deny" = "dev:check-rust-deny"`,
+`"go.gofmt" = "dev:check-go-gofmt"` и `"go.govulncheck" = "dev:check-go-govulncheck"`. Выбранные CI-компоненты
+сопоставляют `"ci.actionlint" = "dev:check-ci-actionlint"` и `"ci.zizmor" = "dev:check-ci-zizmor"`, и обе
+сгенерированные задачи должны присутствовать в `fast` и `full`; отсутствие сопоставления или удаление задачи из
+`full` валит валидацию гейтов с именем проверки. Их инструменты обязательны, пока компоненты выбраны, и не могут быть
+исключены через `overrides.excluded_tools`. Выбранные необязательные security-компоненты сопоставляют
+`"security.secrets" = "dev:check-security-secrets"` и
+`"security.vulnerabilities" = "dev:check-security-vulnerabilities"` только в `full`; отсутствие сопоставления или
+удаление задачи из `full` валит валидацию гейтов с именем ключа `security.*`, а исключение security-компонента через
+`exclude_components` удаляет только его собственную задачу и требование гейта. Их проверки переиспользуют
+существующие пины `gitleaks`/`trivy`, не добавляют хуков или артефактов и требуют подготовленный офлайн-кэш Trivy.
+Сводная таблица и ID компонентов — в
+[Стековых профилях и предпочтительных зависимостях](stacks.md), [Справочнике CI](ci.md) и
+[Профиле безопасности и проверки](security.md).
+
 ## Гейт политики лицензий
 
 Поскольку `core` применяется всегда, `core.license-policy` выбирается по умолчанию, если не исключён. Лицензионный
@@ -45,11 +78,20 @@ docs и python, без shell; `core` включает `core.license` и `core.li
 `python3 .devbase/packs/licenses/license_policy.py licenses --project .`). Проверка работает **только в `pre-push` и
 `full`** (не в `fast`) и не добавляет хук `pre-commit`. Она должна присутствовать в `full` через `[profile_checks]` и
 не должна помещаться в `fast`; валидация падает, называя `core.license-policy`, когда он не сопоставлен или его задача
-отсутствует в `full`. Dogfooding DevBase помещает `dev:check-core-license-policy` в `required`, `pre-push` и `full`.
+отсутствует в `full`. Dogfooding DevBase помещает `dev:check-core-license-policy` в `required`, `pre-push` и `full` и
+сопоставляет обе обязательные CI-проверки `"ci.actionlint" = "dev:check-ci-actionlint"` и
+`"ci.zizmor" = "dev:check-ci-zizmor"` с задачами в `required`, `fast`, `pre-push` и `full`.
 
 `core.license-policy` и `core.license` — необязательные компоненты: исключение `core.license-policy` через
 `exclude_components` удаляет сгенерированную задачу, требование pack и требование гейта; исключение `core.license`
-удаляет артефакт `LICENSE` (и требование holder/year в `[license]`) без влияния на проверку политики. Отсутствие
+удаляет артефакт `LICENSE` (и требование holder/year в `[license]`) без влияния на проверку политики. `rust.deny`
+(`cargo deny --offline check bans sources`) ограничен bans и sources и никогда не заменяет, не ослабляет и не
+дублирует `core.license-policy`; при выбранном `core.license-policy` задача `dev:check-core-license-policy` остаётся
+обязательной в `full`. Исключение `rust.deny` удаляет только проверку bans/sources и артефакт `deny.toml`.
+Необязательные security-компоненты также никогда не заменяют, не ослабляют и не дублируют `core.license-policy`: их
+команды не запускают сканирование лицензий (`--scanners license` запрещён) и не вызывают license pack, а выбор,
+исключение или сбой security-компонента никогда не удаляет и не обходит выбранную задачу политики лицензий или её
+сопоставление `pre-push`/`full`. Отсутствие
 метаданных Python `.venv` или кэша Rust cargo не влияет на commit или `fast`; оно валит `pre-push`/`full` явным
 предусловием `uv sync`/`cargo fetch --locked` и никогда не сообщает ложный зелёный результат. Переопределения политики в
 `[license.policy]`, читаемые pack, могут только ужесточать правила или явно делать исключение для отдельных пакетов с

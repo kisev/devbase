@@ -202,7 +202,12 @@ SPDX AND/OR/WITH, проектных переопределений, исклю�
 `go.sum`. Node `package-lock.json` — основной случай инвентаря Node; `package.json` рядом с любым поддерживаемым
 JavaScript lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`) остаётся допустимым, а
 его локальная идентичность отфильтровывается из инвентаря. `bun.lock` и `bun.lockb` неподдерживаемы и падают
-fail-closed.
+fail-closed. Сам Bun необязателен и устанавливается только пользователем: DevBase не закрепляет runtime или инструмент
+Bun, а лицензия `NOASSERTION`, которую сообщает GitHub, и статически слинкованные компоненты LGPL не позволяют Bun
+соответствовать permissive allow-tier правилу toolchain; `package.json` без поддерживаемого lockfile также падает
+fail-closed. Используйте Node LTS с npm и `package-lock.json`. Компонент профиля `rust.deny` запускает
+`cargo deny --offline check bans sources` с `deny.toml`, ограниченным `[bans]`/`[sources]`, и никогда не заменяет, не
+ослабляет и не дублирует этот гейт лицензионной политики.
 
 Отсутствующие метаданные окружения Python/Rust не влияют на коммиты или `fast`; они валят `pre-push`/`full` явной
 ошибкой предусловия `uv sync`/`cargo fetch --locked`. Это никогда не даёт ложный зелёный результат.
@@ -290,6 +295,18 @@ pack нет опции `--devbase`; `--devbase DIR` принадлежит то�
 конфигурацию/политику, ошибку сканера, отсутствующее предусловие окружения Python/Rust или другую fail-closed ошибку.
 Команда никогда не изменяет проектные файлы. См. [CLI](cli.md) для foundation-подкоманд и [Гейты](gates.md) для
 маппинга уровней.
+
+## Граница профиля безопасности
+
+Необязательный профиль `security` (`security.secrets` и `security.vulnerabilities`) отделён от этого license pack и не
+меняет `packs/licenses/`, `core.license-policy`, его уровни, переопределения, размещение в `pre-push`/`full` или
+правило без хука. Security-компоненты не запускают сканирование лицензий: `security.vulnerabilities` использует Trivy
+`0.77.0` только с `--scanners vuln` для офлайн-сканирования уязвимостей, а `--scanners license` и вызов license pack
+запрещены в security-проверках. Trivy `0.77.0` остаётся единственным пином сканера для двух раздельных целей: этот pack
+сохраняет собственную семантику инвентаря лицензий, включая Node `package-lock.json`, а security-проверка никогда не
+заменяет, не ослабляет, не дублирует и не обходит `core.license-policy`, когда он выбран. Security-компоненты не
+добавляют правил лицензий, исключений, хуков, CI workflow или новых пинов инструментов; отсутствующая офлайн-база
+уязвимостей падает fail-closed. См. [Профиль безопасности и проверки](security.md).
 
 ## Правило инструментов
 

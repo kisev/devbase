@@ -1,0 +1,26 @@
+# Project-owned Tauri 2 application crate for @@PROJECT_NAME@@.
+[package]
+name = "@@PROJECT_NAME@@"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Tauri 2 Rust GUI starter for @@PROJECT_NAME@@"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib", "staticlib"]
+name = "tauri_app_lib"
+
+[dependencies]
+# Tauri 2 runtime pinned on the Tauri 2 line at 2.13.1 (Apache-2.0 OR MIT);
+# Cargo resolves the exact version through Cargo.lock.
+tauri = { version = "2.13.1", features = [] }
+
+# Add Tauri plugins explicitly after reviewing their permissive license and
+# narrowing capabilities/default.json permissions. Keep license policy owned by
+# core.license-policy (`task dev:check-core-license-policy`).
+
+[build-dependencies]
+# Tauri 2 build script glue pinned on the Tauri 2 line at 2.8.1 (Apache-2.0 OR MIT).
+tauri-build = { version = "2.8.1", features = [] }

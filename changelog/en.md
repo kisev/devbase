@@ -1,0 +1,49 @@
+# Changelog
+
+**Language:** English | [Русский](ru.md)
+
+All notable changes to DevBase are recorded in this file. The format follows Keep a Changelog-style sections:
+`Unreleased` for pending changes and a version/date heading when a release is made, with `Added`, `Changed`, `Fixed`,
+`Removed` and `Security` subsections as applicable. Entries are human-written for user-visible changes; commit messages
+follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The canonical changelog rule lives in
+[changelog.md](../templates/planning-rules/changelog.md). Language chooser: [CHANGELOG.md](../CHANGELOG.md).
+
+## [Unreleased]
+
+### Added
+
+- Multilingual changelog convention with `changelog/en.md`, `changelog/ru.md` and root `CHANGELOG.md` language
+  chooser, copyable rule in `templates/planning-rules/changelog.md`, bootstrap common skeleton files, skill guidance
+  and documentation, with no automatic generator, tool or new required gate.
+- OpenSpec-driven DevBase foundation with meta-specifications, additive profile presets, first-class components,
+  centralized catalog, deterministic hooks, offline standard-library sync/check engine, `fast`/`pre-push`/`full`
+  gates, content-based `base_fingerprint`, pinned `base_source` and `schema_version = 3` manifest provenance.
+- License policy pack under `packs/licenses/` with standalone offline `license_policy.py`, canonical
+  `license-policy.toml`, MIT `core.license` artifact component and `core.license-policy` check in `pre-push`/`full`
+  with no commit hook.
+- Stack expansion: Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
+  `typescript.tsc`, `typescript.vitest` on Node LTS `22.24.0` with npm), Rust (`rust.nextest`, bans/sources-only
+  `rust.deny`) and Go (`go.fmt`, `go.vet`, `go.staticcheck`, full-only `go.govulncheck`).
+- Optional `ci` profile over `ci.actionlint`, `ci.zizmor` and `ci.github` with managed reusable workflows, composite
+  `devbase-setup` action, project-owned CI caller and documented release policy.
+- Optional `security` profile over `security.secrets` and `security.vulnerabilities` with redacted gitleaks and offline
+  Trivy checks in `full` only, mapping into `[profile_checks]` and keeping `core.license-policy` authoritative.
+- Offline standard-library bootstrap renderer `scripts/bootstrap.py` with common skeleton, Python/TypeScript/Rust/Go
+  templates and optional docs-site and Tauri 2 Rust GUI templates, including composed `AGENTS.md` guidance.
+- English DevBase skill package `skills/devbase/SKILL.md` with foundation and optional-packs references.
+- Conventional Commits 1.0.0 commit convention for DevBase and inherited projects as a documented convention without a
+  new required hook, task, CI check or tool.
+
+### Changed
+
+- Documentation is organized by Diátaxis in English and Russian with language-switch links, shared fenced blocks and
+  offline docs tests.
+- DevBase dogfoods its component selection with root configuration and `LICENSE` materialized as managed files recorded
+  in `.devbase/manifest.json`.
+
+### Security
+
+- Secrets belong only in environment variables and must not appear in files, fixtures, examples, logs, docs or commits.
+- Hooks stay deterministic, file-scoped and offline with no network fetch or generative LLM/OCR review.
+- Optional security checks redact findings and require a pre-populated offline Trivy cache; the license policy check
+  remains the authoritative dependency license gate.

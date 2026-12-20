@@ -1,0 +1,51 @@
+# Project-owned Taskfile for @@PROJECT_NAME@@. Shared DevBase tasks are included
+# locally from .devbase/taskfile.yml; no remote include is fetched.
+version: '3'
+
+includes:
+  devbase:
+    taskfile: .devbase/taskfile.yml
+    flatten: true
+
+tasks:
+  hooks:
+    desc: Install local lefthook git hooks
+    cmds:
+      - lefthook install
+
+  test:
+    desc: Run project tests for @@PROJECT_NAME@@ (replace with the stack command)
+    cmds:
+      - printf 'No project tests configured yet\n'
+
+  devbase-check:
+    desc: Check DevBase managed files, content fingerprint and gates
+    cmds:
+      - task dev:check
+
+  lefthook-validate:
+    desc: Validate lefthook configuration
+    cmds:
+      - lefthook validate
+
+  fast:
+    desc: Fast gate (sync, hook validation, CI checks and selected fast checks)
+    cmds:
+      - task devbase-check
+      - task lefthook-validate
+      - task dev:check-ci-actionlint
+      - task dev:check-ci-zizmor
+
+  pre-push:
+    desc: Pre-push gate (fast checks, project tests and license policy)
+    cmds:
+      - task fast
+      - task test
+      - task dev:check-core-license-policy
+
+  full:
+    desc: Full merge gate (all required checks and tests)
+    cmds:
+      - task fast
+      - task dev:check-core-license-policy
+      - task test

@@ -9,24 +9,11 @@ and explicit updates instead of hidden network-fetched hooks.
 
 ### Requirement: Sync is explicit and deterministic
 
-`task dev:sync` MUST materialize only files declared as managed for the project's selected profiles and components. It
-MUST record each managed destination, its rendered hash, the selected components, the deterministic content
-fingerprint, the diagnostic base revision, `base_source` in `.devbase/manifest.json`. `base_source` MUST be an object
-with `url = "https://github.com/kisev/devbase.git"` (public HTTPS, no token) and `commit` set to a full 40- or
-64-character lowercase hexadecimal commit SHA. A tag MAY be resolved to a full commit at sync time, but only the
-resolved full commit is stored; moving refs MUST NOT be stored. Manifests use `schema_version = 3`; loaders MUST accept
-legacy `schema_version = 1` and `2` manifests without `base_source` as outdated requiring explicit local sync to
-upgrade (not silently current or rewritten during `check`). Only unknown or unsupported schema versions (not `1`, `2`
-or `3`) MUST fail closed naming the manifest path and version. When the license components are selected, the managed
-destinations MUST include `LICENSE` rendered from `packs/licenses/LICENSE.tmpl` using generic
-`@@CONFIG:license.*@@` placeholders and the selected pack files under `.devbase/packs/licenses/` (including
-`license_policy.py` and `license-policy.toml`). Core MUST NOT validate a `license.spdx` field. Local self-hosted
-DevBase keeps `source = "."` and resolves `base_source` from the local checkout. Running local sync with the same
-inputs MUST be a no-op; when local base content changed, explicit local sync is the reviewed update flow that writes
-the new provenance and managed diff (subject to normal local-edit conflict protection). Pinned CI sync
-(`--devbase <checkout>`) is permitted only when the recomputed fingerprint and commit match the manifest and the
-working tree plus manifest already require no changes; otherwise it MUST fail closed before writes and require an
-explicit update flow.
+`task dev:sync` MUST materialize only files managed for selected profiles/components and record each destination,
+rendered hash, selected components, `base_fingerprint`, `base_revision` and `base_source` in `.devbase/manifest.json`
+(`schema_version = 3`). Legacy versions MUST be outdated, upgraded only by explicit sync; unknown versions MUST fail
+closed. Repeated sync MUST be a no-op; explicit local sync is the reviewed update; pinned CI sync MUST match
+fingerprint/commit and be a clean no-op.
 
 #### Scenario: Repeated sync changes nothing
 
@@ -53,6 +40,20 @@ explicit update flow.
 - **THEN** the manifest stores the resolved full 40- or 64-character commit SHA in `base_source.commit` and never
   stores the moving tag or branch name
 
+#### Scenario: Manifest records canonical base provenance
+
+- **WHEN** sync writes `.devbase/manifest.json` from a public source or a tag
+- **THEN** `base_source.url` is canonical public HTTPS `https://github.com/kisev/devbase.git` with no token,
+  `base_source.commit` is a full 40- or 64-character lowercase SHA resolved at sync time and moving refs are never
+  stored, and the manifest records managed destination hashes, selected components, `base_fingerprint` and diagnostic
+  `base_revision` with `schema_version = 3`
+
+#### Scenario: Local self-hosted source resolves from local checkout
+
+- **WHEN** DevBase uses `source = "."` locally and local base content changes
+- **THEN** `base_source` resolves from the local checkout, explicit local sync writes the new provenance/managed diff
+  subject to local-edit conflict protection, and no network fetch occurs
+
 #### Scenario: Legacy schema versions are outdated and explicitly upgraded
 
 - **WHEN** a project manifest has `schema_version = 1` or `2` without `base_source`
@@ -68,20 +69,23 @@ explicit update flow.
 
 ### Requirement: Drift is visible
 
-`task dev:check` MUST compare the working tree and manifest against the selected profile/component output and current
-base inputs and MUST recompute `base_fingerprint` from the supplied local base checkout before reporting a result. It
-MUST report missing or modified managed files, undesired destinations, stale base content when the fingerprint differs,
-and `base_source` schema/commit problems, and it MUST exit non-zero without changing project files when drift exists.
-It MUST NOT rely only on a git revision comparison. `dev:check` MUST report `STALE_BASE`/outdated when recorded and
-current fingerprints differ and MUST never write. Explicit local `dev:sync` is the reviewed update flow and writes the
-new provenance and managed diff when local base content changed. Pinned CI sync (`--devbase`) MUST fail closed before
-writes on fingerprint or commit mismatch and on any planned file or manifest change. An offline manifest-only check
-MUST be rejected because it cannot detect base drift or recompute the fingerprint.
+`task dev:check` MUST compare the working tree and manifest against selected profile/component output and current base
+inputs, recomputing `base_fingerprint` from the supplied local base checkout rather than relying only on git revision.
+It MUST report drift and `base_source` problems, exit non-zero without writing, and report `STALE_BASE`/outdated when
+fingerprints differ. Pinned CI sync MUST fail closed; explicit local sync is the reviewed update; offline manifest-only
+check MUST be rejected.
 
 #### Scenario: Managed file was edited by hand
 
 - **WHEN** a file listed in the manifest differs from its recorded rendered hash
 - **THEN** `task dev:check` reports the path as modified and exits non-zero without changing the file
+
+#### Scenario: Missing, modified and undesired destinations are reported
+
+- **WHEN** managed files are missing or modified, an undesired destination exists, or `base_source` has a schema or
+  commit problem
+- **THEN** `task dev:check` reports each problem, exits non-zero naming recorded/current fingerprints where relevant,
+  and writes nothing
 
 #### Scenario: Changed license pack content is reported
 
@@ -149,22 +153,23 @@ MUST read only the supplied local checkout and MUST NOT perform network fetches 
 
 ### Requirement: DevBase provenance is content-based and non-self-referential
 
-The manifest MUST record the effective selected profiles/components, `base_source` (`url` and full commit SHA), a
-deterministic content-based `base_fingerprint` of the base inputs and diagnostic `base_revision` only. `base_source`
-MUST pin the exact full commit (tags resolved at sync time, no moving refs); the fingerprint MUST still cover the
-actual selected base inputs including templates, scripts, components, checks, hooks, tool metadata and selected pack
-files. The base fingerprint MUST include the selected license pack inputs
-(`packs/licenses/license_policy.py`, `packs/licenses/license-policy.toml`, `packs/licenses/LICENSE.tmpl` and selected
-pack metadata) together with templates/scripts, selected hooks, catalog/profile metadata, checks and tool metadata.
-The git revision MUST remain diagnostic metadata. `dev:check` MUST compare recorded and current content fingerprints
-and MUST NOT require a new sync merely because a self-hosted DevBase checkout received a commit with unchanged source
-content.
+The manifest MUST record selected profiles/components, `base_source` (public HTTPS URL and exact full commit SHA), a
+deterministic content `base_fingerprint` over actual selected base inputs, and diagnostic `base_revision`. Tags resolve
+at sync time and moving refs MUST NOT be stored. `dev:check` MUST compare content fingerprints, not git revisions, so
+unchanged content with a new `HEAD` is not stale.
 
 #### Scenario: Self-source commit does not create a sync loop
 
 - **WHEN** DevBase uses itself as the source with `source = "."` and a commit changes `HEAD` without changing rendered
   base inputs
 - **THEN** `dev:check` does not report stale base content and `dev:sync` remains a no-op
+
+#### Scenario: Fingerprint covers selected base inputs
+
+- **WHEN** the `base_fingerprint` of a project with selected profiles/components and license pack is inspected
+- **THEN** it covers templates, scripts, components, catalog/profile metadata, checks, hooks, tool metadata,
+  `packs/licenses/license_policy.py`, `packs/licenses/license-policy.toml`, `packs/licenses/LICENSE.tmpl` and selected
+  pack metadata
 
 #### Scenario: Changed base content is reported
 

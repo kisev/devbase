@@ -12,12 +12,12 @@ recorded in `.devbase/manifest.json`, not template sources.
 
 ## DevBase's own selection
 
-DevBase dogfoods component selection with the `core` preset plus explicit docs and python components it actually uses,
-and `exclude_components = []`. It omits shell components because the repository has no shell scripts:
+DevBase dogfoods component selection with the `core` and `ci` presets plus explicit docs and python components it
+actually uses, and `exclude_components = []`. It omits shell components because the repository has no shell scripts:
 
 ```toml
 [devbase]
-profiles = ["core"]
+profiles = ["core", "ci"]
 components = [
   "docs.ryl",
   "docs.tombi",
@@ -39,15 +39,27 @@ allow = []
 deny = []
 ```
 
+The stack-expansion change adds the expanded Python/Rust components and optional TypeScript/Go stack profiles, while
+the CI pack adds the optional `ci` profile over `ci.actionlint`, `ci.zizmor` and `ci.github`. DevBase dogfoods the
+explicit docs and python component set (`docs.*`, `python.ruff`, `python.ty`) and selects `profiles = ["core", "ci"]`;
+it does not select `python.uv`, `python.pytest`, `rust.*`, `typescript.*`, `go.*` or shell components, and the explicit
+docs/python component set is unchanged. Engine, check, pin and docs changes alter `base_fingerprint`, so the explicit
+`task dev:sync` resync updates `.devbase/devbase.py`, `.devbase/manifest.json` and the selected managed outputs without
+changing the selected component set. See [Stack profiles and preferred dependencies](../reference/stacks.md) and the
+[CI reference](../reference/ci.md).
+
 Because `core` always applies, the effective selection includes `core.license` and `core.license-policy`. Core has no
 license-specific logic: it renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`, while the
 `packs/licenses/` pack supplies `LICENSE.tmpl`, the standalone `license_policy.py` CLI and `license-policy.toml`.
 `core.license` is light and artifact-only, using `[license] copyright_holder` and `copyright_year` with no `spdx` field
 required or validated; it materializes the root `LICENSE`. The root `.devbase/gates.toml` maps
 `"core.license-policy" = "dev:check-core-license-policy"` in `required`, `pre-push` and `full` only (not `fast`), and
-that check runs `python3 .devbase/packs/licenses/license_policy.py licenses --project .` with no `pre-commit` hook. The
-source tree uses this selection to materialize the active root configs, license and managed pack files. To check the
-self-hosted state:
+that check runs `python3 .devbase/packs/licenses/license_policy.py licenses --project .` with no `pre-commit` hook. It
+also maps the selected CI checks `"ci.actionlint" = "dev:check-ci-actionlint"` and
+`"ci.zizmor" = "dev:check-ci-zizmor"` with both generated tasks in `required`, `fast`, `pre-push` and `full`. The
+source tree uses this selection to materialize the active root configs, license, managed pack files, managed
+`.github/workflows/devbase-*.yml` workflows and `.github/actions/devbase-setup/action.yml`; project-owned
+`.github/workflows/ci.yml` is never created or managed. To check the self-hosted state:
 
 ```bash
 task dev:sync -- --dry-run
@@ -57,7 +69,8 @@ python3 .devbase/packs/licenses/license_policy.py licenses --project .
 ```
 
 `task dev:sync -- --dry-run` must be a no-op and `task dev:check` must pass when the managed files match the source
-templates and selected components. Self-hosted DevBase uses `source = "."`; its manifest uses `schema_version = 3` and
+templates and selected components. Managed `devbase-*.yml` workflows and the `devbase-setup` action are never
+hand-edited. Self-hosted DevBase uses `source = "."`; its manifest uses `schema_version = 3` and
 records `base_source` (`url = "https://github.com/kisev/devbase.git"` and the full 40-character lowercase commit SHA
 (64-character for SHA-256 repositories) resolved from the local checkout at sync time; tags resolve to full commits
 and moving refs are never stored) alongside
@@ -71,10 +84,14 @@ version.
 
 A commit that changes only `HEAD` does not report `STALE_BASE`; uncommitted local content is represented by the
 fingerprint while `base_source.commit` remains the exact HEAD. Changed base content (including
-`packs/licenses/license-policy.toml`) requires an explicit sync. The CI setup contract consumed by the future optional CI
-pack checks out the exact public HTTPS `base_source.commit` with no token into a cache/temp directory and passes
-`--devbase <checkout>` to `dev:check`/`dev:sync`; CI `sync` is allowed only when the recomputed fingerprint matches,
-otherwise the explicit reviewed update flow is required instead of auto-sync. Missing Python `.venv` (`uv sync`) or
+`packs/licenses/license-policy.toml`) requires an explicit sync. The selected `ci.github` component materializes
+`.github/actions/devbase-setup/action.yml`, which checks out the exact public HTTPS `base_source.commit` with no token
+into a URL+commit keyed cache/temp directory, verifies the commit and passes `--devbase <checkout>` to
+`dev:check`/`dev:sync`; pinned CI `sync` prints `No changes` or fails closed on mismatch/drift, and the explicit reviewed
+update flow is required instead of auto-sync. The security workflow consumes the optional security profile's generated
+secret/offline vulnerability tasks with an explicit Trivy cache boundary and never duplicates `core.license-policy`;
+the docs-site workflow builds static Node LTS/npm Pages output without a Bun pin, VitePress core pin or server runtime.
+Missing Python `.venv` (`uv sync`) or
 Rust
 cargo cache (`cargo fetch --locked`) metadata does not affect commit or `task fast`; it fails `pre-push`/`full` with an
 explicit prerequisite and never reports a false green. The offline license check writes no files and exits `0` when

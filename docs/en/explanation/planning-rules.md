@@ -30,11 +30,33 @@ the skill is missing, enable it with `openspec config profile` and `openspec upd
 `templates/planning-rules/`, together with `AGENTS.md` and the governance docs, are the inherited-project channel for
 this guidance because sync does not manage `AGENTS.md`, docs or `openspec/config.yaml`.
 
+Commit messages in DevBase and in consuming, generated or run-via-DevBase projects follow Conventional Commits 1.0.0
+using the header `<type>[optional scope]: <description>` with type `feat`, `fix`, `docs`, `style`, `refactor`, `perf`,
+`test`, `build`, `ci`, `chore` or `revert`; descriptions use concise imperative English, body and footer are optional,
+breaking changes use `!` and/or a `BREAKING CHANGE:` footer, and commit messages contain no secrets. See
+[Commit conventions](governance.md#commit-conventions) and the copyable
+[commits.md](../../../templates/planning-rules/commits.md) fragment. The rule applies to subsequent commits only
+without rewriting history, keeps commits operator-command only, and adds no new required gate, hook or tool.
+
+Every project also maintains a multilingual changelog with `changelog/en.md` and `changelog/ru.md`, a root
+`CHANGELOG.md` language chooser linking both, language-switch links and new locales as `changelog/<locale>.md` with
+language-switch links. Use Keep a Changelog-style sections (`Unreleased`, version/date when released, `Added`,
+`Changed`, `Fixed`, `Removed`, `Security`) and concise human-written entries for user-visible changes; commit messages
+follow Conventional Commits 1.0.0, but entries are never auto-generated. See
+[Multilingual changelogs](governance.md#multilingual-changelogs) and the copyable
+[changelog.md](../../../templates/planning-rules/changelog.md) fragment. The rule adds no automatic generator, tool,
+hook, task, CI check or new required gate, and existing history is not rewritten. Sync does not manage `CHANGELOG.md`
+or `changelog/`.
+
 Copy the fragments directly:
 
 - [task-record.fragment.md](../../../templates/planning-rules/task-record.fragment.md) — one task record.
 - [change-record.fragment.md](../../../templates/planning-rules/change-record.fragment.md) — change-level planning
   summary.
+- [commits.md](../../../templates/planning-rules/commits.md) — Conventional Commits 1.0.0 rule for DevBase and inherited
+  projects.
+- [changelog.md](../../../templates/planning-rules/changelog.md) — multilingual changelog rule for DevBase and
+  inherited projects.
 
 A complete valid example lives in
 [`templates/examples/example-change/`](../../../templates/examples/example-change/); `tests/test_planning_rules.py` checks

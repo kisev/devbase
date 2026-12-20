@@ -1,0 +1,86 @@
+# Managed by DevBase (profile: ci). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+name: DevBase security
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devbase-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup DevBase
+        uses: ./.github/actions/devbase-setup  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+      - name: Verify optional security profile prerequisite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          required_tasks = (
+              "dev:check-security-secrets",
+              "dev:check-security-vulnerabilities",
+          )
+          taskfile = Path(".devbase/taskfile.yml")
+          text = taskfile.read_text(encoding="utf-8") if taskfile.is_file() else ""
+          missing = [
+              name
+              for name in required_tasks
+              if re.search(rf"(?m)^  {re.escape(name)}:\s*$", text) is None
+          ]
+          if missing:
+              print(
+                  "error: optional security profile prerequisite is missing: "
+                  + ", ".join(missing)
+                  + " were not found in .devbase/taskfile.yml; "
+                  + "select the optional security profile and run task dev:sync",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          PY
+      - name: Restore Trivy vulnerability database cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            trivy-db-${{ runner.os }}-
+      - name: Provision Trivy vulnerability database
+        env:
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .
+          if [ -z "$(find "$TRIVY_CACHE_DIR" -type f -print -quit)" ]; then
+            echo "error: Trivy database cache was not populated" >&2
+            exit 1
+          fi
+      - name: Run secret scanning task
+        shell: bash
+        run: |
+          set -euo pipefail
+          task dev:check-security-secrets
+      - name: Run vulnerability scanning task offline
+        env:
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          task dev:check-security-vulnerabilities

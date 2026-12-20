@@ -1,0 +1,26 @@
+# Project-owned docs-site caller for @@PROJECT_NAME@@.
+# The managed reusable workflow (.github/workflows/devbase-docs-site.yml) is
+# materialized locally by DevBase sync from the selected ci/ci.github component;
+# no remote workflow content is fetched in hooks.
+name: Docs site
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docs-site:
+    uses: ./.github/workflows/devbase-docs-site.yml # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

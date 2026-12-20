@@ -1,0 +1,36 @@
+import contextlib
+import io
+import sys
+import unittest
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+class CliTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if str(SRC) not in sys.path:
+            sys.path.insert(0, str(SRC))
+
+    def test_default_greeting(self) -> None:
+        from app.cli import main
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exit_code = main([])
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output.getvalue().strip(), "Hello, world!")
+
+    def test_named_greeting(self) -> None:
+        from app.cli import main
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exit_code = main(["--name", "DevBase"])
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output.getvalue().strip(), "Hello, DevBase!")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,88 @@
+# @@PROJECT_NAME@@
+
+TypeScript project scaffolded with DevBase. Node LTS `22.24.0` with `npm` is the default runtime and package manager.
+The starter uses strict TypeScript, `oxlint` for linting, `oxfmt` for formatting, `tsc --noEmit` for type checking and
+Vitest for tests. DevBase materializes the managed Oxc configuration (`.oxlintrc.json` and `.oxfmtrc.json`) during
+`task dev:sync`; do not hand-edit managed files.
+
+## Setup
+
+```bash
+task dev:sync
+npm install
+```
+
+The template pins exact permissive devDependency versions in `package.json` and the matching toolchain pins in
+`mise.toml`. `npm install` installs them and generates `package-lock.json`; commit that lockfile before running the
+license policy check. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
+`task dev:sync` also materializes `.devbase/taskfile.yml`, `.devbase/lefthook.yml`, the managed `.github/` workflows and
+the managed Oxc config files from the local DevBase checkout, with no network access.
+
+## Commands
+
+```bash
+npm run lint          # oxlint .
+npm run format        # oxfmt .
+npm run format:check  # oxfmt --check .
+npm run typecheck     # tsc --noEmit
+npm test              # vitest run
+npm run build         # tsc -p tsconfig.json
+npm run check         # lint, format check, typecheck and tests
+```
+
+Run the verification tiers from the project root:
+
+```bash
+task fast
+task pre-push
+task full
+```
+
+`full` is the mandatory merge gate and includes every selected component check mapped under `[profile_checks]` in
+`.devbase/gates.toml`. `core.license-policy` runs only in `pre-push`/`full`, never in `fast`, and has no hook. Project
+documentation lives under `docs/`, and `AGENTS.md` contains the shared and TypeScript-specific agent rules.
+
+## Runtime and dependency guidance
+
+- **Node LTS 22.24.0 + npm is the default.** Use `npm` scripts and a committed `package-lock.json`. The template pins
+  exact permissive devDependency versions and matching `mise.toml` tool pins, and does not add a `bun` key, Bun
+  script, `bun.lock` or `bun.lockb`.
+- **Bun is optional and user-installed only.** DevBase does not pin Bun or include Bun lockfiles. The license audit
+  reports `NOASSERTION` for Bun and statically linked LGPL components, which conflicts with DevBase's permissive-only
+  tool policy. A developer may install Bun externally for personal experiments, but no template script, DevBase hook
+  or check depends on it. Bun manifests (`bun.lock`, `bun.lockb`) and lockfile-less `package.json` fail closed in
+  `core.license-policy`; the policy remains fail-closed, so use npm and generate `package-lock.json` with `npm install`
+  before the license policy check.
+- Prefer the Node standard library first. Use built-in `node:util` `parseArgs` for simple command-line options, and add
+  Commander only when subcommands, generated help or a larger CLI surface justify the dependency; record the choice and
+  its permissive license review in the project's OpenSpec change.
+- Use the single Oxc and Vitest toolchain: `oxlint .`, `oxfmt .`/`oxfmt --check .`, `tsc --noEmit` and `vitest run` own
+  lint, format, type check and tests. Do not add duplicate ESLint, Prettier or Jest stacks unless the project records
+  an explicit deviation in its OpenSpec change.
+- Keep dependencies minimal and permissively licensed. `core.license-policy` remains the authoritative dependency
+  license gate; never weaken, duplicate or bypass it. The template ships no runtime dependencies.
+
+## Commit convention
+
+Every commit in this project follows Conventional Commits 1.0.0:
+
+`<type>[optional scope]: <description>`
+
+- Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- Optional scope: write it in parentheses, for example `feat(sync): ...`.
+- Description: concise, imperative English (for example `add`, not `added`), with no trailing period.
+- Optional body and footer(s): separate them from the description with a blank line.
+- Breaking changes: mark them with `!` after the type or scope before the colon and/or a `BREAKING CHANGE:` footer.
+- Secrets and history: commit messages must not contain secrets, tokens or credentials; never rewrite existing
+  history (no history rewriting).
+- The rule is a documented convention only, not a new required gate, hook or tool; create commits only on an explicit
+  operator command.
+
+## Project layout
+
+- `src/index.ts`: minimal TypeScript module and CLI helper with strict typing.
+- `tests/index.test.ts`: Vitest starter tests.
+- `package.json`, `tsconfig.json`: project-owned metadata, scripts and strict compiler configuration.
+- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`: project-owned DevBase
+  configuration and entry points composed with the common skeleton.
+- `docs/en/README.md`, `docs/ru/README.md`: bilingual initial project documentation.

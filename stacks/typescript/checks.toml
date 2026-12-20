@@ -1,0 +1,34 @@
+# DevBase executable check contract for the typescript profile.
+# Generate tasks named dev:check-<profile>-<id> from these entries.
+
+[[checks]]
+id = "oxlint"
+component = "typescript.oxlint"
+tool = "oxlint"
+description = "Lint JavaScript and TypeScript code"
+command = "oxlint ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "oxfmt-format"
+component = "typescript.oxfmt"
+tool = "oxfmt"
+description = "Check JavaScript and TypeScript formatting"
+command = "oxfmt --check ."
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "tsc"
+component = "typescript.tsc"
+tool = "tsc"
+description = "Type-check TypeScript code"
+command = "tsc --noEmit"
+tiers = ["fast", "full"]
+
+[[checks]]
+id = "vitest"
+component = "typescript.vitest"
+tool = "vitest"
+description = "Run the Vitest test suite"
+command = "vitest run"
+tiers = ["pre-push", "full"]

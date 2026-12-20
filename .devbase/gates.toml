@@ -4,6 +4,8 @@ required = [
   "devbase-check",
   "lefthook-validate",
   "dev:check-core-license-policy",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -17,6 +19,8 @@ required = [
 
 fast = [
   "devbase-check",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
   "lefthook-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -35,6 +39,8 @@ pre-push = [
   "devbase-check",
   "lefthook-validate",
   "dev:check-core-license-policy",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -52,6 +58,8 @@ full = [
   "devbase-check",
   "lefthook-validate",
   "dev:check-core-license-policy",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -76,3 +84,5 @@ full = [
 "python.ruff-check" = "dev:check-python-ruff-check"
 "python.ruff-format" = "dev:check-python-ruff-format"
 "python.ty" = "dev:check-python-ty"
+"ci.actionlint" = "dev:check-ci-actionlint"
+"ci.zizmor" = "dev:check-ci-zizmor"

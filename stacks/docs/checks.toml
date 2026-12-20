@@ -46,5 +46,5 @@ id = "mdformat"
 component = "docs.mdformat"
 tool = "mdformat"
 description = "Check Markdown formatting"
-command = '''find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check'''
+command = '''find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check --exclude 'skills/**''''
 tiers = ["fast", "full"]

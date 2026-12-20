@@ -1,0 +1,13 @@
+import { describe, expect, it } from "vitest";
+
+import { greeting } from "./main";
+
+describe("@@PROJECT_NAME@@ frontend", () => {
+  it("greets the default name", () => {
+    expect(greeting("   ")).toBe("Hello, world from @@PROJECT_NAME@@!");
+  });
+
+  it("greets a named argument", () => {
+    expect(greeting("DevBase")).toBe("Hello, DevBase from @@PROJECT_NAME@@!");
+  });
+});

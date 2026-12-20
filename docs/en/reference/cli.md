@@ -24,18 +24,23 @@ Taskfile tasks;
 arguments
 after `--` are forwarded through Task's `CLI_ARGS`. `dev:check-core-license-policy` invokes the license pack CLI
 `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in the `pre-push` and `full` tiers only (not
-`fast`, with no `pre-commit` hook).
+`fast`, with no `pre-commit` hook). Selected `ci.actionlint`/`ci.zizmor` components add generated
+`dev:check-ci-actionlint` and `dev:check-ci-zizmor` tasks to `fast` and `full`, with exact command contracts from
+`stacks/ci/checks.toml`.
 
 ## Commands
 
-- `sync [--dry-run] [--resolve overwrite]` resolves the effective component selection, renders only selected
-  components' templates and hook snippets, generates only selected components' `dev:check-<profile>-<id>` tasks in
-  `.devbase/taskfile.yml`, writes only managed destinations and records provenance in `.devbase/manifest.json`.
+- `sync [--dry-run] [--resolve overwrite]` resolves the effective component selection, rejects destination collisions
+  (for example `node` with `typescript` on `.oxlintrc.json`/`.oxfmtrc.json`) fail-closed before writes with an error
+  naming the destination and both components, renders only selected components' templates and hook snippets, generates only
+  selected components' `dev:check-<profile>-<id>` tasks in `.devbase/taskfile.yml`, writes only managed destinations and
+  records provenance in `.devbase/manifest.json`.
   `schema_version = 3` records selected `components`, `base_source` (`url = "https://github.com/kisev/devbase.git"`
   and a full 40-character lowercase `commit`, or 64-character for SHA-256 repositories, resolved at sync time; moving
   refs (tags or branches) are never stored),
   content-based `base_fingerprint` and diagnostic `base_revision`. Repeated sync with unchanged inputs is a no-op.
-  `--dry-run` prints planned creates/updates/removals and writes nothing. If a managed file was edited locally, sync
+  `--dry-run` prints planned creates/updates/removals and writes nothing. Resolve a destination collision by selecting
+  one profile or excluding the conflicting component with `exclude_components`. If a managed file was edited locally, sync
   refuses to overwrite it and names the conflict; `--resolve overwrite` explicitly replaces it without touching
   project-owned files. A local explicit `task dev:sync` (without `--devbase`) is the reviewed update flow for changed
   base content and writes the updated managed files plus new
@@ -84,14 +89,17 @@ after `--` are forwarded through Task's `CLI_ARGS`. `dev:check-core-license-poli
 
 ## CI source checkout contract
 
-The future optional CI pack (not shipped by core in this change) resolves the public HTTPS `base_source.url`
-with no token or secret, checks out the exact full `base_source.commit` (never a branch or moving tag) into a
-cache/temp directory keyed by URL and commit, verifies that commit, and passes `--devbase <checkout>` to `dev:check` and
-`dev:sync`. CI setup fails closed on commit or fingerprint mismatch. In CI, `sync` is permitted only in a clean no-op
-state where the checked-out commit and recomputed fingerprint match the manifest and no managed-file drift or manifest
-change is pending; any mismatch or drift fails closed before writes and requires the explicit reviewed update flow
-(local sync or a dedicated update pull request), never auto-sync. Local self-hosted DevBase keeps `source = "."` and
-resolves `base_source` from its local checkout offline.
+The optional `ci` profile's `ci.github` component materializes the composite action
+`.github/actions/devbase-setup/action.yml`, which resolves the public HTTPS `base_source.url` with no token or secret,
+checks out the exact full `base_source.commit` (never a branch or moving tag) into a cache/temp directory keyed by URL
+and commit, verifies that commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. CI setup fails closed
+on commit or fingerprint mismatch. In CI, `sync` is permitted only in a clean no-op state that prints `No changes`, where
+the checked-out commit and recomputed fingerprint match the manifest and no managed-file drift or manifest change is
+pending; any mismatch or drift fails closed before writes and requires the explicit reviewed update flow (local sync or
+a dedicated update pull request), never auto-sync. Project-owned `.github/workflows/ci.yml` and its triggers are never
+created or managed by sync; managed `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are
+never hand-edited. Local self-hosted DevBase keeps `source = "."` and resolves `base_source` from its local checkout
+offline. See [CI reference](ci.md).
 
 ## Exit codes
 

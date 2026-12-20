@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const projectRoot = path.resolve(scriptDir, '..')
+const docsRoot = path.join(projectRoot, 'docs')
+const outDir = path.join(docsRoot, '.vitepress', 'dist')
+
+function normalizeBase(value) {
+  const raw = (value || '/devbase/').trim() || '/devbase/'
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`
+}
+
+const base = normalizeBase(process.env.VITEPRESS_BASE || process.env.DOCS_BASE || '/devbase/')
+const origin = (process.env.DOCS_ORIGIN || 'https://example.invalid').trim().replace(/\/+$/, '')
+const siteBase = `${origin}${base}`
+const projectName = '@@PROJECT_NAME@@'
+
+const locales = [
+  { code: 'en', heading: 'English' },
+  { code: 'ru', heading: 'Русский' },
+]
+
+function compare(a, b) {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
+
+function walk(dir, prefix = '') {
+  const entries = fs.readdirSync(dir, { withFileTypes: true })
+  entries.sort((a, b) => compare(a.name, b.name))
+  const files = []
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      files.push(...walk(path.join(dir, entry.name), rel))
+    } else if (entry.isFile() && rel.endsWith('.md')) {
+      files.push(rel)
+    }
+  }
+  return files
+}
+
+function routeFor(locale, rel) {
+  if (rel === 'index.md') return `/${locale}/`
+  return `/${locale}/${rel.replace(/\.md$/, '')}.html`
+}
+
+function titleOf(content, fallback) {
+  const match = content.match(/^#\s+(.+)$/m)
+  return match ? match[1].trim() : fallback
+}
+
+function descriptionOf(content) {
+  const lines = content.split(/\r?\n/)
+  let inFence = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence || !trimmed) continue
+    if (trimmed.startsWith('#')) continue
+    if (trimmed.startsWith('**Language:**') || trimmed.startsWith('**Язык:**')) continue
+    if (trimmed.startsWith('<!--') || trimmed === '---') continue
+    const cleaned = trimmed.replace(/^[-*+]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned
+  }
+  return ''
+}
+
+function collectPages() {
+  const pages = []
+  for (const locale of locales) {
+    const localeDir = path.join(docsRoot, locale.code)
+    if (!fs.existsSync(localeDir)) continue
+    const rels = walk(localeDir).sort((a, b) => {
+      if (a === 'index.md') return -1
+      if (b === 'index.md') return 1
+      return compare(a, b)
+    })
+    for (const rel of rels) {
+      const content = fs.readFileSync(path.join(localeDir, rel), 'utf8').replace(/\r\n/g, '\n')
+      const title = titleOf(content, rel.replace(/\.md$/, ''))
+      const route = routeFor(locale.code, rel)
+      pages.push({
+        locale: locale.code,
+        rel,
+        source: `docs/${locale.code}/${rel}`,
+        title,
+        description: descriptionOf(content),
+        url: `${siteBase.slice(0, -1)}${route}`,
+        content: content.trimEnd(),
+      })
+    }
+  }
+  return pages
+}
+
+function generateIndex(pages) {
+  const lines = [
+    `# ${projectName} documentation`,
+    '',
+    `> Documentation for ${projectName} (English and Russian).`,
+    '',
+    'Generated deterministically from docs/en and docs/ru by scripts/generate-llms.mjs.',
+    '',
+  ]
+  for (const locale of locales) {
+    const localePages = pages.filter((page) => page.locale === locale.code)
+    if (localePages.length === 0) continue
+    lines.push(`## ${locale.heading}`, '')
+    for (const page of localePages) {
+      const suffix = page.description ? `: ${page.description}` : ''
+      lines.push(`- [${page.title}](${page.url})${suffix}`)
+    }
+    lines.push('')
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
+function generateFull(pages) {
+  const lines = [
+    `# ${projectName} documentation (full text)`,
+    '',
+    '> Complete Markdown source for the selected documentation pages.',
+    '> Generated deterministically from docs/en and docs/ru by scripts/generate-llms.mjs.',
+    '',
+  ]
+  for (const locale of locales) {
+    const localePages = pages.filter((page) => page.locale === locale.code)
+    if (localePages.length === 0) continue
+    lines.push(`## ${locale.heading}`, '')
+    for (const page of localePages) {
+      lines.push(
+        `<!-- source: ${page.source} -->`,
+        `<!-- url: ${page.url} -->`,
+        '',
+        page.content,
+        '',
+        '---',
+        '',
+      )
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
+const pages = collectPages()
+fs.mkdirSync(outDir, { recursive: true })
+const indexPath = path.join(outDir, 'llms.txt')
+const fullPath = path.join(outDir, 'llms-full.txt')
+const indexText = generateIndex(pages)
+const fullText = generateFull(pages)
+fs.writeFileSync(indexPath, indexText, 'utf8')
+fs.writeFileSync(fullPath, fullText, 'utf8')
+console.log(
+  `Generated ${path.relative(projectRoot, indexPath)} (${Buffer.byteLength(indexText)} bytes, ${pages.length} pages)`,
+)
+console.log(`Generated ${path.relative(projectRoot, fullPath)} (${Buffer.byteLength(fullText)} bytes)`)

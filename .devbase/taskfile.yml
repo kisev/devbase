@@ -75,7 +75,7 @@ tasks:
     desc: "Check Markdown formatting"
     dir: "{{.ROOT_DIR}}"
     cmds:
-      - "find . -type d \\( -name .git -o -name .agents -o -name .devbase -o -name node_modules \\) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check"
+      - "find . -type d \\( -name .git -o -name .agents -o -name .devbase -o -name node_modules \\) -prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check --exclude 'skills/**'"
 
   dev:check-python-ruff-check:
     desc: "Lint Python code"
@@ -94,3 +94,15 @@ tasks:
     dir: "{{.ROOT_DIR}}"
     cmds:
       - "ty check ."
+
+  dev:check-ci-actionlint:
+    desc: "Lint GitHub Actions workflow YAML with actionlint"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "actionlint -no-color -shellcheck= -pyflakes="
+
+  dev:check-ci-zizmor:
+    desc: "Audit GitHub Actions workflow YAML offline with zizmor"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - "zizmor --offline --format plain --no-progress --color never .github/workflows"

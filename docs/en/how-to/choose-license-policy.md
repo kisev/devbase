@@ -59,7 +59,10 @@ Make sure the offline prerequisites are available before running the check in `p
   `cargo fetch --locked` prerequisite and does not affect commit or `fast`.
 
 `bun.lock` and `bun.lockb` remain unsupported and fail closed with the unsupported-manifest error; they are not turned
-into a false green.
+into a false green. Bun is optional and user-installed only, is not pinned by DevBase, and carries a
+`NOASSERTION`/statically linked LGPL license caveat outside the permissive allow-tier rule; use Node LTS with npm and
+`package-lock.json` instead. `rust.deny` (`cargo deny --offline check bans sources`) stays limited to bans/sources and
+never replaces `core.license-policy`.
 
 ## Add a reviewed policy override
 

@@ -1,0 +1,147 @@
+# Stack profiles and preferred dependencies
+
+**Language:** English | [Русский](../../ru/reference/stacks.md)
+
+DevBase ships additive stack profiles over the centralized component catalog: `python` and `rust` are expanded presets
+over four components each, while `typescript` and `go` are optional profiles. The legacy `node` profile remains
+available. `core` always applies, and only selected components materialize artifacts, generated
+`dev:check-<profile>-<id>` tasks and per-component lefthook jobs. See [Components](components.md) for the full catalog
+and [Gates](gates.md) for tier rules.
+
+## Selecting expanded stack components
+
+Selecting a stack preset is equivalent to selecting all of its components explicitly. Individual components can be
+attached with `components` or removed with `exclude_components`; unselected components produce no artifacts, tasks or
+hooks:
+
+```toml
+[devbase]
+profiles = ["core", "typescript"]
+components = []
+exclude_components = ["typescript.vitest"]
+source = "../devbase"
+extensions = []
+```
+
+## Python: uv, ruff, ty and pytest
+
+The `python` profile contains `python.ruff`, `python.ty`, `python.uv` and `python.pytest`.
+
+| Component | Check id | Command | Tiers | Hook |
+| --- | --- | --- | --- | --- |
+| `python.ruff` | `ruff-check`, `ruff-format` | `ruff check .`, `ruff format --check .` | `fast`, `full` | `python.ruff` staged files |
+| `python.ty` | `ty` | `ty check .` | `fast`, `full` | none |
+| `python.uv` | `uv-lock` | `uv lock --check` | `fast`, `full` | `python.uv` on `pyproject.toml`/`uv.lock` |
+| `python.pytest` | `pytest` | `uv run pytest` | `pre-push`, `full` | none |
+
+Preferred stack guidance: use `uv` for environments, lockfiles and command execution (`uv sync`, `uv lock --check`,
+`uv run`), `ruff` for linting and formatting, `ty` for type checking and `pytest` when tests are adopted. Keep starter
+projects standard-library only (`argparse`/`unittest`) with no third-party runtime dependency and opt into
+`python.pytest` only when tests need pytest. `python.uv` pins `uv = "0.14.0"` (mise registry backend, Apache-2.0 OR
+MIT) and `python.pytest` pins `"pipx:pytest" = "9.2.0"` (pipx backend, MIT). `pytest` stays out of `fast` and out of
+commit hooks.
+
+Rejected higher-sprawl alternatives: do not add a second environment or lockfile manager (`Poetry`, Conda or
+`pip-tools`) alongside `uv`, a second lint/format stack (`Black`, `isort`, `Flake8` or `Pylint`) alongside `ruff`,
+another type checker (for example `mypy` or `pyright`) alongside `ty`, or a second test runner or parallel test stack
+alongside `pytest`. Keep one tool per role: prefer `uv`/`ruff`/`ty`/`pytest` where selected, and avoid third-party
+runtime dependencies for standard-library starters (`argparse`/`unittest`).
+
+## TypeScript: one Oxc stack, tsc and Vitest on Node LTS/npm
+
+The `typescript` profile contains `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and `typescript.vitest`.
+It materializes `.oxlintrc.json` from `stacks/typescript/files/.oxlintrc.json.tmpl` and `.oxfmtrc.json` from
+`stacks/typescript/files/.oxfmtrc.json.tmpl`.
+
+| Component | Check id | Command | Tiers | Hook |
+| --- | --- | --- | --- | --- |
+| `typescript.oxlint` | `oxlint` | `oxlint .` | `fast`, `full` | `typescript.oxlint` staged files |
+| `typescript.oxfmt` | `oxfmt-format` | `oxfmt --check .` | `fast`, `full` | none |
+| `typescript.tsc` | `tsc` | `tsc --noEmit` | `fast`, `full` | none |
+| `typescript.vitest` | `vitest` | `vitest run` | `pre-push`, `full` | none |
+
+Node LTS `22.24.0` with npm and `package-lock.json` is the pinned and default runtime and package manager. Additional
+canonical pins are `"npm:oxlint" = "1.95.0"` (npm, MIT), `"npm:oxfmt" = "0.80.0"` (npm, MIT),
+`"npm:typescript" = "7.1.2"` (npm, Apache-2.0) and `"npm:vitest" = "5.1.2"` (npm, MIT). The preferred dependency stack
+is one Oxc stack (`oxlint` plus `oxfmt`) for lint and format, `tsc --noEmit` for type checking and Vitest for tests;
+avoid a second linter, formatter or test runner unless a concrete constraint is recorded as a project deviation.
+
+**Bun is optional and user-installed only.** DevBase does not pin Bun, provide a Bun profile tool or make Bun a default
+runtime, package manager, template dependency, hook or check dependency. GitHub reports `NOASSERTION` for Bun's license
+and statically linked LGPL components, so Bun does not meet the permissive allow-tier pinned-tool rule. Do not add a
+`bun` pin to `core/tools.toml` or `mise.toml`. `bun.lock`, `bun.lockb` and lockfile-less `package.json` remain
+unsupported and fail-closed in `core.license-policy`; use npm with `package-lock.json` instead.
+
+The legacy `node` profile (`node.oxlint`, `node.oxfmt`) is preserved unchanged. Both `node` and `typescript`
+materialize `.oxlintrc.json` and `.oxfmtrc.json`; selecting `node` with `typescript`, `node.oxlint` with
+`typescript.oxlint`, or `node.oxfmt` with `typescript.oxfmt` fails closed before any write with an error naming the
+colliding destination and components. Resolve the collision by selecting one profile or excluding the conflicting
+component with `exclude_components`; non-conflicting combinations remain valid.
+
+## Rust: rustfmt, clippy, cargo-nextest and cargo-deny bans/sources
+
+The `rust` profile contains `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `rust.deny`.
+
+| Component | Check id | Command | Tiers | Hook |
+| --- | --- | --- | --- | --- |
+| `rust.rustfmt` | `rustfmt` | `cargo fmt --all -- --check` | `fast`, `full` | `rust.rustfmt` staged files |
+| `rust.clippy` | `clippy` | `cargo clippy --all-targets --all-features -- -D warnings` | `pre-push`, `full` | none |
+| `rust.nextest` | `nextest` | `cargo nextest run` | `pre-push`, `full` | none |
+| `rust.deny` | `deny` | `cargo deny --offline check bans sources` | `pre-push`, `full` | none |
+
+Prefer `clap` for Rust CLI argument parsing and subcommands over hand-rolled parsing or duplicate CLI frameworks.
+The canonical pins are `cargo-nextest = "0.9.154"` (mise registry, MIT OR Apache-2.0) and `cargo-deny = "0.22.3"` (mise
+registry, MIT OR Apache-2.0, alongside the retained `rust = "1.88.0"` toolchain pin).
+
+`rust.deny` manages `deny.toml` from `stacks/rust/files/deny.toml.tmpl` and is intentionally limited to `[bans]` and
+`[sources]`: no `[licenses]` or `[advisories]` section, no license rules and no advisory database URL. The check is
+offline and never fetches an advisory database. `core.license-policy`
+(`dev:check-core-license-policy`) remains the authoritative dependency license gate; `cargo-deny` never duplicates,
+relaxes or replaces it, and excluding `rust.deny` removes only the bans/sources check and artifact. Neither
+`rust.nextest` nor `rust.deny` has a commit hook.
+
+## Go: gofmt, go vet, staticcheck and govulncheck
+
+The `go` profile contains `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`.
+
+| Component | Check id | Command | Tiers | Hook |
+| --- | --- | --- | --- | --- |
+| `go.fmt` | `gofmt` | `test -z "$(gofmt -l .)"` | `fast`, `full` | `go.fmt` on staged `*.go` files |
+| `go.vet` | `vet` | `go vet ./...` | `fast`, `full` | none |
+| `go.staticcheck` | `staticcheck` | `staticcheck ./...` | `fast`, `full` | none |
+| `go.govulncheck` | `govulncheck` | `govulncheck ./...` | `full` | none |
+
+The Go toolchain is pinned as `go = "1.27.5"` (mise registry, BSD-3-Clause); `gofmt` and `go vet` ship with Go and need
+no separate pin. `staticcheck = "2026.2.2"` (mise registry, MIT) and
+`"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` (go backend, BSD-3-Clause) are pinned tooling dependencies, not
+application runtime dependencies.
+
+Prefer the Go standard library first and keep third-party dependencies minimal. For a Go CLI, use the standard-library
+`flag` package by default; add a CLI framework only when a concrete constraint justifies it. Only `go.fmt` has a hook.
+
+`govulncheck ./...` runs in `full` only, never in `pre-push` or a commit hook. By default it consults the Go
+vulnerability database, so a clean run may need network access or a locally available database/cache. Offline or
+air-gapped environments need a pre-populated module cache and a local vulnerability database (for example through
+`govulncheck`'s `-db` option or an internal mirror) before running the check. An unreachable vulnerability database is a
+failure, not a passing scan; record an explicit reviewed exception instead of treating it as clean. Offline unit
+fixtures never invoke `govulncheck` and require no network access.
+
+## Pins, licenses, clean installs and offline verification
+
+Every new or retained tool pin is explicit in `core/tools.toml` and mirrored in `mise.toml` with its backend and
+permissive/allow-tier license: `uv` (mise registry, Apache-2.0 OR MIT), `pipx:pytest` (pipx, MIT), `node` (mise
+registry, MIT), `npm:oxlint` (npm, MIT), `npm:oxfmt` (npm, MIT), `npm:typescript` (npm, Apache-2.0), `npm:vitest` (npm,
+MIT), `cargo-nextest` (mise registry, MIT OR Apache-2.0), `cargo-deny` (mise registry, MIT OR Apache-2.0), `go` (mise
+registry, BSD-3-Clause), `staticcheck` (mise registry, MIT) and `go:golang.org/x/vuln/cmd/govulncheck` (go backend,
+BSD-3-Clause). No `bun` pin exists.
+
+Each selected pin must install cleanly in a clean environment, start its binary and be recorded with exact commands,
+exit codes and durations in [Baseline](baseline.md) before it is treated as evidence. Unit tests alone do not prove
+clean installation or binary startup. Per-stack offline tests (`tests/test_stack_python.py`,
+`tests/test_stack_typescript.py`, `tests/test_stack_rust.py`, `tests/test_stack_go.py`), shared template/hook/offline
+tests and bilingual documentation tests run without network access and contain no secrets. Stack docs and the root
+README/AGENTS guidance keep English and Russian pages and fenced examples in sync.
+
+Commit messages in DevBase and generated projects follow Conventional Commits 1.0.0; see the copyable
+[commits.md](../../../templates/planning-rules/commits.md) fragment. This remains a documented convention only, not a
+new required gate, hook or tool.

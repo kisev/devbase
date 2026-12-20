@@ -1,0 +1,153 @@
+import { defineConfig } from 'vitepress'
+
+function normalizeBase(value: string | undefined): string {
+  const raw = (value || '/devbase/').trim() || '/devbase/'
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`
+}
+
+// GitHub Pages configure-pages exports VITEPRESS_BASE; DOCS_BASE is supported
+// for local builds and defaults to the project-page path /devbase/.
+const base = normalizeBase(process.env.VITEPRESS_BASE || process.env.DOCS_BASE)
+const projectName = '@@PROJECT_NAME@@'
+
+const enSidebar = [
+  {
+    text: 'Tutorials',
+    items: [{ text: 'Getting started', link: '/en/tutorials/getting-started' }],
+  },
+  {
+    text: 'How-to guides',
+    items: [{ text: 'Publish the docs site', link: '/en/how-to/publish-docs' }],
+  },
+  {
+    text: 'Reference',
+    items: [{ text: 'Site configuration', link: '/en/reference/site-config' }],
+  },
+  {
+    text: 'Explanation',
+    items: [{ text: 'Docs architecture', link: '/en/explanation/architecture' }],
+  },
+]
+
+const ruSidebar = [
+  {
+    text: 'Учебники',
+    items: [{ text: 'Начало работы', link: '/ru/tutorials/getting-started' }],
+  },
+  {
+    text: 'Практические руководства',
+    items: [{ text: 'Публикация сайта документации', link: '/ru/how-to/publish-docs' }],
+  },
+  {
+    text: 'Справочник',
+    items: [{ text: 'Конфигурация сайта', link: '/ru/reference/site-config' }],
+  },
+  {
+    text: 'Объяснение',
+    items: [{ text: 'Архитектура документации', link: '/ru/explanation/architecture' }],
+  },
+]
+
+export default defineConfig({
+  title: projectName,
+  description: `Documentation for ${projectName}`,
+  base,
+  locales: {
+    en: {
+      label: 'English',
+      lang: 'en-US',
+      link: '/en/',
+      title: projectName,
+      description: `Documentation for ${projectName}`,
+      themeConfig: {
+        nav: [
+          { text: 'Home', link: '/en/' },
+          { text: 'Tutorials', link: '/en/tutorials/getting-started' },
+          { text: 'How-to', link: '/en/how-to/publish-docs' },
+          { text: 'Reference', link: '/en/reference/site-config' },
+          { text: 'Explanation', link: '/en/explanation/architecture' },
+        ],
+        sidebar: enSidebar,
+        outline: { label: 'On this page' },
+        docFooter: { prev: 'Previous page', next: 'Next page' },
+        footer: {
+          message: 'Released under the MIT License.',
+          copyright: "Copyright © @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@",
+        },
+      },
+    },
+    ru: {
+      label: 'Русский',
+      lang: 'ru-RU',
+      link: '/ru/',
+      title: projectName,
+      description: `Документация проекта ${projectName}`,
+      themeConfig: {
+        nav: [
+          { text: 'Главная', link: '/ru/' },
+          { text: 'Учебники', link: '/ru/tutorials/getting-started' },
+          { text: 'Руководства', link: '/ru/how-to/publish-docs' },
+          { text: 'Справочник', link: '/ru/reference/site-config' },
+          { text: 'Объяснение', link: '/ru/explanation/architecture' },
+        ],
+        sidebar: ruSidebar,
+        outline: { label: 'На этой странице' },
+        docFooter: { prev: 'Предыдущая страница', next: 'Следующая страница' },
+        footer: {
+          message: 'Распространяется по лицензии MIT.',
+          copyright: "Copyright © @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@",
+        },
+      },
+    },
+  },
+  themeConfig: {
+    search: {
+      provider: 'local',
+      options: {
+        detailedView: true,
+        translations: {
+          button: {
+            buttonText: 'Search documentation',
+            buttonAriaLabel: 'Search documentation',
+          },
+          modal: {
+            noResultsText: 'No results found for',
+            resetButtonTitle: 'Reset search',
+            footer: {
+              selectText: 'to select',
+              navigateText: 'to navigate',
+              closeText: 'to close',
+            },
+          },
+        },
+        locales: {
+          en: {
+            translations: {
+              button: { buttonText: 'Search documentation', buttonAriaLabel: 'Search documentation' },
+              modal: {
+                noResultsText: 'No results found for',
+                resetButtonTitle: 'Reset search',
+                footer: { selectText: 'to select', navigateText: 'to navigate', closeText: 'to close' },
+              },
+            },
+          },
+          ru: {
+            translations: {
+              button: { buttonText: 'Поиск по документации', buttonAriaLabel: 'Поиск по документации' },
+              modal: {
+                noResultsText: 'Ничего не найдено по запросу',
+                resetButtonTitle: 'Сбросить поиск',
+                footer: { selectText: 'выбрать', navigateText: 'перемещаться', closeText: 'закрыть' },
+              },
+            },
+          },
+        },
+      },
+    },
+    footer: {
+      message: 'Released under the MIT License.',
+      copyright: "Copyright © @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@",
+    },
+  },
+})

@@ -57,7 +57,8 @@ ty = []
 
 `source` указывает на локальную копию DevBase относительно проекта или абсолютный путь; `--devbase DIR` переопределяет
 его другой переданной локальной/CI-копией. Движок и хуки никогда не загружают `base_source` или конфигурацию по сети.
-`profiles` выбирает пресеты (`core`, `docs`, `shell`, `python`, `rust`, `node`), и `core` применяется всегда;
+`profiles` выбирает пресеты (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`),
+и `core` применяется всегда;
 `components` подключает отдельные компоненты, включая компоненты невыбранных профилей; `exclude_components` удаляет
 необязательные компоненты. Обязательные runtime-компоненты `core.sync` и `core.taskfile` исключить нельзя. Выбранный
 компонент `python.ty` рендерит `ty.toml` с Python 3.12 и исключением `.devbase`; `python.ruff` рендерит `ruff.toml`;
@@ -265,18 +266,35 @@ sync с неизменными входами — no-op.
 `uv sync`/`cargo fetch --locked`. Канонический список неподдерживаемых манифестов и точный формат ошибок см. в
 [Справочнике по политике лицензий](../reference/license-policy.md).
 
-В CI будущий необязательный CI pack (не поставляемый core в этом изменении) делает checkout точно публичного HTTPS
-`base_source.commit` без токена в каталог `cache/temp` и передаёт `--devbase <checkout>` в
-`dev:check`/`dev:sync`; `sync` разрешён только когда пересчитанный отпечаток совпадает с манифестом, иначе требуется явный
-проверенный процесс обновления вместо auto-sync. Хуки и команды движка никогда не загружают base source или конфигурацию
-по сети.
+В CI необязательный профиль `ci` материализует `.github/actions/devbase-setup/action.yml`, который делает checkout
+точного публичного HTTPS `base_source.commit` без токена в каталог `cache/temp` с ключом из URL и commit, проверяет
+commit и передаёт `--devbase <checkout>` в `dev:check`/`dev:sync`. Закреплённый CI `sync` печатает `No changes` или
+падает fail-closed при несовпадении commit/отпечатка или дрейфе; иначе требуется явный проверенный процесс обновления
+вместо auto-sync. Управляемые workflow `devbase-*.yml` и setup action никогда не редактируются вручную, принадлежащий
+проекту `.github/workflows/ci.yml` владеет триггерами и никогда не записывается sync, а хуки и команды движка никогда
+не загружают base source или конфигурацию по сети. См. [Настройку CI](../how-to/configure-ci.md) и
+[Справочник CI](../reference/ci.md).
+
+Необязательный профиль `security` — отдельный пресет с явным подключением над компонентами только с проверками
+`security.secrets` и `security.vulnerabilities`; один `core` его никогда не выбирает. Он создаёт только
+`dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`) и
+`dev:check-security-vulnerabilities`
+(`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`)
+только в `full`, сопоставляет их в `[profile_checks]` в `full` без добавления артефактов или хуков и оставляет
+`core.license-policy` и `packs/licenses/` авторитетными. Для сканирования уязвимостей нужен заранее заполненный
+офлайн-кэш Trivy (`TRIVY_CACHE_DIR`, подготавливаемый на отдельном онлайн-шаге через
+`trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`),
+а при его отсутствии проверка падает fail-closed; интеграция с CI принадлежит `ci-pack`. См.
+[Профиль безопасности и проверки](../reference/security.md).
 
 ## Следующие шаги
 
 - [Подключение компонентов](../how-to/adopt-components.md) — добавление или исключение отдельных компонентов, включая
-  `core.license`.
+  `core.license` и необязательный профиль `security`.
 - [Выбор политики лицензий](../how-to/choose-license-policy.md) — настройка проектных переопределений политики и
   исключений.
+- [Профиль безопасности и проверки](../reference/security.md) — необязательные security-компоненты, проверки только в
+  `full` и офлайн-предусловие кэша Trivy.
 - [Обновление базового содержимого](../how-to/update-base.md) и
   [Управление расхождениями](../how-to/manage-drift.md).
 - Скопируйте рекомендованный процесс OpenSpec verify (`openspec-verify-change` / `opsx verify`) в собственные
@@ -285,6 +303,7 @@ sync с неизменными входами — no-op.
   `openspec validate --all` остаются обязательными. Sync не управляет `AGENTS.md`, документацией или
   `openspec/config.yaml`; включите навык через `openspec config profile` и `openspec update`, если он отсутствует.
   См. [Управление](../explanation/governance.md) и [Правила планирования](../explanation/planning-rules.md).
-- [Справочник: компоненты](../reference/components.md), [конфигурация](../reference/config.md),
+- [Справочник: компоненты](../reference/components.md), [стековые профили](../reference/stacks.md),
+  [security](../reference/security.md), [конфигурация](../reference/config.md),
   [политика лицензий](../reference/license-policy.md), [CLI](../reference/cli.md), [гейты](../reference/gates.md) и
   [манифест](../reference/manifest.md).

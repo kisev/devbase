@@ -56,10 +56,11 @@ ty = []
 
 `source` points at the local DevBase checkout relative to the project or absolute; `--devbase DIR` overrides it with
 another supplied local/CI checkout. The engine and hooks never fetch `base_source` or configuration over the network.
-`profiles` selects presets (`core`, `docs`, `shell`, `python`, `rust`, `node`) and `core` always applies; `components`
-attaches individual components, including ones from unselected profiles; `exclude_components` removes non-mandatory
-components. Mandatory runtime components `core.sync` and `core.taskfile` cannot be excluded. The selected `python.ty`
-component renders `ty.toml` with Python 3.12 and `.devbase` exclusion; `python.ruff` renders `ruff.toml`; `docs.ryl`
+`profiles` selects presets (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`)
+and `core` always applies; `components` attaches individual components, including ones from unselected profiles;
+`exclude_components` removes
+non-mandatory components. Mandatory runtime components `core.sync` and `core.taskfile` cannot be excluded. The selected
+`python.ty` component renders `ty.toml` with Python 3.12 and `.devbase` exclusion; `python.ruff` renders `ruff.toml`; `docs.ryl`
 renders `.ryl.toml` with `ryl check .` and `ryl format --check .`, and the other docs components render their configs and
 checks. `task dev:sync` resolves the supplied checkout to manifest `schema_version = 3` with
 `base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-character lowercase commit SHA>" }`
@@ -262,16 +263,31 @@ scanner errors or missing `uv sync`/`cargo fetch --locked` prerequisites. See
 [License policy reference](../reference/license-policy.md) for the canonical unsupported manifest list and exact error
 output.
 
-In CI, the future optional CI pack (not shipped by core in this change) checks out the exact public HTTPS
-`base_source.commit` with no token into a cache/temp directory and passes `--devbase <checkout>` to
-`dev:check`/`dev:sync`; `sync` is permitted only when the recomputed fingerprint matches the manifest, otherwise the
-explicit reviewed update flow is required instead of auto-sync. Hooks and engine commands never fetch the base source or
-configuration over the network.
+In CI, the optional `ci` profile materializes `.github/actions/devbase-setup/action.yml`, which checks out the exact
+public HTTPS `base_source.commit` with no token into a URL+commit keyed cache/temp directory, verifies the commit and
+passes `--devbase <checkout>` to `dev:check`/`dev:sync`. Pinned CI `sync` prints `No changes` or fails closed on
+commit/fingerprint mismatch or drift; otherwise the explicit reviewed update flow is required instead of auto-sync.
+Managed `devbase-*.yml` workflows and the setup action are never hand-edited, project-owned `.github/workflows/ci.yml`
+owns triggers and is never written by sync, and hooks and engine commands never fetch the base source or configuration
+over the network. See [Configure CI](../how-to/configure-ci.md) and [CI reference](../reference/ci.md).
+
+The optional `security` profile is a separate opt-in preset over the check-only `security.secrets` and
+`security.vulnerabilities` components; `core` alone never selects it. It generates only `dev:check-security-secrets`
+(`gitleaks dir . --redact --no-banner --exit-code 1`) and `dev:check-security-vulnerabilities`
+(`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`)
+in `full` only, maps them under `[profile_checks]` in `full` without adding artifacts or hooks, and leaves
+`core.license-policy` and `packs/licenses/` authoritative. Vulnerability scanning needs a pre-populated offline Trivy
+cache (`TRIVY_CACHE_DIR`, provisioned in a separate online step with
+`trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`) and fails closed
+when it is missing; CI integration belongs to `ci-pack`. See [Security profile and checks](../reference/security.md).
 
 ## Next steps
 
-- [Adopt components](../how-to/adopt-components.md) — add or exclude individual components, including `core.license`.
+- [Adopt components](../how-to/adopt-components.md) — add or exclude individual components, including `core.license` and
+  the optional `security` profile.
 - [Choose a license policy](../how-to/choose-license-policy.md) — configure project policy overrides and exceptions.
+- [Security profile and checks](../reference/security.md) — opt-in `security` components, full-only checks and offline
+  Trivy cache prerequisite.
 - [Update the base content](../how-to/update-base.md) and [Manage drift](../how-to/manage-drift.md).
 - Copy the advisory OpenSpec verify workflow (`openspec-verify-change` / `opsx verify`) into your project's
   `AGENTS.md` and OpenSpec closeout: run it before archive, fix CRITICAL findings and record the result. It is
@@ -279,6 +295,7 @@ configuration over the network.
   manage `AGENTS.md`, docs or `openspec/config.yaml`; enable the skill with `openspec config profile` and
   `openspec update` if it is missing. See [Governance](../explanation/governance.md) and
   [Planning rules](../explanation/planning-rules.md).
-- [Reference: components](../reference/components.md), [configuration](../reference/config.md),
+- [Reference: components](../reference/components.md), [stack profiles](../reference/stacks.md),
+  [security](../reference/security.md), [configuration](../reference/config.md),
   [license policy](../reference/license-policy.md), [CLI](../reference/cli.md), [gates](../reference/gates.md) and
   [manifest](../reference/manifest.md).

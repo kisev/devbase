@@ -258,6 +258,8 @@ class OfflineProjectTests(unittest.TestCase):
                     "docs.mdformat",
                     "python.ruff",
                     "python.ty",
+                    "python.uv",
+                    "python.pytest",
                 ],
             )
             self.assertEqual(
@@ -291,6 +293,7 @@ class OfflineProjectTests(unittest.TestCase):
                 ".oxfmtrc.json",
                 ".github/workflows/devbase-fast.yml",
                 ".github/actions/devbase-setup/action.yml",
+                "deny.toml",
             ):
                 self.assertFalse(
                     (project / destination).exists(), f"unselected artifact appeared: {destination}"
@@ -356,6 +359,10 @@ class OfflineProjectTests(unittest.TestCase):
             )
             self.assertNotIn("core.secrets", gates["profile_checks"])
             self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
+            self.assertNotIn("security.secrets", gates["profile_checks"])
+            self.assertNotIn("security.vulnerabilities", gates["profile_checks"])
+            self.assertNotIn("dev:check-security-secrets", gates["full"])
+            self.assertNotIn("dev:check-security-vulnerabilities", gates["full"])
             self.assertNotIn("dev:check-core-license-policy", gates["fast"])
             self.assertIn("dev:check-core-license-policy", gates["pre-push"])
             self.assertIn("dev:check-core-license-policy", gates["full"])
@@ -381,11 +388,13 @@ class OfflineProjectTests(unittest.TestCase):
                         any(variant in block for variant in command_variants(check["command"])),
                         f"{task_name} does not include command {check['command']!r}:\n{block}",
                     )
-            for profile in ("shell", "rust", "node"):
+            for profile in ("shell", "rust", "node", "typescript", "go", "ci", "security"):
                 self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
             managed_lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
             self.assertNotIn("name: license-policy", managed_lefthook)
-            self.assertNotIn("name: uv-lock", managed_lefthook)
+            self.assertIn("name: uv-lock", managed_lefthook)
+            self.assertIn("run: uv lock --check", managed_lefthook)
+            self.assertNotIn("pytest", managed_lefthook.lower())
             self.assertIn("name: ryl-check", managed_lefthook)
             self.assertIn("name: ruff-check", managed_lefthook)
             for text, name in ((managed_taskfile, "taskfile"), (managed_lefthook, "lefthook")):
@@ -430,6 +439,460 @@ class OfflineProjectTests(unittest.TestCase):
             )
             self._assert_ok(files, "git show")
             self.assertIn("notes.txt", files.stdout)
+
+    def test_ci_profile_dogfooding_and_offline_fixture(self) -> None:
+        self.assertTrue(
+            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        )
+        for binary in ("task",):
+            self.assertIsNotNone(
+                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            )
+
+        repo_config = tomllib.loads(
+            (REPO / ".devbase" / "config.toml").read_text(encoding="utf-8")
+        )["devbase"]
+        self.assertEqual(repo_config["profiles"], ["core", "ci"])
+        self.assertEqual(
+            repo_config["components"],
+            [
+                "docs.ryl",
+                "docs.tombi",
+                "docs.markdownlint",
+                "docs.mdformat",
+                "python.ruff",
+                "python.ty",
+            ],
+        )
+        self.assertEqual(repo_config["exclude_components"], [])
+        repo_gates = tomllib.loads((REPO / ".devbase" / "gates.toml").read_text(encoding="utf-8"))
+        expected_ci_mapping = {
+            "ci.actionlint": "dev:check-ci-actionlint",
+            "ci.zizmor": "dev:check-ci-zizmor",
+        }
+        for key, task in expected_ci_mapping.items():
+            self.assertEqual(repo_gates["profile_checks"][key], task)
+            for tier in ("required", "fast", "pre-push", "full"):
+                self.assertIn(task, repo_gates[tier])
+        for absent in (
+            "core.secrets",
+            "core.vulnerabilities",
+            "security.secrets",
+            "security.vulnerabilities",
+        ):
+            self.assertNotIn(absent, repo_gates["profile_checks"])
+        repo_manifest = json.loads(
+            (REPO / ".devbase" / "manifest.json").read_text(encoding="utf-8")
+        )
+        for component in ("ci.actionlint", "ci.zizmor", "ci.github"):
+            self.assertIn(component, repo_manifest["components"])
+        for destination in (
+            ".github/workflows/devbase-fast.yml",
+            ".github/workflows/devbase-pre-push.yml",
+            ".github/workflows/devbase-full.yml",
+            ".github/workflows/devbase-security.yml",
+            ".github/workflows/devbase-docs-site.yml",
+            ".github/actions/devbase-setup/action.yml",
+        ):
+            self.assertIn(destination, repo_manifest["files"])
+            self.assertTrue((REPO / destination).is_file(), f"missing managed {destination}")
+        self.assertNotIn(".github/workflows/ci.yml", repo_manifest["files"])
+        self.assertFalse((REPO / ".github" / "workflows" / "ci.yml").exists())
+        for destination in repo_manifest["files"]:
+            if not destination.startswith(".github/"):
+                continue
+            self.assertTrue(
+                (REPO / destination)
+                .read_text(encoding="utf-8")
+                .startswith("# Managed by DevBase (profile: ci)."),
+                f"{destination} missing managed header",
+            )
+
+        env = self._offline_env()
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".devbase").mkdir()
+            config = "\n".join(
+                [
+                    "[devbase]",
+                    'profiles = ["core", "ci"]',
+                    "components = []",
+                    "exclude_components = []",
+                    f"source = {json.dumps(str(REPO))}",
+                    "extensions = []",
+                    "",
+                    "[license]",
+                    'copyright_holder = "DevBase Offline Test"',
+                    'copyright_year = "2026"',
+                    "",
+                    "[overrides]",
+                    "exclude = []",
+                    "",
+                    "[overrides.paths]",
+                    "ruff = []",
+                    "",
+                ]
+            )
+            (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
+            (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
+            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
+            caller = project / ".github" / "workflows" / "ci.yml"
+            caller.parent.mkdir(parents=True)
+            caller_text = "# project-owned caller\nname: Project CI\n"
+            caller.write_text(caller_text, encoding="utf-8")
+            entries: dict[str, tuple[str, list[str]]] = {}
+            for profile in ("core", "ci"):
+                checks = tomllib.loads(
+                    (REPO / "stacks" / profile / "checks.toml").read_text(encoding="utf-8")
+                )["checks"]
+                for check in checks:
+                    entries[f"{profile}.{check['id']}"] = (
+                        f"dev:check-{profile}-{check['id']}",
+                        list(check["tiers"]),
+                    )
+            write_gates(project, entries)
+
+            sync = run_command(
+                [sys.executable, str(SCRIPT), "sync", "--project", str(project)],
+                cwd=project,
+                env=env,
+            )
+            self._assert_ok(sync, "ci profile sync")
+            manifest = json.loads(
+                (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
+            )
+            for component in ("ci.actionlint", "ci.zizmor", "ci.github"):
+                self.assertIn(component, manifest["components"])
+            for destination in (
+                ".github/workflows/devbase-fast.yml",
+                ".github/workflows/devbase-pre-push.yml",
+                ".github/workflows/devbase-full.yml",
+                ".github/workflows/devbase-security.yml",
+                ".github/workflows/devbase-docs-site.yml",
+                ".github/actions/devbase-setup/action.yml",
+            ):
+                self.assertIn(destination, manifest["files"])
+                self.assertTrue((project / destination).is_file(), destination)
+                self.assertTrue(
+                    (project / destination)
+                    .read_text(encoding="utf-8")
+                    .startswith("# Managed by DevBase (profile: ci)."),
+                    destination,
+                )
+            self.assertNotIn(".github/workflows/ci.yml", manifest["files"])
+            self.assertEqual(caller.read_text(encoding="utf-8"), caller_text)
+            taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            for task_name, command in (
+                ("dev:check-ci-actionlint", "actionlint -no-color -shellcheck= -pyflakes="),
+                (
+                    "dev:check-ci-zizmor",
+                    "zizmor --offline --format plain --no-progress --color never .github/workflows",
+                ),
+            ):
+                block = task_block(taskfile, task_name)
+                self.assertIn(command, block)
+            lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            for job in ("actionlint", "zizmor-workflows", "zizmor-actions"):
+                self.assertIn(f"name: {job}", lefthook)
+            self.assertIn("{staged_files}", lefthook)
+            for text, name in (
+                (taskfile, "taskfile"),
+                (lefthook, "lefthook"),
+                (
+                    (project / ".github" / "actions" / "devbase-setup" / "action.yml").read_text(
+                        encoding="utf-8"
+                    ),
+                    "setup action",
+                ),
+            ):
+                self.assertNotIn("@@", text, f"unrendered placeholder in {name}")
+                self.assertNotIn("http://", text, f"insecure URL in {name}")
+
+            dry_run = run_command(["task", "dev:sync", "--", "--dry-run"], cwd=project, env=env)
+            self._assert_ok(dry_run, "ci profile dry-run")
+            self.assertIn("No changes", dry_run.stdout)
+            check = run_command(["task", "dev:check"], cwd=project, env=env)
+            self._assert_ok(check, "ci profile check")
+            self.assertIn("OK", check.stdout)
+            gates = run_command(
+                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                cwd=project,
+                env=env,
+            )
+            self._assert_ok(gates, "ci profile gates")
+            self.assertEqual(gates.stdout.strip(), "ok")
+
+    def test_expanded_stack_profiles_sync_check_and_node_typescript_collision(self) -> None:
+        self.assertTrue(
+            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        )
+        for binary in ("task",):
+            self.assertIsNotNone(
+                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            )
+
+        env = self._offline_env()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "expanded"
+            (project / ".devbase").mkdir(parents=True)
+            profiles = ["core", "typescript", "rust", "go"]
+            config = "\n".join(
+                [
+                    "[devbase]",
+                    f"profiles = {json.dumps(profiles)}",
+                    "components = []",
+                    "exclude_components = []",
+                    f"source = {json.dumps(str(REPO))}",
+                    "extensions = []",
+                    "",
+                    "[license]",
+                    'copyright_holder = "DevBase Offline Test"',
+                    'copyright_year = "2026"',
+                    "",
+                    "[overrides]",
+                    "exclude = []",
+                    "",
+                    "[overrides.paths]",
+                    'oxlint = ["dist/"]',
+                    'oxfmt = ["dist/"]',
+                    "",
+                ]
+            )
+            (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
+            (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
+            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
+            entries: dict[str, tuple[str, list[str]]] = {}
+            for profile in profiles:
+                checks = tomllib.loads(
+                    (REPO / "stacks" / profile / "checks.toml").read_text(encoding="utf-8")
+                )["checks"]
+                for check in checks:
+                    entries[f"{profile}.{check['id']}"] = (
+                        f"dev:check-{profile}-{check['id']}",
+                        list(check["tiers"]),
+                    )
+            write_gates(project, entries)
+
+            sync = run_command(
+                [sys.executable, str(SCRIPT), "sync", "--project", str(project)],
+                cwd=project,
+                env=env,
+            )
+            self._assert_ok(sync, "expanded profile sync")
+            manifest = json.loads(
+                (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
+            )
+            for component in (
+                "typescript.oxlint",
+                "typescript.oxfmt",
+                "typescript.tsc",
+                "typescript.vitest",
+                "rust.nextest",
+                "rust.deny",
+                "go.fmt",
+                "go.vet",
+                "go.staticcheck",
+                "go.govulncheck",
+            ):
+                self.assertIn(component, manifest["components"])
+            for destination in (".oxlintrc.json", ".oxfmtrc.json", "deny.toml"):
+                self.assertTrue(
+                    (project / destination).is_file(), f"missing rendered {destination}"
+                )
+            self.assertIn("dist/", (project / ".oxlintrc.json").read_text(encoding="utf-8"))
+            deny_text = (project / "deny.toml").read_text(encoding="utf-8")
+            self.assertIn("[bans]", deny_text)
+            self.assertIn("[sources]", deny_text)
+            self.assertNotIn("[licenses]", deny_text)
+            self.assertNotIn("[advisories]", deny_text)
+            taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            for task_name in (
+                "dev:check-typescript-oxlint",
+                "dev:check-typescript-oxfmt-format",
+                "dev:check-typescript-tsc",
+                "dev:check-typescript-vitest",
+                "dev:check-rust-nextest",
+                "dev:check-rust-deny",
+                "dev:check-go-gofmt",
+                "dev:check-go-vet",
+                "dev:check-go-staticcheck",
+                "dev:check-go-govulncheck",
+            ):
+                self.assertIn(f"  {task_name}:\n", taskfile)
+            lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            self.assertIn("name: oxlint", lefthook)
+            self.assertIn("name: gofmt", lefthook)
+            self.assertNotIn("vitest", lefthook.lower())
+            self.assertNotIn("govulncheck", lefthook.lower())
+            self.assertNotIn("nextest", lefthook.lower())
+            self.assertNotIn("cargo deny", lefthook.lower())
+
+            dry_run = run_command(["task", "dev:sync", "--", "--dry-run"], cwd=project, env=env)
+            self._assert_ok(dry_run, "expanded profile dry-run")
+            self.assertIn("No changes", dry_run.stdout)
+            check = run_command(["task", "dev:check"], cwd=project, env=env)
+            self._assert_ok(check, "expanded profile check")
+            self.assertIn("OK", check.stdout)
+            gates = run_command(
+                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                cwd=project,
+                env=env,
+            )
+            self._assert_ok(gates, "expanded profile gates")
+            self.assertEqual(gates.stdout.strip(), "ok")
+
+            # node and typescript collide on .oxlintrc.json/.oxfmtrc.json and fail closed.
+            collision = root / "collision"
+            (collision / ".devbase").mkdir(parents=True)
+            collision_config = config.replace(
+                f"profiles = {json.dumps(profiles)}",
+                'profiles = ["core", "node", "typescript"]',
+            )
+            (collision / ".devbase" / "config.toml").write_text(collision_config, encoding="utf-8")
+            before = sorted(
+                path.relative_to(collision).as_posix()
+                for path in collision.rglob("*")
+                if path.is_file()
+            )
+            failed = run_command(
+                [sys.executable, str(SCRIPT), "sync", "--project", str(collision)],
+                cwd=collision,
+                env=env,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            output = failed.stdout + failed.stderr
+            self.assertIn("collision", output)
+            self.assertIn(".oxlintrc.json", output)
+            self.assertIn(".oxfmtrc.json", output)
+            self.assertIn("node.oxlint", output)
+            self.assertIn("typescript.oxlint", output)
+            after = sorted(
+                path.relative_to(collision).as_posix()
+                for path in collision.rglob("*")
+                if path.is_file()
+            )
+            self.assertEqual(before, after, "collision sync wrote files before failing")
+
+            excluded_config = collision_config.replace(
+                "exclude_components = []",
+                'exclude_components = ["node.oxlint", "node.oxfmt"]',
+            )
+            (collision / ".devbase" / "config.toml").write_text(excluded_config, encoding="utf-8")
+            resolved = run_command(
+                [sys.executable, str(SCRIPT), "sync", "--project", str(collision)],
+                cwd=collision,
+                env=env,
+            )
+            self._assert_ok(resolved, "collision resolution sync")
+            self.assertTrue((collision / ".oxlintrc.json").is_file())
+            self.assertTrue((collision / ".oxfmtrc.json").is_file())
+
+    def test_sync_does_not_manage_agents_docs_or_openspec_config(self) -> None:
+        self.assertTrue(
+            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        )
+        self.assertIsNotNone(
+            shutil.which("task"), "task must be installed for the offline project test"
+        )
+
+        env = self._offline_env()
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".devbase").mkdir()
+            config = "\n".join(
+                [
+                    "[devbase]",
+                    'profiles = ["core"]',
+                    "components = []",
+                    "exclude_components = []",
+                    f"source = {json.dumps(str(REPO))}",
+                    "extensions = []",
+                    "",
+                    "[license]",
+                    'copyright_holder = "DevBase Offline Test"',
+                    'copyright_year = "2026"',
+                    "",
+                    "[overrides]",
+                    "exclude = []",
+                    "",
+                ]
+            )
+            (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
+            (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
+            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
+            entries: dict[str, tuple[str, list[str]]] = {}
+            checks = tomllib.loads(
+                (REPO / "stacks" / "core" / "checks.toml").read_text(encoding="utf-8")
+            )["checks"]
+            for check in checks:
+                entries[f"core.{check['id']}"] = (
+                    f"dev:check-core-{check['id']}",
+                    list(check["tiers"]),
+                )
+            write_gates(project, entries)
+
+            project_owned = {
+                "AGENTS.md": "# Fixture agents\n\nProject-owned agent guidance.\n",
+                "openspec/config.yaml": (
+                    "schema: spec-driven\ncontext: |\n  Project-owned context.\n"
+                ),
+                "docs/README.md": "# Fixture docs\n\nProject-owned docs chooser.\n",
+                "docs/en/README.md": "# Fixture docs (EN)\n",
+                "docs/ru/README.md": "# Fixture docs (RU)\n",
+                "docs/en/explanation/governance.md": "# Fixture governance\n",
+            }
+            for relative, content in project_owned.items():
+                path = project / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            before = {relative: (project / relative).read_bytes() for relative in project_owned}
+
+            sync = run_command(
+                [sys.executable, str(SCRIPT), "sync", "--project", str(project)],
+                cwd=project,
+                env=env,
+            )
+            self._assert_ok(sync, "project-owned fixture sync")
+            manifest_path = project / ".devbase" / "manifest.json"
+            manifest_text = manifest_path.read_text(encoding="utf-8")
+            manifest = json.loads(manifest_text)
+            destinations = set(manifest["files"])
+            self.assertNotIn("AGENTS.md", destinations)
+            self.assertNotIn("openspec/config.yaml", destinations)
+            self.assertFalse(
+                [
+                    destination
+                    for destination in destinations
+                    if destination == "docs" or destination.startswith("docs/")
+                ],
+                "docs/** must not be managed by sync",
+            )
+            self.assertFalse(
+                [
+                    destination
+                    for destination in destinations
+                    if destination == "openspec" or destination.startswith("openspec/")
+                ],
+                "openspec/config.yaml must not be managed by sync",
+            )
+            for relative in project_owned:
+                self.assertEqual(
+                    (project / relative).read_bytes(),
+                    before[relative],
+                    f"sync modified project-owned {relative}",
+                )
+
+            task_check = run_command(["task", "dev:check"], cwd=project, env=env)
+            self._assert_ok(task_check, "project-owned fixture check")
+            self.assertIn("OK", task_check.stdout)
+            for relative in project_owned:
+                self.assertEqual(
+                    (project / relative).read_bytes(),
+                    before[relative],
+                    f"dev:check modified project-owned {relative}",
+                )
+            self.assertEqual(manifest_path.read_text(encoding="utf-8"), manifest_text)
 
     def test_component_selection_materializes_only_selected_component(self) -> None:
         self.assertTrue(
@@ -519,6 +982,7 @@ class OfflineProjectTests(unittest.TestCase):
                 ".oxfmtrc.json",
                 ".github/workflows/devbase-fast.yml",
                 ".github/actions/devbase-setup/action.yml",
+                "deny.toml",
             ):
                 self.assertFalse(
                     (project / destination).exists(),
@@ -580,7 +1044,16 @@ class OfflineProjectTests(unittest.TestCase):
                 "dev:check-docs-mdformat",
             ):
                 self.assertNotIn(task_name, managed_taskfile)
-            for profile in ("shell", "python", "rust", "node"):
+            for profile in (
+                "shell",
+                "python",
+                "rust",
+                "node",
+                "typescript",
+                "go",
+                "ci",
+                "security",
+            ):
                 self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
 
             managed_lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")

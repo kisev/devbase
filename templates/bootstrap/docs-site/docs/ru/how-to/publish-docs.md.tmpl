@@ -1,0 +1,56 @@
+# Публикация сайта документации
+
+**Язык:** [English](../../en/how-to/publish-docs.md) | Русский
+
+Сайт документации публикуется на GitHub Pages через проектный workflow-вызыватель.
+
+## Настройка GitHub Pages
+
+В настройках репозитория выберите GitHub Actions как источник Pages. Проектный вызыватель —
+`.github/workflows/docs.yml`; он запускается при push в `main` и вручную через `workflow_dispatch` и вызывает
+управляемый переиспользуемый workflow `.github/workflows/devbase-docs-site.yml`. Управляемый workflow и
+`.github/actions/devbase-setup/action.yml` поставляются выбранным профилем `ci` (компонент `ci.github`) и
+материализуются локально через DevBase sync. Не редактируйте управляемые workflow и действия вручную.
+
+Вызыватель выдаёт минимальные разрешения задаче `docs-site`:
+
+```yaml
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+```
+
+Верхний уровень управляемого workflow сохраняет `contents: read`; задача сборки использует `contents: read` и
+`pages: read`, а задача публикации выполняется в окружении `github-pages` с `pages: write` и `id-token: write`.
+Задача сборки запускает `actions/configure-pages`, устанавливает зависимости через `npm ci`, собирает сайт командой
+`npm run docs:build` с `VITEPRESS_BASE` из base path Pages, загружает `docs/.vitepress/dist` и публикует артефакт;
+задача публикации возвращает output `page_url`.
+
+## Закрепление действий и workflow
+
+Сторонние GitHub Actions в управляемых workflow закрепляются на неизменяемых полных commit SHA, а не на
+перемещаемых тегах; локальные ссылки `./` на workflow и действия остаются локальными путями. Потребители
+переиспользуемых workflow DevBase и composite action подготовки могут также закреплять их по полному commit SHA;
+не ослабляйте обязательные проверки и не заменяйте управляемые закрепления действий вручную.
+
+## Настройка base path
+
+Сайты проектов GitHub Pages размещаются по пути репозитория. Конфигурация сначала читает `VITEPRESS_BASE` (его
+задаёт `actions/configure-pages` в управляемом workflow), затем `DOCS_BASE`, а по умолчанию использует `/devbase/`.
+Укажите `DOCS_BASE=/` для собственного домена или пользовательского сайта либо переопределите его в конфигурации.
+
+```bash
+DOCS_BASE=/ npm run docs:build
+```
+
+## Проверка перед push
+
+```bash
+task dev:sync
+task dev:check
+task fast
+```
+
+Ссылки на управляемый workflow и действия остаются локальными в репозитории; хуки не загружают DevBase или
+конфигурацию из сети. Необязательный вывод `npm run docs:llms` не является обязательным гейтом публикации.

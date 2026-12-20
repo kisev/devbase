@@ -1,0 +1,135 @@
+# Managed by DevBase (profile: ci). Do not edit by hand; change the
+# template in DevBase and run `task dev:sync`.
+name: DevBase setup
+description: Installs mise, checks out the pinned public DevBase base commit, and verifies files and pinned sync
+inputs:
+  mise-version:
+    description: mise version to install
+    required: false
+    default: "2026.12.11"
+  verify-sync:
+    description: Verify that devbase sync would make no changes
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Install mise and selected toolchain
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      with:
+        version: ${{ inputs.mise-version }}
+        cache: true
+    - name: Resolve pinned public DevBase base source
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import hashlib
+        import json
+        import os
+        import re
+        import sys
+        from pathlib import Path
+
+        canonical_url = "https://github.com/kisev/devbase.git"
+        full_commit = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+        manifest_path = Path(".devbase/manifest.json")
+
+        def fail(message: str) -> None:
+            print(f"error: {message}", file=sys.stderr)
+            raise SystemExit(1)
+
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            fail(
+                "missing .devbase/manifest.json; run an explicit local DevBase sync/update "
+                "to create a schema_version 3 manifest with base_source"
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            fail(f"invalid .devbase/manifest.json: {exc}; run an explicit local DevBase sync/update")
+
+        if not isinstance(data, dict):
+            fail(
+                "invalid .devbase/manifest.json: root must be an object; "
+                "run an explicit local DevBase sync/update"
+            )
+        schema_version = data.get("schema_version")
+        if isinstance(schema_version, bool) or schema_version != 3:
+            fail(
+                "manifest schema_version must be 3 with base_source; legacy or unknown "
+                "provenance requires an explicit local DevBase sync/update"
+            )
+        base_source = data.get("base_source")
+        if not isinstance(base_source, dict):
+            fail(
+                "manifest base_source is missing or malformed; "
+                "run an explicit local DevBase sync/update"
+            )
+        url = base_source.get("url")
+        commit = base_source.get("commit")
+        if not isinstance(url, str) or url != canonical_url:
+            fail(
+                f"manifest base_source.url must be the canonical public HTTPS URL "
+                f"{canonical_url!r} without credentials; run an explicit local DevBase sync/update"
+            )
+        if not isinstance(commit, str) or full_commit.fullmatch(commit) is None:
+            fail(
+                "manifest base_source.commit must be a full 40- or 64-character lowercase "
+                "hexadecimal commit SHA; run an explicit local DevBase sync/update"
+            )
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        github_env = os.environ.get("GITHUB_ENV")
+        if not runner_temp or not github_env:
+            fail("RUNNER_TEMP and GITHUB_ENV must be set by the GitHub Actions runner")
+        cache_key = hashlib.sha256(f"{url}\n{commit}".encode("utf-8")).hexdigest()
+        checkout = Path(runner_temp) / "devbase-base" / cache_key
+        with open(github_env, "a", encoding="utf-8") as env_file:
+            env_file.write(f"DEVBASE_BASE_URL={url}\n")
+            env_file.write(f"DEVBASE_BASE_COMMIT={commit}\n")
+            env_file.write(f"DEVBASE_BASE_CHECKOUT={checkout}\n")
+        print(f"Pinned public DevBase base commit {commit}")
+        PY
+    - name: Check out pinned public DevBase base commit
+      shell: bash
+      run: |
+        set -euo pipefail
+        checkout="$DEVBASE_BASE_CHECKOUT"
+        commit="$DEVBASE_BASE_COMMIT"
+        url="$DEVBASE_BASE_URL"
+        mkdir -p "$(dirname "$checkout")"
+        if [ -d "$checkout/.git" ] && \
+          [ "$(git -C "$checkout" rev-parse HEAD 2>/dev/null || true)" = "$commit" ]; then
+          echo "Reusing cached DevBase base checkout at $commit"
+        else
+          rm -rf "$checkout"
+          mkdir -p "$checkout"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" remote add origin "$url"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" fetch -q --depth=1 \
+            --no-tags origin "$commit"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" checkout -q --detach "$commit"
+        fi
+        actual="$(git -C "$checkout" rev-parse HEAD)"
+        if [ "$actual" != "$commit" ]; then
+          echo "error: DevBase base checkout verification failed: expected $commit, got $actual" >&2
+          exit 1
+        fi
+        echo "Verified DevBase base checkout at $commit"
+    - name: Check managed DevBase files
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 .devbase/devbase.py check --project . --devbase "$DEVBASE_BASE_CHECKOUT"
+    - name: Verify pinned DevBase sync is a no-op
+      if: ${{ inputs.verify-sync == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        output="$(python3 .devbase/devbase.py sync --project . --devbase "$DEVBASE_BASE_CHECKOUT")"
+        printf '%s\n' "$output"
+        if [ "$output" != "No changes" ]; then
+          echo "error: pinned CI sync requires a clean no-op state;" >&2
+          echo "run task dev:sync and commit the reviewed result." >&2
+          exit 1
+        fi

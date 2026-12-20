@@ -1,0 +1,163 @@
+---
+name: devbase
+description: Guide for adopting, syncing, checking, and extending DevBase projects and settled optional packs.
+---
+
+# DevBase
+
+DevBase is a thin shared development baseline for consuming repositories. It provides a centralized component catalog,
+configuration templates, deterministic hooks, an offline standard-library sync/check engine, a task and gate
+contract, and OpenSpec planning rules. It is not an orchestrator and does not replace Paperclip or gitlaw.
+
+The package is tracked in the DevBase repository under `skills/devbase/SKILL.md`. Operators and agents in consuming
+repositories discover or install it with `npx skills` only as an explicit operator-approved action from DevBase.
+Installing the skill does not modify consuming repositories directly and sync never copies skill files into projects.
+The skill is guidance, not a profile, component, sync destination, tool pin or required gate.
+
+## When to use
+
+Use this skill when you:
+
+- adopt or update DevBase in a repository and need the current selection, sync/check and provenance workflow;
+- choose additive profiles or attach/remove individual components in `.devbase/config.toml`;
+- validate gates, planning records, hooks, license policy, tools or optional-pack boundaries;
+- review changes in DevBase or a project generated or launched via DevBase.
+
+Read [Foundation reference](references/foundation.md) for current foundation contracts and
+[Optional packs reference](references/optional-packs.md) for settled stack, CI, security, bootstrap, docs-site, Tauri
+and skill packs. Inspect the current repository before acting: do not assume files from a planned or optional pack
+exist, and never create artifacts that belong to another reviewed change.
+
+## Workflow
+
+1. Read `AGENTS.md`, `openspec/config.yaml` and the active change artifacts before editing. Every behavior change in
+   DevBase goes through `openspec/changes/<name>/` with delta specs, design for shared behavior, tasks and passing
+   `openspec validate --all`.
+2. Inspect `.devbase/config.toml`, `.devbase/manifest.json`, `.devbase/gates.toml`, the root `taskfile.yml` and
+   `lefthook.yml`, and the current catalog in `scripts/devbase.py`. Components are first-class units and profiles are
+   presets over the centralized catalog: core always applies, `profiles` is additive, `components` attaches
+   individual components, and non-mandatory `exclude_components` removes selected ones. `core.sync` and
+   `core.taskfile` are mandatory; unselected components materialize no files, tasks or hooks.
+3. Plan changes with `templates/planning-rules/`: every task declares owned paths, dependencies, contracts,
+   acceptance tests, serialization points and verification; tasks are vertical independently mergeable slices with
+   disjoint parallel write sets and one owner or sequencing for shared and generated files. A small local fix may use
+   the minimal record.
+4. After explicit operator permission, use the offline local sync and check flows. `task dev:sync` is the explicit
+   reviewed update flow that writes only selected managed files and provenance; `task dev:check` writes nothing and
+   fails closed on drift, stale content or outdated provenance (`STALE_BASE`). The engine and hooks never fetch the
+   base source or configuration over the network.
+5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
+   check declared by a selected component in `stacks/<profile>/checks.toml` is generated as
+   `dev:check-<profile>-<id>`, mapped under `[profile_checks]` in `.devbase/gates.toml`, and its mapped task must
+   appear in `full`. Never weaken, drop or bypass a required check.
+6. Verify with relevant offline unit tests, `task fast`, `task pre-push`, `task full` for merge-ready work, and
+   `openspec validate --all`. Run the advisory `openspec-verify-change` (`opsx verify`) before archive, fix CRITICAL
+   findings and record the result; verify is advisory only, is not a required gate or CI step, and never authorizes
+   commit or archive. If the skill is missing, enable it with `openspec config profile` and `openspec update`.
+
+## Current foundation summary
+
+- **Config and selection:** `.devbase/config.toml` supports `profiles`, `components`, `exclude_components`,
+  `source`, `extensions`, `[license] copyright_holder`/`copyright_year`, `[license.policy] allow`/`deny`/exceptions
+  and `[overrides]`. Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`,
+  `ci`, `security`); catalog metadata lives only in `scripts/devbase.py`, checks live in
+  `stacks/<profile>/checks.toml`, and hooks live in
+  `templates/hooks/<component>.yml`. There are no per-profile metadata files; the catalog is centralized.
+- **Manifest and provenance:** `.devbase/manifest.json` uses `schema_version = 3` and records selected `components`,
+  pinned `base_source` with public HTTPS `url = "https://github.com/kisev/devbase.git"` and exact full commit SHA,
+  content-based `base_fingerprint` over selected base inputs, and diagnostic `base_revision` git HEAD only. Moving refs
+  are never stored, and advancing HEAD alone never makes a project stale. Legacy v1/v2 manifests without
+  `base_source` are outdated and require explicit local sync to upgrade; unknown or unsupported versions fail closed
+  naming the manifest path and version. Pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and
+  tree/manifest form a clean no-op (`No changes`).
+- **License pack:** the standalone `packs/licenses/` pack owns the standard-library offline CLI `license_policy.py`,
+  canonical `license-policy.toml` tier table and `LICENSE.tmpl`. Core has no license-specific logic and only renders
+  generic config placeholders from project config. `core.license` is artifact-only MIT using `copyright_holder` and
+  `copyright_year` with no separate SPDX identifier field required or validated. `core.license-policy` runs only in
+  `pre-push` and `full` (not `fast`) with no commit hook, generated as `dev:check-core-license-policy`. Policy tiers,
+  SPDX AND/OR/WITH semantics, explicit overrides/exceptions with reasons and OpenSpec deviations, fail-closed
+  `UNKNOWN`, and fail-closed Bun manifests stay intact; Trivy `0.77.0` is the only scanner.
+- **Tool admission:** every new or retained tool pin needs an explicit backend, a verified permissive/allow-tier
+  license and recorded clean-install and binary start baseline evidence; unit tests alone do not prove readiness.
+  Non-permissive tools are rejected.
+- **Hooks and safety:** hooks are deterministic, file-scoped and offline against local config. No network fetch,
+  remote include or generative LLM/OCR review runs in `pre-commit` or `pre-push`. No secrets belong in files,
+  fixtures, examples, logs or commits; secrets stay only in environment variables. Tests and fixtures run offline
+  without secrets.
+
+## Optional packs summary
+
+Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
+expansion (Python `uv`/pytest, TypeScript on Node LTS `22.24.0` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go
+`gofmt`/`vet`/`staticcheck`/full-only `govulncheck`, and the Bun `NOASSERTION`/LGPL caveat), mandatory CI
+`actionlint` + `zizmor` with managed workflows, setup and release policy, the optional `security` profile with
+full-only redacted gitleaks and offline Trivy, the offline standard-library bootstrap renderer and templates,
+VitePress `1.6.4` bilingual docs-site, Tauri 2 Rust GUI with no Electron and Rune as a future stack, and this
+DevBase skill.
+
+Node LTS `22.24.0` with npm and `package-lock.json` is pinned/default only for the Node-based templates
+(`typescript`, `docs-site` and `tauri-rust-gui`), not for the Python, Rust or Go templates. In bootstrap, the `_common`
+skeleton selects `core` and `ci`, each template overlay adds its selected stack profile and overrides, and the final
+Tauri template selects `core`, `ci`, `rust` and `typescript`. Bun is optional and user-installed only, never the default
+and not pinned: GitHub reports `NOASSERTION` plus statically linked LGPL components, outside the permissive-only rule,
+and Bun manifests fail closed.
+VitePress belongs to the docs-site template without a DevBase core pin. Tauri 2 is the default Rust GUI stack with a
+minimal TypeScript + Vite frontend; Electron is not used, and Rune is a future stack not shipped now.
+
+## Conventional Commits 1.0.0
+
+Every future commit in DevBase and in projects generated or launched via DevBase MUST follow Conventional Commits
+1.0.0:
+
+```text
+<type>[optional scope]: <description>
+```
+
+- Use a type from `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`,
+  with an optional parenthesized scope, for example `feat(sync): ...`.
+- Write a concise English imperative summary in the description (for example `add`, not `added`), with no trailing
+  period; an optional body and footer follow after a blank line.
+- Mark breaking changes with `!` after the type or scope before the colon and/or with a `BREAKING CHANGE:` footer
+  describing the break, for example `feat(api)!: remove legacy flag` or `BREAKING CHANGE: config key renamed`.
+- No secrets: never put secrets, tokens, credentials or private keys in commit messages, files, fixtures, examples or
+  history.
+- No history rewrite: do not amend, rebase or force-push existing commits without explicit operator permission.
+- This is a documented convention copied from `templates/planning-rules/commits.md`; it adds no commit-msg hook,
+  commit lint, CI gate or tool, and existing history is never rewritten.
+
+## Multilingual changelog
+
+Every project in DevBase, consuming repositories and projects generated or launched via DevBase MUST maintain a
+multilingual changelog:
+
+- Keep top-level `changelog/en.md` and `changelog/ru.md` with explicit language-switch links, plus root `CHANGELOG.md`
+  as a language chooser linking both (mirroring `docs/README.md`). New locales add `changelog/<locale>.md` with
+  language-switch links and a chooser entry.
+- Use Keep a Changelog-style sections: `Unreleased`, a version/date heading when released, and `Added`, `Changed`,
+  `Fixed`, `Removed`, `Security` as applicable. Keep section headings consistent across locales and localize entries.
+- For each change with user-visible impact, add concise human-written entries under `Unreleased`. Commit messages
+  follow Conventional Commits 1.0.0, but changelog entries are human-written and never auto-generated.
+- Copy the canonical rule from `templates/planning-rules/changelog.md` for consuming projects; generated projects
+  receive initial `CHANGELOG.md`, `changelog/en.md` and `changelog/ru.md` from the bootstrap `_common` skeleton and
+  inherit the rule through composed `AGENTS.md` core rules.
+- This is a documented convention only: it adds no automatic changelog generator, release tool, hook, task, CI gate,
+  tool pin or new required gate, and existing history is never rewritten.
+
+## Safety and operator boundaries
+
+This skill guides agents; it contains no instruction to mutate anything autonomously. Ask the operator for explicit
+permission before running any mutating command, including `task dev:sync`, conflict resolution or overwrite flows
+such as `task dev:sync -- --resolve overwrite`, bootstrap `render` or `--force`, `npx skills` installation, git
+`commit`, `push` or `tag`, or OpenSpec archive. Any command shown here or in the references is an operator-approved
+workflow action, not an automatic agent action.
+
+- Do not modify consuming repositories such as `vibe`, `gitlaw`, `skills` or others from DevBase; DevBase is the
+  template source and their adoption belongs in their own OpenSpec changes.
+- Do not write secrets, credentials or private keys into files, fixtures, examples, logs or commits; use environment
+  variables only and never print secret values.
+- Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add network
+  fetches or generative LLM/OCR review to hooks or offline tests.
+- Do not modify `AGENTS.md`, docs, root `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml`
+  or `mise.toml` through sync; they remain project-owned.
+- Do not present planned or optional-pack files as existing; inspect the repository and follow the owning OpenSpec
+  change instead.

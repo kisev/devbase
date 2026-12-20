@@ -1,0 +1,14 @@
+import { describe, expect, it } from "vitest";
+
+import { greet, run } from "../src/index";
+
+describe("@@PROJECT_NAME@@ starter", () => {
+  it("greets the default name", () => {
+    expect(run([])).toEqual({ message: "Hello, world!" });
+  });
+
+  it("greets a named argument", () => {
+    expect(run(["DevBase"])).toEqual({ message: "Hello, DevBase!" });
+    expect(greet("  Team  ")).toBe("Hello, Team!");
+  });
+});

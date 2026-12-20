@@ -1,0 +1,26 @@
+// Package app implements the @@PROJECT_NAME@@ command-line behavior.
+package app
+
+import (
+	"flag"
+	"fmt"
+	"io"
+)
+
+// Greeting returns the greeting for name.
+func Greeting(name string) string {
+	return fmt.Sprintf("Hello, %s!", name)
+}
+
+// Run parses command-line arguments with the standard library flag package and
+// writes the greeting to stdout. It returns the process exit code.
+func Run(args []string, stdout io.Writer) int {
+	flags := flag.NewFlagSet("@@PROJECT_NAME@@", flag.ContinueOnError)
+	flags.SetOutput(stdout)
+	name := flags.String("name", "world", "name to greet")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	_, _ = fmt.Fprintln(stdout, Greeting(*name))
+	return 0
+}

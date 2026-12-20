@@ -195,7 +195,12 @@ Recognized root manifests are `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-
 `Cargo.lock`, `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pyproject.toml`, `requirements*.txt`, `go.mod` and `go.sum`.
 Node `package-lock.json` is the primary Node inventory case; `package.json` alongside any supported JavaScript lockfile
 (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`) stays valid and its local identity is
-filtered from inventory. `bun.lock` and `bun.lockb` are unsupported and fail closed.
+filtered from inventory. `bun.lock` and `bun.lockb` are unsupported and fail closed. Bun itself is optional and
+user-installed only: DevBase pins no Bun runtime or tool, and the `NOASSERTION` license reported by GitHub plus
+statically linked LGPL components keeps Bun outside the permissive allow-tier toolchain rule; `package.json` without a
+supported lockfile also fails closed. Use Node LTS with npm and `package-lock.json` instead. The profile `rust.deny`
+component runs `cargo deny --offline check bans sources` with `deny.toml` limited to `[bans]`/`[sources]` and never
+replaces, relaxes or duplicates this license policy gate.
 
 Missing Python/Rust environment metadata does not affect commits or `fast`; it fails `pre-push`/`full` with the explicit
 `uv sync`/`cargo fetch --locked` prerequisite error. It never produces a false green.
@@ -279,6 +284,18 @@ policy violations or `UNKNOWN` findings, unsupported dependency manifests (inclu
 dependency inventory for declaring manifests, invalid config/policy, scanner error, missing Python/Rust environment
 prerequisite, or another fail-closed error. The command never modifies project files. See [CLI](cli.md) for foundation
 subcommands and [Gates](gates.md) for tier mapping.
+
+## Security profile boundary
+
+The optional `security` profile (`security.secrets` and `security.vulnerabilities`) is separate from this license pack
+and does not change `packs/licenses/`, `core.license-policy`, its tiers, overrides, `pre-push`/`full` placement or
+no-hook rule. Security components do not run license scans: `security.vulnerabilities` uses Trivy `0.77.0` with
+`--scanners vuln` only for offline vulnerability scanning, and `--scanners license` plus license pack invocation are
+forbidden in security checks. Trivy `0.77.0` remains the single scanner pin for both separated uses: this pack keeps its
+own license inventory semantics, including Node `package-lock.json`, while the security check never replaces, relaxes,
+duplicates or bypasses `core.license-policy` when it is selected. Security components add no license rules, exceptions,
+hooks, CI workflows or new tool pins; their missing offline vulnerability database fails closed. See
+[Security profile and checks](security.md).
 
 ## Toolchain rule
 

@@ -1,0 +1,60 @@
+# DevBase gate mapping for @@PROJECT_NAME@@.
+# The Rust stack checks keep core/ci mappings and license-policy placement;
+# full remains the mandatory merge gate.
+required = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-core-license-policy",
+  "test",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+]
+
+fast = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-rust-rustfmt",
+]
+
+pre-push = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+]
+
+full = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "test",
+  "dev:check-core-license-policy",
+  "dev:check-rust-rustfmt",
+  "dev:check-rust-clippy",
+  "dev:check-rust-nextest",
+  "dev:check-rust-deny",
+]
+
+[profile_checks]
+"core.sync-check" = "devbase-check"
+"core.lefthook-validate" = "lefthook-validate"
+"core.license-policy" = "dev:check-core-license-policy"
+"ci.actionlint" = "dev:check-ci-actionlint"
+"ci.zizmor" = "dev:check-ci-zizmor"
+"rust.rustfmt" = "dev:check-rust-rustfmt"
+"rust.clippy" = "dev:check-rust-clippy"
+"rust.nextest" = "dev:check-rust-nextest"
+"rust.deny" = "dev:check-rust-deny"

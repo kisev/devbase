@@ -16,3 +16,19 @@ tool = "clippy"
 description = "Lint Rust code with clippy"
 command = "cargo clippy --all-targets --all-features -- -D warnings"
 tiers = ["pre-push", "full"]
+
+[[checks]]
+id = "nextest"
+component = "rust.nextest"
+tool = "cargo-nextest"
+description = "Run Rust tests with cargo-nextest"
+command = "cargo nextest run"
+tiers = ["pre-push", "full"]
+
+[[checks]]
+id = "deny"
+component = "rust.deny"
+tool = "cargo-deny"
+description = "Check Rust dependency bans and sources with cargo-deny"
+command = "cargo deny --offline check bans sources"
+tiers = ["pre-push", "full"]

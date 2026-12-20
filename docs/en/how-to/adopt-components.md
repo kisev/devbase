@@ -2,10 +2,12 @@
 
 **Language:** English | [Русский](../../ru/how-to/adopt-components.md)
 
-Components are the first-class attachable units. Profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`) are
-presets that bundle their profile's components; `core` is always applied. Profiles and components are defined by the
-centralized foundation catalog. Projects select presets with `profiles`, attach individual components with `components`,
-and remove non-mandatory components with `exclude_components` in `.devbase/config.toml`.
+Components are the first-class attachable units. Profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`,
+`typescript`, `go`, `ci`, `security`) are additive presets that bundle their profile's components; `core` is always
+applied.
+Profiles and
+components are defined by the centralized foundation catalog. Projects select presets with `profiles`, attach individual
+components with `components`, and remove non-mandatory components with `exclude_components` in `.devbase/config.toml`.
 
 ## Attach a single component
 
@@ -48,6 +50,67 @@ copyright_year = "2026"
 
 Tombi artifacts, checks and hook jobs are omitted while the other docs components remain. Excluding a mandatory runtime
 component (`core.sync`, `core.taskfile`) or an unknown component fails before writing any file.
+
+## Expanded stack components and collisions
+
+The `python` preset expands to `python.ruff`, `python.ty`, `python.uv` (`uv lock --check` plus a staged-file hook) and
+`python.pytest` (`uv run pytest` in `pre-push`/`full`, no hook). The `rust` preset expands to `rust.rustfmt`,
+`rust.clippy`, `rust.nextest` (`cargo nextest run`) and `rust.deny` (`cargo deny --offline check bans sources` with
+`deny.toml` limited to `[bans]`/`[sources]`; `core.license-policy` remains authoritative). The optional `typescript`
+profile provides `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and `typescript.vitest` on Node LTS
+`22.24.0` with npm as the pinned default; prefer one Oxc stack plus `tsc --noEmit` and Vitest. Bun is optional,
+user-installed and not pinned (`NOASSERTION`/LGPL caveat); `bun.lock`/`bun.lockb` fail closed in license policy. The
+optional `go` profile provides `go.fmt`, `go.vet`, `go.staticcheck` and full-only `go.govulncheck`, preferring the Go
+standard library and `flag` package and documenting the `govulncheck` database/network caveat. Each component is
+individually selectable with `components` and removable with `exclude_components`.
+
+The legacy `node` profile stays unchanged. Because `node.oxlint`/`node.oxfmt` and
+`typescript.oxlint`/`typescript.oxfmt` both materialize `.oxlintrc.json`/`.oxfmtrc.json`, selecting colliding
+components (including `node` plus `typescript`) fails closed before writes with an error naming destination and
+components; resolve it by selecting one profile or excluding a conflicting component. See
+[Stack profiles and preferred dependencies](../reference/stacks.md) for checks, tiers, hooks, pins, backends and
+licenses.
+
+The optional `ci` profile contains `ci.actionlint`, `ci.zizmor` and `ci.github`. Both `actionlint` and `zizmor` checks
+are mandatory in `fast`/`full`, map under `[profile_checks]` as `ci.actionlint`/`ci.zizmor`, pin
+`"aqua:rhysd/actionlint" = "1.7.12"` and `"aqua:zizmorcore/zizmor" = "1.33.1"` (MIT aqua backends) and run
+deterministic offline file-scoped hooks. `ci.github` materializes the managed `devbase-*.yml` workflows and
+`devbase-setup` action; project-owned `.github/workflows/ci.yml` and its triggers remain yours, and managed outputs are
+never hand-edited. `ghalint` is optional guidance only. See the [CI reference](../reference/ci.md).
+
+## Optional security profile
+
+The optional `security` profile adds the check-only `security.secrets` and `security.vulnerabilities` components. It is
+opt-in and `core` alone never selects it; select the preset or individual components explicitly:
+
+```toml
+[devbase]
+profiles = ["core", "security"]
+components = []
+exclude_components = []
+```
+
+After `task dev:sync`, only `dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`) and
+`dev:check-security-vulnerabilities`
+(`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`)
+are generated; both run in `full` only (not `fast`/`pre-push`), map under `[profile_checks]` as `security.secrets` and
+`security.vulnerabilities` and must appear in `full`. They add no artifacts, hooks or duplicate secret hook (the existing
+`core.lefthook` staged `secret-scan` hook remains the only secret hook). `security.vulnerabilities` requires a
+pre-populated offline Trivy cache (`TRIVY_CACHE_DIR`; run
+`trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` in a separate online setup step) and fails closed when
+the database/cache is missing. Exclude one component to remove only its own task and gate
+requirement:
+
+```toml
+[devbase]
+profiles = ["core", "security"]
+components = []
+exclude_components = ["security.secrets"]
+```
+
+Selected `core.license-policy` and `packs/licenses/` remain authoritative and unchanged; security checks never run
+license scans (`--scanners license` is forbidden), invoke the license pack or add new tool pins. See the
+[Security reference](../reference/security.md).
 
 ## Existing license and license policy components
 
@@ -93,11 +156,12 @@ provenance fail-closed without writes. Local explicit `dev:sync` is the reviewed
 files/provenance; pinned CI sync (`--devbase`) fails closed before writes on mismatch or drift and requires a clean
 no-op. An offline manifest-only check is rejected because it cannot detect base drift or recompute the fingerprint.
 
-The future optional CI pack (not shipped by core in this change) resolves the public HTTPS `base_source.url` with no
-token, checks out the exact `base_source.commit` into a cache/temp directory keyed by URL and commit, verifies the
-commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. CI `sync` is permitted only when the recomputed
-fingerprint matches the manifest; a mismatch fails closed and requires the explicit reviewed update flow, not
-auto-sync.
+The optional `ci` profile's `ci.github` component materializes `.github/actions/devbase-setup/action.yml`, which
+resolves the canonical public HTTPS `base_source.url` with no token, checks out the exact full `base_source.commit`
+into a cache/temp directory keyed by URL and commit, verifies the commit, and passes `--devbase <checkout>` to
+`dev:check` and `dev:sync`. Pinned CI `sync` prints exactly `No changes` or fails closed before writes on
+commit/fingerprint mismatch or drift; a mismatch requires the explicit reviewed update flow, not auto-sync, and sync
+never writes project-owned `.github/workflows/ci.yml`.
 
 ## OpenSpec verify workflow guidance
 
@@ -113,8 +177,14 @@ missing, enable it with `openspec config profile` and `openspec update`. Sync do
 Selecting a profile preset is equivalent to selecting all of its components: `core` gives `core.sync`,
 `core.taskfile`, `core.lefthook`, `core.editorconfig`, `core.license` and `core.license-policy`; `docs` gives
 `docs.ryl`, `docs.tombi`, `docs.markdownlint` and `docs.mdformat`; `shell` gives `shell.shellcheck` and `shell.shfmt`;
-`python` gives `python.ruff` and `python.ty`; `rust` gives `rust.rustfmt` and `rust.clippy`; `node` gives only
-`node.oxlint` and `node.oxfmt`, with `oxfmt` as the required formatter. Every required check of a selected component
-must be mapped under `[profile_checks]` in `.devbase/gates.toml`, including
-`"core.license-policy" = "dev:check-core-license-policy"` in `pre-push`/`full`; see
-[Gates reference](../reference/gates.md) and [Components reference](../reference/components.md).
+`python` gives `python.ruff`, `python.ty`, `python.uv` and `python.pytest`; `rust` gives `rust.rustfmt`, `rust.clippy`,
+`rust.nextest` and `rust.deny`; `node` gives only `node.oxlint` and `node.oxfmt`, with `oxfmt` as the required formatter;
+`typescript` gives `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and `typescript.vitest`; `go` gives
+`go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`; `ci` gives `ci.actionlint`, `ci.zizmor` and `ci.github`;
+optional `security` gives check-only `security.secrets` and `security.vulnerabilities` (opt-in, `full`-only checks).
+Every required check of a selected component must be mapped
+under `[profile_checks]` in `.devbase/gates.toml`, including `"core.license-policy" = "dev:check-core-license-policy"`
+in `pre-push`/`full` and every selected stack check in `full`; see [Gates reference](../reference/gates.md),
+[Components reference](../reference/components.md),
+[Stack profiles and preferred dependencies](../reference/stacks.md), the [Security reference](../reference/security.md)
+and the [CI reference](../reference/ci.md).

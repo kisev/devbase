@@ -8,7 +8,7 @@ DevBase развивает себя через OpenSpec, а его `openspec/spe
 
 ## Связь с мета-спецификациями
 
-Возможности DevBase (`profiles`, `sync`, `gates`, `planning-rules`, `governance`, `licenses`) находятся в
+Возможности DevBase (`profiles`, `sync`, `gates`, `planning-rules`, `governance`, `licenses`, `ci`) находятся в
 `openspec/specs/` DevBase. Потребляющий проект хранит собственные `openspec/specs/` для специфичного для проекта поведения
 и НЕ ДОЛЖЕН копировать или дублировать туда общие требования DevBase. Вместо этого проект ссылается на применимую
 возможность DevBase и записывает локальный маппинг и любое намеренное отклонение в собственном OpenSpec-изменении.
@@ -114,10 +114,12 @@ Grant/Syft или экосистемные сканеры лицензий от�
 5. Сопоставьте существующие обязательные проверки в `fast`/`pre-push`/`full` в `.devbase/gates.toml`, сохраняя каждую
    ранее обязательную проверку в `full`, и сопоставьте каждую обязательную проверку выбранного компонента в
    `[profile_checks]` с задачей, запускаемой в `full` (ключи сохраняют вид `<profile>.<check_id>`), включая
-   `"core.license-policy" = "dev:check-core-license-policy"` при выборе компонента. Проверка политики лицензий работает
-   только в `pre-push` и `full`, не в `fast`, и не имеет хука `pre-commit`. Валидация проверяет только проверки
-   выбранных компонентов и падает, называя любую отсутствующую профильную проверку. Запустите `task dev:measure` до и
-   после для повторяемых измерений.
+   `"core.license-policy" = "dev:check-core-license-policy"` при выборе компонента и
+   `"ci.actionlint" = "dev:check-ci-actionlint"`/`"ci.zizmor" = "dev:check-ci-zizmor"` с обеими задачами в
+   `fast`/`full` при выборе необязательного профиля/компонентов `ci`. Проверка политики лицензий работает только в
+   `pre-push` и `full`, не в `fast`, и не имеет хука `pre-commit`. Валидация проверяет только проверки выбранных
+   компонентов и падает, называя любую отсутствующую профильную проверку. Запустите `task dev:measure` до и после для
+   повторяемых измерений.
 6. Установите выбранный toolchain из явных mise backend-пинов в чистом окружении и проверьте запуск каждого выбранного
    бинарника, включая Trivy `0.77.0` (Apache-2.0) для офлайн-инвентаря лицензий. Запишите точные команды, коды выхода и
    длительности в доказательства подключения проекта; unit-тесты сами по себе не доказывают установку или работу
@@ -132,11 +134,18 @@ Grant/Syft или экосистемные сканеры лицензий от�
    находки CRITICAL и запишите результат; verify носит рекомендательный характер и не заменяет тесты, `task full` или
    `openspec validate --all`. Архивируйте изменение проекта только по явной команде оператора.
 
-В CI будущий необязательный CI pack (не поставляемый core в этом изменении) разрешает публичный HTTPS `base_source.url`
-без токена или секрета, делает checkout точно полного `base_source.commit` в каталог `cache/temp` с ключом из
-URL и commit, проверяет commit и передаёт `--devbase <checkout>` в `dev:check` и `dev:sync`. CI-настройка падает
-fail-closed при несовпадении commit или отпечатка. CI `sync` разрешён только когда пересчитанный отпечаток совпадает с
-манифестом; иначе он падает fail-closed и требует явного проверенного процесса обновления вместо auto-sync.
+В CI компонент `ci.github` необязательного профиля `ci` материализует `.github/actions/devbase-setup/action.yml`,
+который разрешает канонический публичный HTTPS `base_source.url` без токена или секрета, проверяет точный полный
+commit, делает checkout `base_source.commit` в каталог `cache/temp` с ключом из URL и commit, проверяет commit и
+передаёт `--devbase <checkout>` в `dev:check` и `dev:sync`. Отсутствующее/legacy/некорректное происхождение и
+несовпадения commit или отпечатка падают fail-closed до записи. Закреплённый CI sync — чистый no-op, печатающий
+`No changes`, либо падает fail-closed до записи; любой дрейф требует явного проверенного процесса обновления вместо
+auto-sync. Управляемые `.github/workflows/devbase-*.yml` и setup action никогда не редактируются вручную, а
+принадлежащий проекту `.github/workflows/ci.yml` и его триггеры никогда не записываются sync. Security workflow требует
+сгенерированные задачи секретов/офлайн-уязвимостей отдельного необязательного профиля security с явной границей кэша
+Trivy и никогда не дублирует `core.license-policy`; docs-site workflow собирает статический вывод Node LTS/npm для
+Pages без пина Bun, core-пина VitePress или серверного runtime. Теги релизов следуют ручной политике неизменяемых полных
+`major.minor.patch` / перемещаемых `major.minor` без префикса `v` и допустимого SHA-пиннинга потребителей.
 
 ## Обновление базового содержимого
 
@@ -166,9 +175,9 @@ DevBase архивирует собственные OpenSpec-изменения 
    delta-спецификации валидируются относительно них.
 3. Архивируйте `base-source` только после того, как `license-policy` архивирован и его `MODIFIED` delta-спецификации
    валидируются относительно архивных требований foundation.
-4. Только после этого принимайте будущие необязательные packs или другие отдельные изменения в порядке зависимостей:
+4. Только после этого принимайте необязательные packs или другие отдельные изменения в порядке зависимостей:
    Go/TypeScript/Python/Rust test tools, CI workflows/composite setup, security, VitePress docs-site, bootstrap, Tauri и
-   `npx skills` — отдельные последующие packs/изменения, не core.
+   `npx skills` — отдельные проверенные packs/изменения, не core.
 
 Не коммитьте и не архивируйте изменение без явной команды оператора. Этот репозиторий остаётся тонким core плюс
 отдельный license pack `packs/licenses/`; не расширяйте core новыми стеками, bootstrap-шаблонами, генерацией docs-site,
@@ -192,7 +201,7 @@ delta-спецификаций и ревью дизайна; небольшие 
 `templates/planning-rules/`, `AGENTS.md` и документации; потребляющие проекты копируют его в собственный `AGENTS.md`
 и OpenSpec-процесс, потому что sync не управляет `AGENTS.md`, документацией или `openspec/config.yaml`.
 
-DevBase применяет dogfooding выбора компонентов: собственный `.devbase/config.toml` выбирает `profiles = ["core"]`,
+DevBase применяет dogfooding выбора компонентов: собственный `.devbase/config.toml` выбирает `profiles = ["core", "ci"]`,
 `components = ["docs.ryl", "docs.tombi", "docs.markdownlint", "docs.mdformat", "python.ruff", "python.ty"]`,
 `exclude_components = []` и self-hosted `source = "."`, не выбирая shell-компоненты, потому что в репозитории нет
 shell-скриптов. Его манифест использует `schema_version = 3` с `base_source`
@@ -212,26 +221,37 @@ pack `packs/licenses/`. Его исходные шаблоны и проверк
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (сопоставляет `core.sync-check`) |
 | `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (сопоставляет `core.lefthook-validate`) |
 | `dev:check-core-license-policy` | `pre-push`, `full` | `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (сопоставляет `core.license-policy`) |
+| `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (сопоставляет `ci.actionlint`) |
+| `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (сопоставляет `ci.zizmor`) |
 | `dev:check-docs-ryl-check` | `fast`, `pre-push`, `full` | `ryl check .` |
 | `dev:check-docs-ryl-format` | `fast`, `pre-push`, `full` | `ryl format --check .` |
 | `dev:check-docs-tombi-lint` | `fast`, `pre-push`, `full` | `tombi lint --offline .` |
 | `dev:check-docs-tombi-format` | `fast`, `pre-push`, `full` | `tombi format --check --offline .` |
 | `dev:check-docs-markdownlint` | `fast`, `pre-push`, `full` | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` |
-| `dev:check-docs-mdformat` | `fast`, `pre-push`, `full` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check` |
+| `dev:check-docs-mdformat` | `fast`, `pre-push`, `full` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` |
 | `dev:check-python-ruff-check` | `fast`, `pre-push`, `full` | `ruff check .` |
 | `dev:check-python-ruff-format` | `fast`, `pre-push`, `full` | `ruff format --check .` |
 | `dev:check-python-ty` | `fast`, `pre-push`, `full` | `ty check .` |
 | `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
-`task fast` — гейт внутреннего цикла и запускает `devbase-check`, `lefthook-validate` и выбранные docs/python-проверки;
-он не запускает проверку политики лицензий. `task pre-push` добавляет unit-тесты, валидацию OpenSpec и
-`dev:check-core-license-policy` к быстрым проверкам, а `task full` — полный гейт перед merge (fast, политика лицензий,
-тесты и валидация OpenSpec) и остаётся обязательным перед merge. Таблица `[profile_checks]` сопоставляет
-`"core.sync-check"` с `devbase-check`, `"core.lefthook-validate"` с `lefthook-validate`, `"core.license-policy"` с
-`dev:check-core-license-policy` и каждую обязательную проверку выбранных docs/python-компонентов с её сгенерированной
-задачей `dev:check-<profile>-<id>`; валидация проверяет только проверки выбранных компонентов, ключи сохраняют вид
-`<profile>.<check_id>`, а каждая сопоставленная задача должна присутствовать в `full`.
+`task fast` — гейт внутреннего цикла и запускает `devbase-check`, `lefthook-validate`, выбранные docs/python-проверки и
+обязательные CI-проверки `dev:check-ci-actionlint`/`dev:check-ci-zizmor`; он не запускает проверку политики лицензий.
+`task pre-push` добавляет unit-тесты, валидацию OpenSpec и `dev:check-core-license-policy` к быстрым проверкам, а
+`task full` — полный гейт перед merge (fast, политика лицензий, тесты и валидация OpenSpec) и остаётся обязательным перед
+merge. Таблица `[profile_checks]` сопоставляет `"core.sync-check"` с `devbase-check`, `"core.lefthook-validate"` с
+`lefthook-validate`, `"core.license-policy"` с `dev:check-core-license-policy`, `"ci.actionlint"` с
+`dev:check-ci-actionlint`, `"ci.zizmor"` с `dev:check-ci-zizmor` и каждую обязательную проверку выбранных
+docs/python-компонентов с её сгенерированной задачей `dev:check-<profile>-<id>`; валидация проверяет только проверки
+выбранных компонентов, ключи сохраняют вид `<profile>.<check_id>`, а каждая сопоставленная задача должна присутствовать
+в `full`.
+
+Англоязычный пакет навыка DevBase лежит в `skills/devbase/SKILL.md` с необязательными справочниками в
+`skills/devbase/references/` и обнаруживается через `npx skills` только как явное действие оператора. Это только
+руководство: оно не добавляет профиль, компонент, место назначения sync, пин инструмента или обязательный гейт.
+Полная проверка `mdformat` для документации и staged-хук исключают `skills/**`, чтобы mdformat 1.0.0 на Python 3.12
+сохранял YAML frontmatter; markdownlint по-прежнему проверяет Markdown, а все обязательные гейты остаются неизменными.
+См. [Навык](../reference/skill.md) и [английскую версию](../../en/reference/skill.md).
 
 DevBase проверяет себя через:
 
@@ -246,23 +266,62 @@ openspec validate --all    # validate all specs and changes
 Перераспределение уровней может переносить проверки в более тяжёлые, но никогда не должно удалять обязательную проверку;
 `full` обязателен перед merge. Никакое LLM/OCR ревью не запускается как блокирующий commit- или push-хук.
 
+## Соглашение о коммитах
+
+Каждый последующий коммит в DevBase и в проектах, сгенерированных или запускаемых через DevBase, следует
+Conventional Commits 1.0.0: `<type>[optional scope]: <description>` с типом `feat`, `fix`, `docs`, `style`,
+`refactor`, `perf`, `test`, `build`, `ci`, `chore` или `revert`; краткое описание в повелительном наклонении на
+английском; необязательные тело/футер; маркер `!` и/или футер `BREAKING CHANGE:` для ломающих изменений; без
+секретов. Правило применяется с момента принятия только к последующим коммитам: существующая история никогда не
+переписывается, а коммиты по-прежнему выполняются только по явной команде оператора. Это документированное
+соглашение, а не новая обязательная задача, хук, CI-проверка или инструмент, и существующие гейты не меняются.
+
+Потребляющие проекты копируют каноническое правило из
+[commits.md](../../../templates/planning-rules/commits.md) в собственный `AGENTS.md` или OpenSpec-процесс;
+сгенерированные проекты получают то же правило через составленные инструкции агентов. Sync не управляет `AGENTS.md`,
+документацией или `openspec/config.yaml`, поэтому этот копируемый фрагмент служит каналом наследования так же, как и
+рекомендованное руководство по verify.
+
+## Мультиязычные журналы изменений
+
+Каждый проект в DevBase, потребляющих репозиториях и проектах, сгенерированных или запускаемых через DevBase, ведёт
+мультиязычный журнал изменений: файлы `changelog/en.md` и `changelog/ru.md` по локалям со ссылками переключения языка,
+а также корневой `CHANGELOG.md` в роли выбора языка со ссылками на оба файла (как `docs/README.md`). Новые локали
+добавляются как `changelog/<locale>.md` со ссылками переключения языка и записью в выборе языка. Файлы журнала
+используют секции в стиле Keep a Changelog (`Unreleased`, версия/дата при релизе, `Added`, `Changed`, `Fixed`,
+`Removed`, `Security`) и требуют краткие написанные вручную записи для видимых пользователю изменений. Сообщения
+коммитов следуют Conventional Commits 1.0.0, но записи журнала никогда не генерируются автоматически и не добавляют
+автоматический генератор, инструмент, хук, задачу, CI-проверку или новый обязательный гейт; существующая история не
+переписывается.
+
+Потребляющие проекты копируют каноническое правило из
+[changelog.md](../../../templates/planning-rules/changelog.md) в собственный `AGENTS.md` или OpenSpec-процесс;
+сгенерированные проекты получают начальные `CHANGELOG.md`, `changelog/en.md` и `changelog/ru.md` из общего скелета
+bootstrap `_common` и наследуют правило через составленные инструкции агентов. Sync не управляет `CHANGELOG.md` и
+`changelog/`. Начальный журнал самого DevBase записывает фундамент и текущие необязательные пакеты в `Unreleased` без
+выдуманных тегов или версий релизов. См. [Журнал изменений](../reference/changelog.md).
+
 ## Базовая линия на основе доказательств
 
 DevBase записывает базовую линию в [Базовую линию](../reference/baseline.md) с точными командами, кодами выхода и
 длительностями реальных запусков, которые должны покрывать каждую обязательную команду выбранных компонентов:
 `ruff check`, `ruff format --check`, `ty check .`, `markdownlint-cli2`, `mdformat --check`, `ryl check .` и
-`ryl format --check .`, `tombi lint`/`tombi format --check`, офлайн-проверку политики лицензий через
+`ryl format --check .`, `tombi lint`/`tombi format --check`, `actionlint -no-color -shellcheck= -pyflakes=` и
+`zizmor --offline --format plain --no-progress --color never .github/workflows` для выбранных CI-проверок,
+офлайн-проверку политики лицензий через
 `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (в `pre-push`/`full`), набор unit-тестов,
 `openspec validate --all`, `lefthook validate` и проверку no-op sync/check (shellcheck/shfmt записываются, когда выбраны
 shell-компоненты). Зелёная базовая линия требует успеха каждой обязательной команды; прохождение unit-тестов само по себе
-не может скрыть провал lint, format, type или license-policy проверки. `ty = "1.5.0"` и `trivy = "0.77.0"` должны быть
-проверены чистой установкой и запуском бинарника до записи базовой линии, а доказательства политики лицензий должны
+не может скрыть провал lint, format, type или license-policy проверки. `ty = "1.5.0"`, `trivy = "0.77.0"` и выбранные
+CI-пины `actionlint` `1.7.12`/`zizmor` `1.33.1` должны быть проверены чистой установкой и запуском бинарника до записи
+базовой линии, а доказательства политики лицензий должны
 записывать исходы allow/deny/unknown/exception, офлайн-предусловия Python/Rust/Node, fail-closed поведение
 неподдерживаемых манифестов (включая `bun.lock`/`bun.lockb`) и лицензию Trivy Apache-2.0.
 
 Выбранный toolchain закреплён явными mise backend-идентификаторами (`"aqua:owenlamont/ryl"`,
-`"npm:markdownlint-cli2"` `0.24.2`, `"pipx:mdformat"` `1.0.0`, `ty = "1.5.0"`, node `22.24.0`, trivy `0.77.0`
-Apache-2.0 и node-profile `npm:*` инструменты) и должен устанавливаться в чистом окружении и запускать каждый выбранный
+`"npm:markdownlint-cli2"` `0.24.2`, `"pipx:mdformat"` `1.0.0`, `"aqua:rhysd/actionlint"` `1.7.12`,
+`"aqua:zizmorcore/zizmor"` `1.33.1`, `ty = "1.5.0"`, node `22.24.0`, trivy `0.77.0` Apache-2.0 и node-profile `npm:*`
+инструменты) и должен устанавливаться в чистом окружении и запускать каждый выбранный
 бинарник. Компонент `docs.markdownlint` управляет `.markdownlint-cli2.jsonc` вместо `.markdownlint.json`, а
 сгенерированный `ty.toml` настраивает проверку типов Python 3.12 и исключает `.devbase/`.
 
@@ -273,8 +332,9 @@ Apache-2.0 и node-profile `npm:*` инструменты) и должен ус�
 1. **Зелёная базовая линия на основе доказательств**: каждая обязательная команда выбранных компонентов имеет
    выполненный результат с кодом выхода и длительностью в [Базовой линии](../reference/baseline.md) — ruff check и
    format, `ty check .`, markdownlint, mdformat, ryl, tombi, проверка license pack в `pre-push`/`full`, тесты
-   (включая тесты схемы/загрузчика/CLI/check/sync base-source и fixture CI-настройки), `openspec validate --all`,
-   `lefthook validate` и проверка sync для текущего выбора `core`/docs/python, плюс shellcheck/shfmt при выборе
+   (включая тесты схемы/загрузчика/CLI/check/sync base-source, CI-профиля/workflow и fixture CI-настройки),
+   `openspec validate --all`, `lefthook validate`, выбранные `actionlint`/`zizmor` проверки и проверка sync для текущего
+   выбора `core`/`ci`/docs/python, плюс shellcheck/shfmt при выборе
    shell-компонентов — и все проходят. Базовая линия записывает dogfooding MIT `LICENSE`, доказательства Trivy
    `0.77.0` Apache-2.0 и исходы политики лицензий allow/deny/unknown/exception плюс поведение
    отсутствующих/неподдерживаемых манифестов, а также доказательства base-source manifest v3, разрешения тегов,

@@ -16,6 +16,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from typing import TypedDict
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "devbase.py"
@@ -31,7 +32,18 @@ def _load_devbase_module():
 
 DEVBASE = _load_devbase_module()
 
-FIXTURE_PROFILES = ("core", "docs", "shell", "python", "rust", "node")
+FIXTURE_PROFILES = (
+    "core",
+    "docs",
+    "shell",
+    "python",
+    "rust",
+    "node",
+    "ci",
+    "security",
+    "typescript",
+    "go",
+)
 FIXTURE_PROFILE_COMPONENTS = {
     "core": (
         "core.sync",
@@ -43,9 +55,18 @@ FIXTURE_PROFILE_COMPONENTS = {
     ),
     "docs": ("docs.ryl", "docs.tombi", "docs.markdownlint", "docs.mdformat"),
     "shell": ("shell.shellcheck", "shell.shfmt"),
-    "python": ("python.ruff", "python.ty"),
-    "rust": ("rust.rustfmt", "rust.clippy"),
+    "python": ("python.ruff", "python.ty", "python.uv", "python.pytest"),
+    "rust": ("rust.rustfmt", "rust.clippy", "rust.nextest", "rust.deny"),
     "node": ("node.oxlint", "node.oxfmt"),
+    "ci": ("ci.actionlint", "ci.zizmor", "ci.github"),
+    "security": ("security.secrets", "security.vulnerabilities"),
+    "typescript": (
+        "typescript.oxlint",
+        "typescript.oxfmt",
+        "typescript.tsc",
+        "typescript.vitest",
+    ),
+    "go": ("go.fmt", "go.vet", "go.staticcheck", "go.govulncheck"),
 }
 
 
@@ -93,8 +114,15 @@ TEMPLATES = {
     ),
     "stacks/rust/files/rustfmt.toml.tmpl": 'edition = "2024"\n',
     "stacks/rust/files/clippy.toml.tmpl": "warn-unused = true\n",
+    "stacks/rust/files/deny.toml.tmpl": '[bans]\nmultiple-versions = "warn"\n',
     "stacks/node/files/.oxlintrc.json.tmpl": ('{\n  "ignore": [@@IGNORE_JSON:oxlint@@]\n}\n'),
     "stacks/node/files/.oxfmtrc.json.tmpl": ('{\n  "ignore": [@@IGNORE_JSON:oxfmt@@]\n}\n'),
+    "stacks/typescript/files/.oxlintrc.json.tmpl": (
+        '{\n  "typescript": true,\n  "ignore": [@@IGNORE_JSON:oxlint@@]\n}\n'
+    ),
+    "stacks/typescript/files/.oxfmtrc.json.tmpl": (
+        '{\n  "typescript": true,\n  "ignore": [@@IGNORE_JSON:oxfmt@@]\n}\n'
+    ),
     "templates/hooks/docs.ryl.yml": (
         "- name: ryl-check\n"
         "  glob: '**/*.toml'\n"
@@ -119,8 +147,30 @@ TEMPLATES = {
         "- name: shfmt\n  glob: '**/*.sh'\n  run: shfmt -d {staged_files}\n"
     ),
     "templates/hooks/python.ruff.yml": "- name: ruff\n  glob: '**/*.py'\n",
+    "templates/hooks/python.uv.yml": "- name: uv-lock\n  glob: '**/*.toml'\n",
     "templates/hooks/rust.rustfmt.yml": "- name: rustfmt\n  glob: '**/*.rs'\n",
     "templates/hooks/node.oxlint.yml": "- name: oxlint\n  glob: '**/*.js'\n",
+    "templates/hooks/typescript.oxlint.yml": "- name: oxlint\n  glob: '**/*.ts'\n",
+    "templates/hooks/go.fmt.yml": "- name: gofmt\n  glob: '**/*.go'\n",
+    "templates/hooks/ci.actionlint.yml": (
+        "- name: actionlint\n"
+        "  glob: '.github/workflows/*.{yml,yaml}'\n"
+        "  run: actionlint -no-color -shellcheck= -pyflakes= {staged_files}\n"
+    ),
+    "templates/hooks/ci.zizmor.yml": (
+        "- name: zizmor-workflows\n"
+        "  glob: '.github/workflows/*.{yml,yaml}'\n"
+        "  run: zizmor --offline --format plain --no-progress --color never {staged_files}\n"
+        "- name: zizmor-actions\n"
+        "  glob: '.github/actions/*/action.yml'\n"
+        "  run: zizmor --offline --format plain --no-progress --color never {staged_files}\n"
+    ),
+    "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl": "name: DevBase fast\n",
+    "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl": "name: DevBase pre-push\n",
+    "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl": "name: DevBase full\n",
+    "stacks/ci/files/.github/workflows/devbase-security.yml.tmpl": "name: DevBase security\n",
+    "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl": "name: DevBase docs site\n",
+    "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl": ("name: DevBase setup\n"),
     "core/tools.toml": (
         'schema_version = 1\n\n[tools]\ntask = "3.55.0"\nruff = "0.17.8"\nlefthook = "2.3.3"\n'
     ),
@@ -233,6 +283,22 @@ CHECK_FIXTURES = {
         'description = "Type-check Python sources with ty"\n'
         'command = "ty check ."\n'
         'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "uv-lock"\n'
+        'component = "python.uv"\n'
+        'tool = "uv"\n'
+        'description = "Check Python dependency lockfile with uv"\n'
+        'command = "uv lock --check"\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "pytest"\n'
+        'component = "python.pytest"\n'
+        'tool = "pytest"\n'
+        'description = "Run Python tests with pytest"\n'
+        'command = "uv run pytest"\n'
+        'tiers = ["pre-push", "full"]\n'
     ),
     "rust": (
         "[[checks]]\n"
@@ -249,6 +315,22 @@ CHECK_FIXTURES = {
         'tool = "clippy"\n'
         'description = "Lint Rust sources with clippy"\n'
         'command = "cargo clippy --all-targets --all-features -- -D warnings"\n'
+        'tiers = ["pre-push", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "nextest"\n'
+        'component = "rust.nextest"\n'
+        'tool = "cargo-nextest"\n'
+        'description = "Run Rust tests with cargo nextest"\n'
+        'command = "cargo nextest run"\n'
+        'tiers = ["pre-push", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "deny"\n'
+        'component = "rust.deny"\n'
+        'tool = "cargo-deny"\n'
+        'description = "Check Rust bans and sources with cargo-deny"\n'
+        'command = "cargo deny --offline check bans sources"\n'
         'tiers = ["pre-push", "full"]\n'
     ),
     "node": (
@@ -268,6 +350,107 @@ CHECK_FIXTURES = {
         'command = "oxfmt --check ."\n'
         'tiers = ["fast", "pre-push", "full"]\n'
         "\n"
+    ),
+    "ci": (
+        "[[checks]]\n"
+        'id = "actionlint"\n'
+        'component = "ci.actionlint"\n'
+        'tool = "actionlint"\n'
+        'description = "Lint GitHub Actions workflow YAML with actionlint"\n'
+        'command = "actionlint -no-color -shellcheck= -pyflakes="\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "zizmor"\n'
+        'component = "ci.zizmor"\n'
+        'tool = "zizmor"\n'
+        'description = "Audit GitHub Actions workflow YAML offline with zizmor"\n'
+        'command = "zizmor --offline --format plain --no-progress --color never .github/workflows"\n'
+        'tiers = ["fast", "full"]\n'
+    ),
+    "security": (
+        "[[checks]]\n"
+        'id = "secrets"\n'
+        'component = "security.secrets"\n'
+        'tool = "gitleaks"\n'
+        'description = "Scan repository files for secrets with gitleaks"\n'
+        'command = "gitleaks dir . --redact --no-banner --exit-code 1"\n'
+        'tiers = ["full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "vulnerabilities"\n'
+        'component = "security.vulnerabilities"\n'
+        'tool = "trivy"\n'
+        'description = "Scan filesystem dependencies for vulnerabilities with Trivy offline"\n'
+        'command = "trivy fs --scanners vuln --offline-scan --skip-db-update '
+        '--skip-check-update --skip-version-check --exit-code 1 ."\n'
+        'tiers = ["full"]\n'
+    ),
+    "typescript": (
+        "[[checks]]\n"
+        'id = "oxlint"\n'
+        'component = "typescript.oxlint"\n'
+        'tool = "oxlint"\n'
+        'description = "Lint TypeScript sources with oxlint"\n'
+        'command = "oxlint ."\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "oxfmt-format"\n'
+        'component = "typescript.oxfmt"\n'
+        'tool = "oxfmt"\n'
+        'description = "Check TypeScript formatting with oxfmt"\n'
+        'command = "oxfmt --check ."\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "tsc"\n'
+        'component = "typescript.tsc"\n'
+        'tool = "tsc"\n'
+        'description = "Type-check TypeScript sources"\n'
+        'command = "tsc --noEmit"\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "vitest"\n'
+        'component = "typescript.vitest"\n'
+        'tool = "vitest"\n'
+        'description = "Run TypeScript tests with Vitest"\n'
+        'command = "vitest run"\n'
+        'tiers = ["pre-push", "full"]\n'
+    ),
+    "go": (
+        "[[checks]]\n"
+        'id = "gofmt"\n'
+        'component = "go.fmt"\n'
+        'tool = "go"\n'
+        'description = "Check Go formatting"\n'
+        'command = "test -z \\"$(gofmt -l .)\\""\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "vet"\n'
+        'component = "go.vet"\n'
+        'tool = "go"\n'
+        'description = "Vet Go sources"\n'
+        'command = "go vet ./..."\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "staticcheck"\n'
+        'component = "go.staticcheck"\n'
+        'tool = "staticcheck"\n'
+        'description = "Run staticcheck on Go sources"\n'
+        'command = "staticcheck ./..."\n'
+        'tiers = ["fast", "full"]\n'
+        "\n"
+        "[[checks]]\n"
+        'id = "govulncheck"\n'
+        'component = "go.govulncheck"\n'
+        'tool = "govulncheck"\n'
+        'description = "Check Go vulnerabilities with govulncheck"\n'
+        'command = "govulncheck ./..."\n'
+        'tiers = ["full"]\n'
     ),
 }
 
@@ -473,9 +656,47 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("    - name: ryl-check", hook_text)
         self.assertIn("    - name: ruff", hook_text)
         self.assertNotIn("shellcheck", hook_text)
+        self.assertIn("--exclude 'skills/**'", taskfile)
+        self.assertIn("mdformat --check --exclude 'skills/**' {staged_files}", hook_text)
+
+    def test_security_profile_is_opt_in_and_core_only_is_free_of_security(self) -> None:
+        source = self.make_source()
+        core_project = self.make_project(
+            self.make_config(source, profiles=["core"]), name="core-only"
+        )
+        proc = self.run_cli("sync", project=core_project, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        manifest = json.loads((core_project / ".devbase/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["profiles"], ["core"])
+        for component in ("security.secrets", "security.vulnerabilities"):
+            self.assertNotIn(component, manifest["components"])
+        taskfile = (core_project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertNotIn("dev:check-security-", taskfile)
+        mapping = self.check_mapping(source, ["core"])
+        for key in ("security.secrets", "security.vulnerabilities"):
+            self.assertNotIn(key, mapping)
+
+        security_project = self.make_project(
+            self.make_config(source, profiles=["core", "security"]), name="security-preset"
+        )
+        proc = self.run_cli("sync", project=security_project, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        manifest = json.loads(
+            (security_project / ".devbase/manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["profiles"], ["core", "security"])
+        self.assertIn("security.secrets", manifest["components"])
+        self.assertIn("security.vulnerabilities", manifest["components"])
+        taskfile = (security_project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("\n  dev:check-security-secrets:\n", taskfile)
+        self.assertIn("\n  dev:check-security-vulnerabilities:\n", taskfile)
+        mapping = self.check_mapping(source, ["core", "security"])
+        self.assertEqual(mapping["security.secrets"], "dev:check-security-secrets")
+        self.assertEqual(mapping["security.vulnerabilities"], "dev:check-security-vulnerabilities")
+        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
 
     def test_centralized_catalog_and_pack_artifacts(self) -> None:
-        expected_profiles = ("core", "docs", "shell", "python", "rust", "node")
+        expected_profiles = FIXTURE_PROFILES
         expected_components = tuple(
             component
             for profile in expected_profiles
@@ -487,9 +708,131 @@ class DevbaseCoreTests(unittest.TestCase):
         for component in expected_components:
             self.assertEqual(DEVBASE.COMPONENT_PROFILE[component], component.split(".", 1)[0])
             self.assertIn(component, DEVBASE.COMPONENT_TOOLS)
+        expected_component_tools = {
+            "python.uv": ("uv",),
+            "python.pytest": ("pytest",),
+            "typescript.oxlint": ("oxlint",),
+            "typescript.oxfmt": ("oxfmt",),
+            "typescript.tsc": ("tsc",),
+            "typescript.vitest": ("vitest",),
+            "rust.nextest": ("cargo-nextest",),
+            "rust.deny": ("cargo-deny",),
+            "go.fmt": ("go",),
+            "go.vet": ("go",),
+            "go.staticcheck": ("staticcheck",),
+            "go.govulncheck": ("govulncheck",),
+            "ci.actionlint": ("actionlint",),
+            "ci.zizmor": ("zizmor",),
+            "ci.github": ("github-actions",),
+            "security.secrets": ("gitleaks",),
+            "security.vulnerabilities": ("trivy",),
+        }
+        for component, tools in expected_component_tools.items():
+            with self.subTest(component=component):
+                self.assertEqual(DEVBASE.COMPONENT_TOOLS[component], tools)
         self.assertFalse(hasattr(DEVBASE, "load_catalog"))
         self.assertNotIn("core.secrets", DEVBASE.COMPONENTS)
         self.assertNotIn("core.vulnerabilities", DEVBASE.COMPONENTS)
+        self.assertIn("security.secrets", DEVBASE.COMPONENTS)
+        self.assertIn("security.vulnerabilities", DEVBASE.COMPONENTS)
+        self.assertEqual(DEVBASE.COMPONENT_TOOLS["security.secrets"], ("gitleaks",))
+        self.assertEqual(DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"], ("trivy",))
+        self.assertIn("gitleaks", DEVBASE.ALL_TOOLS)
+        self.assertIn("gitleaks", DEVBASE.REQUIRED_TOOLS)
+        security_artifacts = [
+            artifact for artifact in DEVBASE.CATALOG if artifact.component.startswith("security.")
+        ]
+        self.assertEqual(security_artifacts, [])
+        self.assertFalse((REPO_ROOT / "templates" / "hooks" / "security.secrets.yml").exists())
+        self.assertFalse(
+            (REPO_ROOT / "templates" / "hooks" / "security.vulnerabilities.yml").exists()
+        )
+        new_artifact_components = {
+            "typescript.oxlint": (
+                "stacks/typescript/files/.oxlintrc.json.tmpl",
+                ".oxlintrc.json",
+                "oxlint",
+            ),
+            "typescript.oxfmt": (
+                "stacks/typescript/files/.oxfmtrc.json.tmpl",
+                ".oxfmtrc.json",
+                "oxfmt",
+            ),
+            "rust.deny": (
+                "stacks/rust/files/deny.toml.tmpl",
+                "deny.toml",
+                "cargo-deny",
+            ),
+        }
+        for component, (source, destination, tool) in new_artifact_components.items():
+            artifacts = [
+                artifact for artifact in DEVBASE.CATALOG if artifact.component == component
+            ]
+            self.assertEqual(len(artifacts), 1, component)
+            self.assertEqual(artifacts[0].profile, component.split(".", 1)[0])
+            self.assertEqual(artifacts[0].source, source)
+            self.assertEqual(artifacts[0].destination, destination)
+            self.assertEqual(artifacts[0].tool, tool)
+            self.assertFalse(artifacts[0].raw)
+        artifact_components = {artifact.component for artifact in DEVBASE.CATALOG}
+        for component in (
+            "python.uv",
+            "python.pytest",
+            "typescript.tsc",
+            "typescript.vitest",
+            "rust.nextest",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+        ):
+            self.assertNotIn(component, artifact_components)
+        ci_github_artifacts = {
+            (artifact.source, artifact.destination, artifact.tool, artifact.raw)
+            for artifact in DEVBASE.CATALOG
+            if artifact.component == "ci.github"
+        }
+        self.assertEqual(
+            ci_github_artifacts,
+            {
+                (
+                    "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
+                    ".github/workflows/devbase-fast.yml",
+                    "github-actions",
+                    False,
+                ),
+                (
+                    "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl",
+                    ".github/workflows/devbase-pre-push.yml",
+                    "github-actions",
+                    False,
+                ),
+                (
+                    "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl",
+                    ".github/workflows/devbase-full.yml",
+                    "github-actions",
+                    False,
+                ),
+                (
+                    "stacks/ci/files/.github/workflows/devbase-security.yml.tmpl",
+                    ".github/workflows/devbase-security.yml",
+                    "github-actions",
+                    False,
+                ),
+                (
+                    "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl",
+                    ".github/workflows/devbase-docs-site.yml",
+                    "github-actions",
+                    False,
+                ),
+                (
+                    "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
+                    ".github/actions/devbase-setup/action.yml",
+                    "github-actions",
+                    False,
+                ),
+            },
+        )
         license_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "core.license"
         ]
@@ -1014,47 +1357,67 @@ class DevbaseCoreTests(unittest.TestCase):
 
     def test_profile_preset_is_equivalent_to_its_components(self) -> None:
         source = self.make_source()
-        preset = self.make_project(
-            self.make_config(source, profiles=["core", "python"]), name="preset"
-        )
-        explicit = self.make_project(
-            self.make_config(
-                source,
-                profiles=["core"],
-                components=["python.ty", "python.ruff"],
+        preset_components = {
+            "python": ("python.ruff", "python.ty", "python.uv", "python.pytest"),
+            "rust": ("rust.rustfmt", "rust.clippy", "rust.nextest", "rust.deny"),
+            "security": ("security.secrets", "security.vulnerabilities"),
+            "typescript": (
+                "typescript.oxlint",
+                "typescript.oxfmt",
+                "typescript.tsc",
+                "typescript.vitest",
             ),
-            name="explicit",
-        )
-        for project in (preset, explicit):
-            proc = self.run_cli("sync", project=project, source=source)
-            self.assertEqual(proc.returncode, 0, self.combined(proc))
-
+            "go": ("go.fmt", "go.vet", "go.staticcheck", "go.govulncheck"),
+            "node": ("node.oxlint", "node.oxfmt"),
+            "ci": ("ci.actionlint", "ci.zizmor", "ci.github"),
+        }
         excluded_paths = {".devbase/manifest.json", ".devbase/config.toml"}
-        preset_snapshot = {
-            key: value[1]
-            for key, value in self.snapshot(preset).items()
-            if key not in excluded_paths
-        }
-        explicit_snapshot = {
-            key: value[1]
-            for key, value in self.snapshot(explicit).items()
-            if key not in excluded_paths
-        }
-        self.assertEqual(preset_snapshot, explicit_snapshot)
+        for profile, components in preset_components.items():
+            with self.subTest(profile=profile):
+                preset = self.make_project(
+                    self.make_config(source, profiles=["core", profile]),
+                    name=f"preset-{profile}",
+                )
+                explicit = self.make_project(
+                    self.make_config(
+                        source,
+                        profiles=["core"],
+                        components=list(reversed(components)),
+                    ),
+                    name=f"explicit-{profile}",
+                )
+                for project in (preset, explicit):
+                    proc = self.run_cli("sync", project=project, source=source)
+                    self.assertEqual(proc.returncode, 0, self.combined(proc))
 
-        preset_manifest = json.loads(
-            (preset / ".devbase/manifest.json").read_text(encoding="utf-8")
-        )
-        explicit_manifest = json.loads(
-            (explicit / ".devbase/manifest.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-        self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-        self.assertEqual(preset_manifest["base_fingerprint"], explicit_manifest["base_fingerprint"])
-        self.assertEqual(
-            self.check_mapping(source, ["core", "python"]),
-            self.check_mapping(source, ["core"], components=["python.ruff", "python.ty"]),
-        )
+                preset_snapshot = {
+                    key: value[1]
+                    for key, value in self.snapshot(preset).items()
+                    if key not in excluded_paths
+                }
+                explicit_snapshot = {
+                    key: value[1]
+                    for key, value in self.snapshot(explicit).items()
+                    if key not in excluded_paths
+                }
+                self.assertEqual(preset_snapshot, explicit_snapshot)
+
+                preset_manifest = json.loads(
+                    (preset / ".devbase/manifest.json").read_text(encoding="utf-8")
+                )
+                explicit_manifest = json.loads(
+                    (explicit / ".devbase/manifest.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
+                self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
+                self.assertEqual(
+                    preset_manifest["base_fingerprint"],
+                    explicit_manifest["base_fingerprint"],
+                )
+                self.assertEqual(
+                    self.check_mapping(source, ["core", profile]),
+                    self.check_mapping(source, ["core"], components=list(components)),
+                )
 
     def test_exclude_components_omits_tombi_and_keeps_other_docs(self) -> None:
         source = self.make_source()
@@ -1314,7 +1677,17 @@ class DevbaseCoreTests(unittest.TestCase):
 
     def test_render_and_manifest_are_deterministic_and_round_trip(self) -> None:
         source = self.make_source()
-        all_profiles = ["core", "docs", "shell", "python", "rust", "node"]
+        all_profiles = [
+            "core",
+            "docs",
+            "shell",
+            "python",
+            "rust",
+            "ci",
+            "security",
+            "typescript",
+            "go",
+        ]
         p1 = self.make_project(self.make_config(source, profiles=all_profiles), name="project-1")
         p2 = self.make_project(self.make_config(source, profiles=all_profiles), name="project-2")
 
@@ -1344,7 +1717,12 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(len(manifest["base_fingerprint"]), 64)
         int(manifest["base_fingerprint"], 16)
         self.assertEqual(manifest["profiles"], all_profiles)
-        self.assertEqual(manifest["components"], list(DEVBASE.COMPONENTS))
+        expected_components = [
+            component
+            for component in DEVBASE.COMPONENTS
+            if DEVBASE.COMPONENT_PROFILE[component] in all_profiles
+        ]
+        self.assertEqual(manifest["components"], expected_components)
         for destination, entry in manifest["files"].items():
             self.assertEqual(set(entry), {"source", "profile", "tool", "sha256"})
             content = (p1 / destination).read_bytes()
@@ -1701,8 +2079,12 @@ class DevbaseCoreTests(unittest.TestCase):
             "dev:check-python-ruff-check:",
             "dev:check-python-ruff-format:",
             "dev:check-python-ty:",
+            "dev:check-python-uv-lock:",
+            "dev:check-python-pytest:",
             "dev:check-rust-rustfmt:",
             "dev:check-rust-clippy:",
+            "dev:check-rust-nextest:",
+            "dev:check-rust-deny:",
         ):
             self.assertIn(f"\n  {nested_task}\n", taskfile)
         for command in (
@@ -1710,19 +2092,38 @@ class DevbaseCoreTests(unittest.TestCase):
             '      - "ruff check ."',
             '      - "ruff format --check ."',
             '      - "ty check ."',
+            '      - "uv lock --check"',
+            '      - "uv run pytest"',
             '      - "cargo clippy --all-targets --all-features -- -D warnings"',
+            '      - "cargo nextest run"',
+            '      - "cargo deny --offline check bans sources"',
             '    dir: "{{.ROOT_DIR}}"',
         ):
             self.assertIn(command, taskfile)
         self.assertNotIn("dev:check-docs-", taskfile)
         self.assertNotIn("dev:check-node-", taskfile)
+        self.assertNotIn("dev:check-typescript-", taskfile)
+        self.assertNotIn("dev:check-go-", taskfile)
         self.assertNotIn("mypy", taskfile)
         self.assertNotIn("@@PROFILE_CHECK_TASKS@@", taskfile)
         self.assertLess(
             taskfile.index("dev:check-python-ruff-check:"), taskfile.index("dev:check-python-ty:")
         )
         self.assertLess(
+            taskfile.index("dev:check-python-ty:"), taskfile.index("dev:check-python-uv-lock:")
+        )
+        self.assertLess(
+            taskfile.index("dev:check-python-uv-lock:"),
+            taskfile.index("dev:check-python-pytest:"),
+        )
+        self.assertLess(
             taskfile.index("dev:check-rust-rustfmt:"), taskfile.index("dev:check-rust-clippy:")
+        )
+        self.assertLess(
+            taskfile.index("dev:check-rust-clippy:"), taskfile.index("dev:check-rust-nextest:")
+        )
+        self.assertLess(
+            taskfile.index("dev:check-rust-nextest:"), taskfile.index("dev:check-rust-deny:")
         )
 
     def test_node_components_are_oxlint_and_oxfmt(self) -> None:
@@ -1749,6 +2150,16 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         self.assertIn(".oxlintrc.json", manifest["files"])
         self.assertIn(".oxfmtrc.json", manifest["files"])
+        self.assertEqual(
+            manifest["files"][".oxlintrc.json"]["source"],
+            "stacks/node/files/.oxlintrc.json.tmpl",
+        )
+        self.assertEqual(
+            manifest["files"][".oxfmtrc.json"]["source"],
+            "stacks/node/files/.oxfmtrc.json.tmpl",
+        )
+        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assertIn("name: oxlint", hook_text)
 
         self.write_config(
             project,
@@ -1771,6 +2182,383 @@ class DevbaseCoreTests(unittest.TestCase):
         mapping = self.check_mapping(source, ["core", "node"], exclude_components=["node.oxfmt"])
         self.assertNotIn("node.oxfmt", mapping)
         self.assertIn("node.oxlint", mapping)
+
+    def test_expanded_stack_checks_artifacts_hooks_and_gates(self) -> None:
+        source = self.make_source()
+        profiles = ["core", "python", "rust", "typescript", "go"]
+        project = self.make_project(
+            self.make_config(source, profiles=profiles), name="expanded-stack"
+        )
+        proc = self.run_cli("sync", project=project, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+
+        for present in (
+            ".oxlintrc.json",
+            ".oxfmtrc.json",
+            "deny.toml",
+        ):
+            self.assertTrue((project / present).is_file(), present)
+        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        for task_name in (
+            "dev:check-python-uv-lock:",
+            "dev:check-python-pytest:",
+            "dev:check-rust-nextest:",
+            "dev:check-rust-deny:",
+            "dev:check-typescript-oxlint:",
+            "dev:check-typescript-oxfmt-format:",
+            "dev:check-typescript-tsc:",
+            "dev:check-typescript-vitest:",
+            "dev:check-go-gofmt:",
+            "dev:check-go-vet:",
+            "dev:check-go-staticcheck:",
+            "dev:check-go-govulncheck:",
+            "dev:check-core-license-policy:",
+        ):
+            self.assertIn(f"\n  {task_name}\n", taskfile)
+        for command in (
+            '      - "uv lock --check"',
+            '      - "uv run pytest"',
+            '      - "cargo nextest run"',
+            '      - "cargo deny --offline check bans sources"',
+            '      - "oxlint ."',
+            '      - "oxfmt --check ."',
+            '      - "tsc --noEmit"',
+            '      - "vitest run"',
+            '      - "test -z \\"$(gofmt -l .)\\""',
+            '      - "go vet ./..."',
+            '      - "staticcheck ./..."',
+            '      - "govulncheck ./..."',
+        ):
+            self.assertIn(command, taskfile)
+
+        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        for hook_name in ("uv-lock", "rustfmt", "gofmt"):
+            self.assertIn(f"name: {hook_name}", hook_text)
+        self.assertEqual(hook_text.count("name: oxlint"), 1)
+        self.assertNotIn("license-policy", hook_text)
+
+        manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["files"][".oxlintrc.json"]["source"],
+            "stacks/typescript/files/.oxlintrc.json.tmpl",
+        )
+        self.assertEqual(
+            manifest["files"][".oxfmtrc.json"]["source"],
+            "stacks/typescript/files/.oxfmtrc.json.tmpl",
+        )
+        self.assertEqual(
+            manifest["files"]["deny.toml"]["source"],
+            "stacks/rust/files/deny.toml.tmpl",
+        )
+        for component in (
+            "python.uv",
+            "python.pytest",
+            "rust.nextest",
+            "rust.deny",
+            "typescript.oxlint",
+            "typescript.oxfmt",
+            "typescript.tsc",
+            "typescript.vitest",
+            "go.fmt",
+            "go.vet",
+            "go.staticcheck",
+            "go.govulncheck",
+        ):
+            self.assertIn(component, manifest["components"])
+
+        config = self.make_config(source, profiles=profiles)
+        checks = {
+            check.key: check for check in DEVBASE.load_profile_checks(source, profiles, config)
+        }
+        expected_tiers = {
+            "python.uv-lock": ("fast", "full"),
+            "python.pytest": ("pre-push", "full"),
+            "rust.nextest": ("pre-push", "full"),
+            "rust.deny": ("pre-push", "full"),
+            "typescript.oxlint": ("fast", "full"),
+            "typescript.oxfmt-format": ("fast", "full"),
+            "typescript.tsc": ("fast", "full"),
+            "typescript.vitest": ("pre-push", "full"),
+            "go.gofmt": ("fast", "full"),
+            "go.vet": ("fast", "full"),
+            "go.staticcheck": ("fast", "full"),
+            "go.govulncheck": ("full",),
+        }
+        for key, tiers in expected_tiers.items():
+            self.assertEqual(checks[key].tiers, tiers, key)
+            self.assertEqual(checks[key].task_name, f"dev:check-{key.replace('.', '-')}")
+
+        mapping = self.check_mapping(source, profiles)
+        for key in expected_tiers:
+            self.assertEqual(mapping[key], f"dev:check-{key.replace('.', '-')}")
+        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
+        full = ["unit-test", *mapping.values()]
+        self.write_gates(
+            project,
+            required=["unit-test"],
+            fast=["unit-test"],
+            prepush=["unit-test"],
+            full=full,
+            profile_checks=mapping,
+        )
+        ok = self.run_cli("gates", project=project, source=source)
+        self.assertEqual(ok.returncode, 0, self.combined(ok))
+
+        for key in expected_tiers:
+            with self.subTest(missing_mapping=key):
+                missing_mapping = {k: v for k, v in mapping.items() if k != key}
+                self.write_gates(
+                    project,
+                    required=["unit-test"],
+                    fast=["unit-test"],
+                    prepush=["unit-test"],
+                    full=full,
+                    profile_checks=missing_mapping,
+                )
+                missing = self.run_cli("gates", project=project, source=source)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn(key, self.combined(missing))
+                self.assertIn("not mapped", self.combined(missing))
+
+            with self.subTest(missing_full=key):
+                bad_full = [task for task in full if task != mapping[key]]
+                self.write_gates(
+                    project,
+                    required=["unit-test"],
+                    fast=["unit-test"],
+                    prepush=["unit-test"],
+                    full=bad_full,
+                    profile_checks=mapping,
+                )
+                not_full = self.run_cli("gates", project=project, source=source)
+                self.assertNotEqual(not_full.returncode, 0)
+                self.assertIn(key, self.combined(not_full))
+                self.assertIn("missing from full tier", self.combined(not_full))
+
+    def test_new_components_are_selectable_and_excludable(self) -> None:
+        source = self.make_source()
+
+        rust_only = self.make_project(
+            self.make_config(source, profiles=["core"], components=["rust.deny"]),
+            name="rust-deny-only",
+        )
+        proc = self.run_cli("sync", project=rust_only, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        self.assertTrue((rust_only / "deny.toml").is_file())
+        self.assertFalse((rust_only / "rustfmt.toml").exists())
+        taskfile = (rust_only / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("dev:check-rust-deny:", taskfile)
+        self.assertNotIn("dev:check-rust-nextest:", taskfile)
+        self.assertNotIn("dev:check-rust-rustfmt:", taskfile)
+
+        tsc_only = self.make_project(
+            self.make_config(source, profiles=["core"], components=["typescript.tsc"]),
+            name="tsc-only",
+        )
+        proc = self.run_cli("sync", project=tsc_only, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        self.assertFalse((tsc_only / ".oxlintrc.json").exists())
+        self.assertFalse((tsc_only / ".oxfmtrc.json").exists())
+        taskfile = (tsc_only / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("dev:check-typescript-tsc:", taskfile)
+        self.assertNotIn("dev:check-typescript-vitest:", taskfile)
+        hook_text = (tsc_only / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assertNotIn("name: oxlint", hook_text)
+
+        exclusions = (
+            ("python", "python.pytest", "dev:check-python-pytest:", "dev:check-python-uv-lock:"),
+            ("rust", "rust.deny", "dev:check-rust-deny:", "dev:check-rust-nextest:"),
+            (
+                "typescript",
+                "typescript.vitest",
+                "dev:check-typescript-vitest:",
+                "dev:check-typescript-tsc:",
+            ),
+            ("go", "go.govulncheck", "dev:check-go-govulncheck:", "dev:check-go-gofmt:"),
+        )
+        for profile, excluded_component, absent_task, present_task in exclusions:
+            with self.subTest(profile=profile, excluded=excluded_component):
+                project = self.make_project(
+                    self.make_config(
+                        source,
+                        profiles=["core", profile],
+                        exclude_components=[excluded_component],
+                    ),
+                    name=f"exclude-{profile}",
+                )
+                proc = self.run_cli("sync", project=project, source=source)
+                self.assertEqual(proc.returncode, 0, self.combined(proc))
+                taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+                self.assertNotIn(absent_task, taskfile)
+                self.assertIn(present_task, taskfile)
+                manifest = json.loads(
+                    (project / ".devbase/manifest.json").read_text(encoding="utf-8")
+                )
+                self.assertNotIn(excluded_component, manifest["components"])
+                mapping = self.check_mapping(
+                    source,
+                    ["core", profile],
+                    exclude_components=[excluded_component],
+                )
+                self.assertNotIn(excluded_component, mapping)
+
+        rust = self.make_project(
+            self.make_config(
+                source,
+                profiles=["core", "rust"],
+                exclude_components=["rust.deny"],
+            ),
+            name="exclude-rust-deny",
+        )
+        proc = self.run_cli("sync", project=rust, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        self.assertFalse((rust / "deny.toml").exists())
+        self.assertTrue((rust / "rustfmt.toml").is_file())
+
+    def test_node_typescript_destination_collisions_fail_closed_before_writes(self) -> None:
+        source = self.make_source()
+
+        class CollisionConfig(TypedDict, total=False):
+            profiles: list[str]
+            components: list[str]
+
+        cases: tuple[tuple[str, CollisionConfig, tuple[str, ...]], ...] = (
+            (
+                "profiles",
+                dict(profiles=["core", "node", "typescript"]),
+                (
+                    ".oxlintrc.json",
+                    ".oxfmtrc.json",
+                    "node.oxlint",
+                    "typescript.oxlint",
+                    "node.oxfmt",
+                    "typescript.oxfmt",
+                ),
+            ),
+            (
+                "oxlint-components",
+                dict(profiles=["core"], components=["node.oxlint", "typescript.oxlint"]),
+                (".oxlintrc.json", "node.oxlint", "typescript.oxlint"),
+            ),
+            (
+                "oxfmt-components",
+                dict(profiles=["core"], components=["node.oxfmt", "typescript.oxfmt"]),
+                (".oxfmtrc.json", "node.oxfmt", "typescript.oxfmt"),
+            ),
+        )
+        for case, config_args, needles in cases:
+            with self.subTest(case=case):
+                project = self.make_project(
+                    self.make_config(source, **config_args), name=f"collision-{case}"
+                )
+                before = self.snapshot(project)
+                for command, extra in (
+                    ("sync", ()),
+                    ("sync", ("--dry-run",)),
+                    ("check", ()),
+                ):
+                    with self.subTest(case=case, command=command, extra=extra):
+                        proc = self.run_cli(command, *extra, project=project, source=source)
+                        self.assertNotEqual(proc.returncode, 0, self.combined(proc))
+                        output = self.combined(proc)
+                        for needle in needles:
+                            self.assertIn(needle, output)
+                        self.assertEqual(self.snapshot(project), before)
+                        self.assertFalse((project / ".editorconfig").exists())
+                        self.assertFalse((project / ".devbase/devbase.py").exists())
+                        self.assertFalse((project / ".devbase/manifest.json").exists())
+
+        non_conflicting = self.make_project(
+            self.make_config(
+                source,
+                profiles=["core"],
+                components=["node.oxlint", "typescript.oxfmt"],
+            ),
+            name="non-conflicting-cross-selection",
+        )
+        proc = self.run_cli("sync", project=non_conflicting, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        oxlint = json.loads((non_conflicting / ".oxlintrc.json").read_text(encoding="utf-8"))
+        oxfmt = json.loads((non_conflicting / ".oxfmtrc.json").read_text(encoding="utf-8"))
+        self.assertNotIn("typescript", oxlint)
+        self.assertIs(oxfmt["typescript"], True)
+
+    def test_node_typescript_collision_resolution_by_exclusion(self) -> None:
+        source = self.make_source()
+
+        keep_typescript = self.make_project(
+            self.make_config(
+                source,
+                profiles=["core", "node", "typescript"],
+                exclude_components=["node.oxlint", "node.oxfmt"],
+            ),
+            name="exclude-node-conflict",
+        )
+        proc = self.run_cli("sync", project=keep_typescript, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        oxlint = json.loads((keep_typescript / ".oxlintrc.json").read_text(encoding="utf-8"))
+        oxfmt = json.loads((keep_typescript / ".oxfmtrc.json").read_text(encoding="utf-8"))
+        self.assertIs(oxlint["typescript"], True)
+        self.assertIs(oxfmt["typescript"], True)
+        taskfile = (keep_typescript / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("dev:check-typescript-oxlint:", taskfile)
+        self.assertIn("dev:check-typescript-oxfmt-format:", taskfile)
+        self.assertNotIn("dev:check-node-", taskfile)
+        manifest = json.loads(
+            (keep_typescript / ".devbase/manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("node.oxlint", manifest["components"])
+        self.assertNotIn("node.oxfmt", manifest["components"])
+        self.assertIn("typescript.oxlint", manifest["components"])
+        self.assertIn("typescript.oxfmt", manifest["components"])
+        self.assertEqual(
+            manifest["files"][".oxlintrc.json"]["source"],
+            "stacks/typescript/files/.oxlintrc.json.tmpl",
+        )
+        ok = self.run_cli("check", project=keep_typescript, source=source)
+        self.assertEqual(ok.returncode, 0, self.combined(ok))
+
+        keep_node = self.make_project(
+            self.make_config(
+                source,
+                profiles=["core", "node", "typescript"],
+                exclude_components=["typescript.oxlint", "typescript.oxfmt"],
+            ),
+            name="exclude-typescript-conflict",
+        )
+        proc = self.run_cli("sync", project=keep_node, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        oxlint = json.loads((keep_node / ".oxlintrc.json").read_text(encoding="utf-8"))
+        self.assertNotIn("typescript", oxlint)
+        manifest = json.loads((keep_node / ".devbase/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["files"][".oxlintrc.json"]["source"],
+            "stacks/node/files/.oxlintrc.json.tmpl",
+        )
+        self.assertIn("node.oxlint", manifest["components"])
+        self.assertIn("typescript.tsc", manifest["components"])
+        self.assertIn("typescript.vitest", manifest["components"])
+        taskfile = (keep_node / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("dev:check-node-oxlint:", taskfile)
+        self.assertIn("dev:check-typescript-tsc:", taskfile)
+        self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
+
+        component_exclusion = self.make_project(
+            self.make_config(
+                source,
+                profiles=["core"],
+                components=["node.oxlint", "typescript.oxlint"],
+                exclude_components=["node.oxlint"],
+            ),
+            name="exclude-individual-conflict",
+        )
+        proc = self.run_cli("sync", project=component_exclusion, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        oxlint = json.loads((component_exclusion / ".oxlintrc.json").read_text(encoding="utf-8"))
+        self.assertIs(oxlint["typescript"], True)
+        taskfile = (component_exclusion / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assertIn("dev:check-typescript-oxlint:", taskfile)
+        self.assertNotIn("dev:check-node-oxlint:", taskfile)
 
     def test_missing_or_invalid_profile_checks_file_fails_clearly(self) -> None:
         source = self.make_source()

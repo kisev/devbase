@@ -1,0 +1,54 @@
+# @@PROJECT_NAME@@
+
+Standard-library Python CLI project scaffolded with DevBase. The starter uses `argparse` for the command line and
+`unittest` for tests; it has no third-party runtime dependencies.
+
+## Usage
+
+Run the test suite offline:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Run the CLI directly from the source tree:
+
+```bash
+PYTHONPATH=src python3 -m app.cli --name DevBase
+```
+
+`task test` runs the same `unittest` discovery command. When working with the `python.uv` component, use `uv sync` and
+`uv run` to manage the environment and lockfile described by `pyproject.toml` and `uv.lock`; `uv lock --check` verifies
+the lockfile.
+
+## Toolchain and checks
+
+- `python.ruff` owns linting and formatting through `ruff check .` and `ruff format --check .`.
+- `python.ty` owns type checking through `ty check .`.
+- `python.uv` owns the `pyproject.toml` and `uv.lock` workflow.
+- `python.pytest` is excluded in `.devbase/config.toml` (`exclude_components = ["python.pytest"]`) so the starter
+  stays standard-library only. Re-enable it and map `python.pytest` in `.devbase/gates.toml` only when the project
+  adopts pytest.
+- Keep `fast`, `pre-push` and `full` gates intact: `task full` is the merge gate,
+  `dev:check-core-license-policy` runs only in `pre-push`/`full`, and every selected check stays mapped under
+  `[profile_checks]`. Do not add duplicate linters, formatters or type checkers.
+
+## Commit convention
+
+Every commit in this project follows Conventional Commits 1.0.0:
+
+`<type>[optional scope]: <description>`
+
+- Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- Optional scope: write it in parentheses, for example `feat(sync): ...`.
+- Description: concise, imperative English (for example `add`, not `added`), with no trailing period.
+- Optional body and footer(s): separate them from the description with a blank line.
+- Breaking changes: mark them with `!` after the type or scope before the colon and/or a `BREAKING CHANGE:` footer.
+- Secrets and history: commit messages must not contain secrets, tokens or credentials; never rewrite existing
+  history (no history rewriting).
+- The rule is a documented convention only, not a new required gate, hook or tool; create commits only on an explicit
+  operator command.
+
+## Documentation
+
+Project documentation lives under `docs/`, and `AGENTS.md` contains the shared and Python-specific agent rules.

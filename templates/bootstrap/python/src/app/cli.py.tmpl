@@ -1,0 +1,29 @@
+"""Command-line entry point for @@PROJECT_NAME@@."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="@@PROJECT_NAME@@",
+        description="Standard-library CLI scaffolded with DevBase.",
+    )
+    parser.add_argument(
+        "--name",
+        default="world",
+        help="Name to greet (default: world)",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    print(f"Hello, {args.name}!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

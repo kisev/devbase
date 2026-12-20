@@ -14,6 +14,31 @@ context: |
   logs or examples. Do not weaken required gates; intentional project
   deviations are recorded in that project's OpenSpec change.
 
+  Commit messages follow Conventional Commits 1.0.0:
+  <type>[optional scope]: <description> with type feat, fix, docs, style,
+  refactor, perf, test, build, ci, chore or revert; concise imperative English
+  description, optional body/footer, ! and/or BREAKING CHANGE: footer for
+  breaking changes, and no secrets. The rule applies to subsequent commits in
+  DevBase and in consuming, generated or run-via-DevBase projects without
+  rewriting history; commits are made only on explicit operator command. It is
+  a documented convention, not a new
+  required gate, hook or tool; the copyable fragment is
+  templates/planning-rules/commits.md.
+
+  Every project maintains a multilingual changelog: per-locale
+  changelog/en.md and changelog/ru.md with language-switch links plus
+  root CHANGELOG.md as a language chooser linking both; new locales add
+  changelog/<locale>.md with language-switch links and a chooser entry.
+  Use Keep a Changelog-style sections (Unreleased, version/date when
+  released, Added, Changed, Fixed, Removed, Security) and concise
+  human-written entries for user-visible changes. Commit messages follow
+  Conventional Commits 1.0.0, but changelog entries are never
+  auto-generated; no generator, tool, hook, check or new required gate
+  is added, and existing history is not rewritten. The copyable rule is
+  templates/planning-rules/changelog.md; generated projects receive
+  initial files from the bootstrap common skeleton and inherit the rule
+  through composed agent instructions.
+
   Planning rules: every change declares owned paths per task, task
   dependencies, contract/interface changes, acceptance tests and
   serialization points for shared files or generated artifacts. Tasks are
