@@ -14,7 +14,7 @@ offline license pack inventory, the `npm:*` pins (`npm:oxlint`, `npm:oxfmt`, `np
 and `typescript`, `cargo-nextest = "0.9.154"`/`cargo-deny = "0.22.3"` for `rust`, and `go = "1.27.5"`,
 `staticcheck = "2026.2.2"` and `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` for `go`, and
 `"aqua:rhysd/actionlint" = "1.7.12"`/`"aqua:zizmorcore/zizmor" = "1.33.1"` for `ci.actionlint`/`ci.zizmor` with
-explicit aqua mise backends and MIT licenses. No `bun`, VitePress or `ghalint` pin is added. Node LTS `22.24.0` with
+explicit aqua mise backends and MIT licenses. No `bun`, VitePress or `ghalint` pin is added. Node LTS `26.15.1` with
 npm and `package-lock.json` is the pinned TypeScript default; legacy `node` keeps its `npm:oxlint` and required formatter
 `npm:oxfmt`. Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat), and `bun.lock`/`bun.lockb` fail
 closed in license policy.

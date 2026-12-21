@@ -6,3 +6,12 @@ __pycache__/
 .ryl_cache/
 .task/
 .agents/
+# Project-local OpenSpec aliases pointing into .agents/skills.
+/.claude/skills/openspec
+/.claude/skills/openspec-apply-change
+/.claude/skills/openspec-archive-change
+/.claude/skills/openspec-explore
+/.claude/skills/openspec-propose
+/.claude/skills/openspec-sync-specs
+/.claude/skills/openspec-update-change
+/.claude/skills/openspec-verify-change

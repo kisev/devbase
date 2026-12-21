@@ -130,7 +130,7 @@ Instructions for agents working in the DevBase repository.
   generated tasks `dev:check-security-secrets` (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy
   `0.77.0`), fails closed when they/the profile are absent, provisions `.cache/trivy`/`TRIVY_CACHE_DIR` online in a
   separate step then scans offline, prints no secret values, and never replaces/duplicates `core.license-policy`.
-  `devbase-docs-site.yml` builds/deploys static GitHub Pages output with Node LTS `22.24.0` + npm (`npm ci`,
+  `devbase-docs-site.yml` builds/deploys static GitHub Pages output with Node LTS `26.15.1` + npm (`npm ci`,
   `npm run docs:build` with `VITEPRESS_BASE`, `docs/.vitepress/dist`, split build/deploy permissions, `page_url`) and
   has no Bun dependency/pin, no VitePress core pin and no server runtime; VitePress template/pin and project-owned
   triggers stay in the separate docs-site change/caller. Release policy: immutable full `major.minor.patch` tags only
@@ -171,7 +171,7 @@ Instructions for agents working in the DevBase repository.
   `[license.policy] allow/deny/exceptions` from `.devbase/config.toml`. Policy tiers, SPDX AND/OR/WITH semantics,
   overrides and
   fail-closed `UNKNOWN`/GPL handling stay unchanged; offline prerequisites are Python `.venv` (`uv sync`), Rust cargo
-  metadata/cache (`cargo fetch --locked`) and Trivy `0.77.0` inventory for Node `package-lock.json`. Node LTS `22.24.0`
+  metadata/cache (`cargo fetch --locked`) and Trivy `0.77.0` inventory for Node `package-lock.json`. Node LTS `26.15.1`
   with npm and `package-lock.json` is the pinned TypeScript default; Bun is optional, user-installed and not pinned
   (GitHub reports `NOASSERTION` plus statically linked LGPL components, outside the permissive allow-tier rule), and
   `bun.lock`, `bun.lockb` and lockfile-less `package.json` stay unsupported fail-closed. Stack expansion is limited to
@@ -193,7 +193,7 @@ Instructions for agents working in the DevBase repository.
   provenance differs, never solely because HEAD advanced; local explicit `dev:sync` is the reviewed update flow, while
   pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and tree/manifest form a clean no-op.
 - Pin selected tools with explicit mise backend identifiers (for example `"aqua:owenlamont/ryl" = "0.30.1"`,
-  `"npm:markdownlint-cli2"`, `"pipx:mdformat"`, `ty = "1.5.0"`, node `22.24.0`, trivy `0.77.0`, `uv = "0.14.0"`,
+  `"npm:markdownlint-cli2"`, `"pipx:mdformat"`, `ty = "1.5.0"`, node `26.15.1`, trivy `0.77.0`, `uv = "0.14.0"`,
   `"pipx:pytest" = "9.2.0"`, `"npm:typescript" = "7.1.2"`, `"npm:vitest" = "5.1.2"`, `cargo-nextest = "0.9.154"`,
   `cargo-deny = "0.22.3"`, `go = "1.27.5"`, `staticcheck = "2026.2.2"` and
   `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"`, `"aqua:rhysd/actionlint" = "1.7.12"` and

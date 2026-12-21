@@ -26,7 +26,7 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   `license-policy.toml`, MIT `core.license` artifact component and `core.license-policy` check in `pre-push`/`full`
   with no commit hook.
 - Stack expansion: Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
-  `typescript.tsc`, `typescript.vitest` on Node LTS `22.24.0` with npm), Rust (`rust.nextest`, bans/sources-only
+  `typescript.tsc`, `typescript.vitest` on Node LTS `26.15.1` with npm), Rust (`rust.nextest`, bans/sources-only
   `rust.deny`) and Go (`go.fmt`, `go.vet`, `go.staticcheck`, full-only `go.govulncheck`).
 - Optional `ci` profile over `ci.actionlint`, `ci.zizmor` and `ci.github` with managed reusable workflows, composite
   `devbase-setup` action, project-owned CI caller and documented release policy.
@@ -40,6 +40,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- New projects use Python 3.15.3 and, where selected, Node LTS 26.15.1, Rust 1.100.1, Tombi 1.12.1,
+  markdownlint-cli2 0.25.0, Oxlint 1.99.0 and Oxfmt 0.84.0. The docs workflow requires Node 26.15.1.
 - GitHub.com callers can reuse the published workflows without local copies. Setup follows the called revision
   and exports the verified project base. The full gate provisions Trivy when vulnerability checks are selected.
 - Remote setup initializes missing gates and preserves existing tasks. The include selects the fetched ref.

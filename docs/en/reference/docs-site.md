@@ -25,9 +25,9 @@ placeholders and unresolved tokens fail closed without writing output.
 
 ## Runtime and pins
 
-- Node LTS `22.24.0` with `npm` and committed `package-lock.json` (`lockfileVersion` 3) is the default runtime and
+- Node LTS `26.15.1` with `npm` and committed `package-lock.json` (`lockfileVersion` 3) is the default runtime and
   package manager.
-- `package.json` pins `vitepress` exactly `1.6.4`; `mise.toml` mirrors `node = "22.24.0"` and
+- `package.json` pins `vitepress` exactly `1.6.4`; `mise.toml` mirrors `node = "26.15.1"` and
   `"npm:vitepress" = "1.6.4"` as project toolchain pins.
 - Bun is optional/user-installed only and not a default: GitHub reports `NOASSERTION` with statically linked LGPL
   components, outside the permissive-only rule. Do not add a Bun pin or lockfile; `bun.lock` and `bun.lockb` remain

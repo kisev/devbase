@@ -1,6 +1,6 @@
 # TypeScript agent rules
 
-- Keep @@PROJECT_NAME@@ on **Node LTS `22.24.0` with `npm` as the default runtime and package manager**. Use `npm`
+- Keep @@PROJECT_NAME@@ on **Node LTS `26.15.1` with `npm` as the default runtime and package manager**. Use `npm`
   scripts and a committed `package-lock.json`; do not introduce a `bun` mise key, Bun script, `bun.lock` or `bun.lockb`.
   Bun is optional and user-installed only: the license audit reports `NOASSERTION` for Bun and statically linked LGPL
   components, so DevBase's permissive-only policy does not pin or require it. No DevBase template, hook or check may

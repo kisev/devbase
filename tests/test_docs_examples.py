@@ -70,21 +70,21 @@ PROJECT_OWNED_FILES = {
         "[tools]\n"
         'task = "3.55.0"\n'
         'lefthook = "2.3.3"\n'
-        'python = "3.12"\n'
-        'node = "22.24.0"\n'
+        'python = "3.15.3"\n'
+        'node = "26.15.1"\n'
         'gitleaks = "8.30.1"\n'
         'trivy = "0.77.0"\n'
         '"aqua:owenlamont/ryl" = "0.30.1"\n'
-        'tombi = "1.12.0"\n'
-        '"npm:markdownlint-cli2" = "0.24.2"\n'
+        'tombi = "1.12.1"\n'
+        '"npm:markdownlint-cli2" = "0.25.0"\n'
         '"pipx:mdformat" = "1.0.0"\n'
         'shellcheck = "0.12.0"\n'
         'shfmt = "3.15.0"\n'
         'ruff = "0.17.8"\n'
         'ty = "1.5.0"\n'
-        'rust = "1.88.0"\n'
-        '"npm:oxlint" = "1.95.0"\n'
-        '"npm:oxfmt" = "0.80.0"\n'
+        'rust = "1.100.1"\n'
+        '"npm:oxlint" = "1.99.0"\n'
+        '"npm:oxfmt" = "0.84.0"\n'
     ),
 }
 
@@ -2163,7 +2163,7 @@ class DocumentationContentTest(unittest.TestCase):
             'ruff = "0.17.8"',
             'ty = "1.5.0"',
             'uv = "0.14.0"',
-            "Node LTS `22.24.0`",
+            "Node LTS `26.15.1`",
             "npm",
             "package-lock.json",
             "oxlint",
@@ -2367,7 +2367,7 @@ class DocumentationContentTest(unittest.TestCase):
             "Tauri 2",
             "Rune",
             "Electron",
-            "Node LTS `22.24.0`",
+            "Node LTS `26.15.1`",
             "`npm`",
             "package-lock.json",
             "NOASSERTION",
@@ -2599,7 +2599,7 @@ class DocumentationContentTest(unittest.TestCase):
             "Apache-2.0 OR MIT",
             "pipx:pytest",
             "9.2.0",
-            "22.24.0",
+            "26.15.1",
             "npm:oxlint",
             "npm:oxfmt",
             "npm:typescript",
@@ -2969,7 +2969,7 @@ class DocumentationContentTest(unittest.TestCase):
         common_needles = (
             "docs-site",
             "VitePress `1.6.4`",
-            "Node LTS `22.24.0`",
+            "Node LTS `26.15.1`",
             "npm",
             "package-lock.json",
             "Bun",
@@ -3540,7 +3540,7 @@ class DocumentationContentTest(unittest.TestCase):
             '"npm:@tauri-apps/cli" = "2.13.1"',
             "8.30.1",
             "0.77.0",
-            "22.24.0",
+            "26.15.1",
             "1.6.4",
             "29/29",
             "110.5 s",
@@ -3960,7 +3960,7 @@ class DocumentationContentTest(unittest.TestCase):
             "python.uv",
             "python.pytest",
             "typescript",
-            "node lts `22.24.0`",
+            "node lts `26.15.1`",
             "npm",
             "package-lock.json",
             "rust.nextest",
@@ -4002,7 +4002,7 @@ class DocumentationContentTest(unittest.TestCase):
             "manual checklist with no automatic tag, release or publishing workflow",
             "the `_common` skeleton selects `core` and `ci`",
             "each overlay adds its selected stack profile",
-            "node lts `22.24.0` with npm is the pinned default only for node-based templates "
+            "node lts `26.15.1` with npm is the pinned default only for node-based templates "
             "(`typescript`, `docs-site`, `tauri-rust-gui`), not for `python`, `rust` or `go`",
             "final tauri template selects `core`, `ci`, `rust` and `typescript`",
             "no local devbase checkout",
@@ -4021,7 +4021,7 @@ class DocumentationContentTest(unittest.TestCase):
             "ручной чек-лист без автоматического создания тега, релиза или публикации",
             "скелет `_common` выбирает `core` и `ci`",
             "каждый оверлей добавляет выбранный профиль стека",
-            "node lts `22.24.0` с npm закреплён по умолчанию только для шаблонов на node "  # noqa: RUF001
+            "node lts `26.15.1` с npm закреплён по умолчанию только для шаблонов на node "  # noqa: RUF001
             "(`typescript`, `docs-site`, `tauri-rust-gui`), а не для `python`, `rust` или `go`",  # noqa: RUF001
             "итоговый шаблон tauri выбирает `core`, `ci`, `rust` и `typescript`",
             "локальная копия devbase",
@@ -4168,7 +4168,7 @@ class DocumentationContentTest(unittest.TestCase):
             "core.license-policy",
             "dev:check-core-license-policy",
             "packs/licenses/",
-            "22.24.0",
+            "26.15.1",
             "Node LTS",
             "npm ci --no-audit --no-fund",
             "npm run docs:build",
@@ -4255,7 +4255,7 @@ class DocumentationContentTest(unittest.TestCase):
             ".cache/trivy",
             "TRIVY_CACHE_DIR",
             "core.license-policy",
-            "22.24.0",
+            "26.15.1",
             "npm",
             "npm ci --no-audit --no-fund",
             "npm run docs:build",
@@ -4369,7 +4369,7 @@ class DocumentationContentTest(unittest.TestCase):
             "dev:check-security-secrets",
             "dev:check-security-vulnerabilities",
             "core.license-policy",
-            "22.24.0",
+            "26.15.1",
             "Bun",
             "VitePress",
             "server runtime",

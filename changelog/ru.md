@@ -29,7 +29,7 @@
   каноническим `license-policy.toml`, MIT-компонентом артефакта `core.license` и проверкой `core.license-policy` в
   `pre-push`/`full` без commit-хука.
 - Расширение стеков: Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
-  `typescript.tsc`, `typescript.vitest` на Node LTS `22.24.0` с npm), Rust (`rust.nextest`, `rust.deny` только с
+  `typescript.tsc`, `typescript.vitest` на Node LTS `26.15.1` с npm), Rust (`rust.nextest`, `rust.deny` только с
   bans/sources) и Go (`go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck` только в `full`).
 - Необязательный профиль `ci` над `ci.actionlint`, `ci.zizmor` и `ci.github` с управляемыми переиспользуемыми
   workflow, составным action `devbase-setup`, принадлежащим проекту вызывателем CI и документированной политикой
@@ -47,6 +47,8 @@
 
 ### Changed
 
+- В новых проектах закреплены Python 3.15.3 и, в зависимости от профиля, Node LTS 26.15.1, Rust 1.100.1,
+  Tombi 1.12.1, markdownlint-cli2 0.25.0, Oxlint 1.99.0 и Oxfmt 0.84.0. Сборка документации в CI требует Node 26.15.1.
 - На GitHub.com можно подключить опубликованные workflow без локальных копий. Настройка выполняется из версии
   вызванного workflow и передаёт проверенную базу проекта. При выборе проверки уязвимостей `full` готовит базу Trivy.
 - Удалённая настройка создаёт недостающие гейты и сохраняет задачи проекта. Версия для загрузки берётся из

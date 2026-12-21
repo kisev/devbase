@@ -36,10 +36,10 @@ unknown or unresolved placeholders, and compose project `AGENTS.md` from `templa
 - **WHEN** a docs-site template file contains an unknown `@@...@@` token during render
 - **THEN** the renderer fails non-zero and writes no output for the invalid render
 
-### Requirement: Docs-site pins VitePress 1.6.4 on Node LTS 22.24.0 and npm without Bun
+### Requirement: Docs-site pins VitePress 1.6.4 on Node LTS and npm without Bun
 
 The template MUST pin `vitepress` exactly `1.6.4` in `package.json` and matching `package-lock.json`, and MUST pin
-Node LTS `22.24.0` plus `"npm:vitepress" = "1.6.4"` in project-owned `mise.toml`. It MUST NOT ship Bun pins or
+Node LTS `26.15.1` plus `"npm:vitepress" = "1.6.4"` in project-owned `mise.toml`. It MUST NOT ship Bun pins or
 lockfiles, Electron, Fumadocs or Docusaurus. DevBase core pins and license policy MUST remain unchanged and Bun
 manifests stay fail-closed.
 
@@ -47,7 +47,7 @@ manifests stay fail-closed.
 
 - **WHEN** the rendered project package files and `mise.toml` are inspected
 - **THEN** `package.json` has `devDependencies.vitepress == "1.6.4"`, `package-lock.json` has `lockfileVersion == 3`
-  and root/lock `vitepress` version `1.6.4`, and `mise.toml` pins `node = "22.24.0"` and
+  and root/lock `vitepress` version `1.6.4`, and `mise.toml` pins `node = "26.15.1"` and
   `"npm:vitepress" = "1.6.4"`
 
 #### Scenario: Bun and rejected alternatives are absent
@@ -108,7 +108,7 @@ plus an explicit relative language-switch link and locale marker in its header.
 #### Scenario: Index migration and runtime guidance are documented
 
 - **WHEN** rendered README and docs pages are inspected
-- **THEN** they explain the `index.md` route mapping and `README.md` migration note, Node LTS `22.24.0` + `npm`,
+- **THEN** they explain the `index.md` route mapping and `README.md` migration note, Node LTS `26.15.1` + `npm`,
   VitePress `1.6.4`, `package-lock.json`, no Bun default, optional `llms` output and the static build output path
 
 ### Requirement: Project skeleton preserves current config, gates and task contract

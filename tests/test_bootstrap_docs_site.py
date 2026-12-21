@@ -53,13 +53,13 @@ TEMPLATE_FILES = {
 EXPECTED_MISE_TOOLS = {
     "task": "3.55.0",
     "lefthook": "2.3.3",
-    "python": "3.12",
-    "node": "22.24.0",
+    "python": "3.15.3",
+    "node": "26.15.1",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
     "aqua:owenlamont/ryl": "0.30.1",
-    "tombi": "1.12.0",
-    "npm:markdownlint-cli2": "0.24.2",
+    "tombi": "1.12.1",
+    "npm:markdownlint-cli2": "0.25.0",
     "pipx:mdformat": "1.0.0",
     "aqua:rhysd/actionlint": "1.7.12",
     "aqua:zizmorcore/zizmor": "1.33.1",
@@ -436,7 +436,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "Conventional Commits 1.0.0",
                 "<type>[optional scope]: <description>",
                 "BREAKING CHANGE:",
-                "Node LTS `22.24.0`",
+                "Node LTS `26.15.1`",
                 "VitePress `1.6.4`",
                 "package-lock.json",
                 "`NOASSERTION`",
@@ -581,7 +581,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             mise_path = project / "mise.toml"
             mise = tomllib.loads(mise_path.read_text(encoding="utf-8"))
             self.assertEqual(mise["tools"], EXPECTED_MISE_TOOLS)
-            self.assertEqual(mise["tools"]["node"], "22.24.0")
+            self.assertEqual(mise["tools"]["node"], "26.15.1")
             self.assertEqual(mise["tools"]["npm:vitepress"], "1.6.4")
             self.assertNotIn("bun", mise["tools"])
             self.assertNotIn("bun", mise_path.read_text(encoding="utf-8").lower())
@@ -606,7 +606,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "README.md",
                 "index.md",
                 "VitePress `1.6.4`",
-                "Node LTS `22.24.0`",
+                "Node LTS `26.15.1`",
                 "npm",
                 "Diátaxis",
                 "tutorials/",
@@ -699,7 +699,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             )
             for needle in (
                 "VitePress `1.6.4`",
-                "Node LTS `22.24.0`",
+                "Node LTS `26.15.1`",
                 "npm",
                 "package-lock.json",
                 "docs:dev",

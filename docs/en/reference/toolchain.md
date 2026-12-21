@@ -12,11 +12,13 @@ without rewriting `mise.toml`.
 
 ```toml
 [tools]
-node = "22.24.0"
+python = "3.15.3"
+tombi = "1.12.1"
+node = "26.15.1"
 gitleaks = "8.30.1"
 trivy = "0.77.0"
 "aqua:owenlamont/ryl" = "0.30.1"
-"npm:markdownlint-cli2" = "0.24.2"
+"npm:markdownlint-cli2" = "0.25.0"
 "pipx:mdformat" = "1.0.0"
 ty = "1.5.0"
 shellcheck = "0.12.0"
@@ -24,11 +26,11 @@ shfmt = "3.15.0"
 ruff = "0.17.8"
 uv = "0.14.0"
 "pipx:pytest" = "9.2.0"
-rust = "1.88.0"
+rust = "1.100.1"
 cargo-nextest = "0.9.154"
 cargo-deny = "0.22.3"
-"npm:oxlint" = "1.95.0"
-"npm:oxfmt" = "0.80.0"
+"npm:oxlint" = "1.99.0"
+"npm:oxfmt" = "0.84.0"
 "npm:typescript" = "7.1.2"
 "npm:vitest" = "5.1.2"
 "npm:@tauri-apps/cli" = "2.13.1"
@@ -50,13 +52,13 @@ staticcheck = "2026.2.2"
 
 ### Node and TypeScript
 
-`node` uses node `22.24.0` with `npm:oxlint` and required formatter `npm:oxfmt`. No Prettier pin is shipped.
+`node` uses node `26.15.1` with `npm:oxlint` and required formatter `npm:oxfmt`. No Prettier pin is shipped.
 
-The TypeScript profile uses Node LTS `22.24.0` with npm and `package-lock.json` as the pinned default runtime. Its
+The TypeScript profile uses Node LTS `26.15.1` with npm and `package-lock.json` as the pinned default runtime. Its
 pins are:
 
-- `"npm:oxlint" = "1.95.0"` (npm, MIT);
-- `"npm:oxfmt" = "0.80.0"` (npm, MIT);
+- `"npm:oxlint" = "1.99.0"` (npm, MIT);
+- `"npm:oxfmt" = "0.84.0"` (npm, MIT);
 - `"npm:typescript" = "7.1.2"` (npm, Apache-2.0);
 - `"npm:vitest" = "5.1.2"` (npm, MIT).
 
@@ -81,13 +83,13 @@ OR MIT, binary `tauri`) in its project `mise.toml`.
 Tauri 2 is the default Rust GUI stack. Electron is not included, and Rune is a future stack to revisit later only with
 no Rune crates, files, scripts or implementation.
 
-The minimal TypeScript + Vite frontend uses Node LTS `22.24.0` + `npm` with committed `package-lock.json`. Exact pins:
+The minimal TypeScript + Vite frontend uses Node LTS `26.15.1` + `npm` with committed `package-lock.json`. Exact pins:
 
 - `vite` `8.4.4` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
 - `vitest` `5.1.2` (MIT);
-- `oxlint` `1.95.0` (MIT);
-- `oxfmt` `0.80.0` (MIT).
+- `oxlint` `1.99.0` (MIT);
+- `oxfmt` `0.84.0` (MIT).
 
 `src-tauri/Cargo.toml` uses Tauri 2-line version constraints `tauri` `2.13.1` and `tauri-build` `2.8.1`
 (Apache-2.0 OR MIT). Exact versions are resolved via `Cargo.lock`.
@@ -120,7 +122,7 @@ checks remain separate boundaries, not Tauri dependencies. The `ci` profile cont
 
 `rust` uses:
 
-- `rust = "1.88.0"`;
+- `rust = "1.100.1"`;
 - `cargo-nextest = "0.9.154"` (mise registry, MIT OR Apache-2.0);
 - `cargo-deny = "0.22.3"` (mise registry, MIT OR Apache-2.0).
 

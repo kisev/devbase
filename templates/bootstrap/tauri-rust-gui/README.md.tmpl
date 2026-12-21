@@ -12,7 +12,7 @@ materialized as `LICENSE` by the `core.license` component.
 - **Tauri 2 is the default Rust GUI stack.** The Rust backend lives in `src-tauri/` and pins `tauri` `2.13.1` and
   `tauri-build` `2.8.1` on the Tauri 2 line; the Tauri CLI is `@tauri-apps/cli` `2.13.1`.
 - **Minimal TypeScript + Vite frontend.** The frontend is a small TypeScript app served by Vite `8.4.4` with Node LTS
-  `22.24.0` and `npm` as the default runtime and package manager. The frontend framework choice remains open; start
+  `26.15.1` and `npm` as the default runtime and package manager. The frontend framework choice remains open; start
   minimal and record any framework addition in the project's OpenSpec change.
 - **Rune is a future stack to revisit later.** Rune is documented here for planning only and is not implemented in this
   template: there are no Rune crates, files, scripts or dependencies. Revisit Rune in a separate reviewed DevBase change
@@ -138,8 +138,8 @@ Direct pinned dependencies use permissive licenses:
 
 - Tauri: `@tauri-apps/cli` `2.13.1` (Apache-2.0 OR MIT), `tauri` crate `2.13.1` and `tauri-build` crate `2.8.1`
   (Tauri 2 line; Apache-2.0 OR MIT).
-- Frontend: Vite `8.4.4` (MIT), TypeScript `7.1.2` (Apache-2.0), Vitest `5.1.2` (MIT), oxlint `1.95.0` and oxfmt
-  `0.80.0` (MIT), Node LTS `22.24.0` (MIT with bundled third-party notices).
+- Frontend: Vite `8.4.4` (MIT), TypeScript `7.1.2` (Apache-2.0), Vitest `5.1.2` (MIT), oxlint `1.99.0` and oxfmt
+  `0.84.0` (MIT), Node LTS `26.15.1` (MIT with bundled third-party notices).
 - If the frontend later adds `@tauri-apps/api` for command/event bindings, pin a verified Tauri 2.x release explicitly
   and review its Apache-2.0 OR MIT license; the JS API version is published independently from the `2.13.1` CLI/core
   crate line, so do not guess a matching patch version.

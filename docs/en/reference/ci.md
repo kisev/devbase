@@ -152,7 +152,7 @@ redacted non-printing output. The workflow does not duplicate, replace or weaken
 
 ## Docs-site workflow boundary
 
-`devbase-docs-site.yml` builds and deploys a static site using Node LTS `22.24.0` and npm with the root
+`devbase-docs-site.yml` builds and deploys a static site using Node LTS `26.15.1` and npm with the root
 `package.json`/`package-lock.json`: `npm ci --no-audit --no-fund`, `npm run docs:build` with
 `VITEPRESS_BASE: ${{ steps.pages.outputs.base_path }}`, upload of `docs/.vitepress/dist` and GitHub Pages deployment.
 The build job uses `contents: read` and `pages: read`; the deploy job uses `pages: write` and `id-token: write` in the

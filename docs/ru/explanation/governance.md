@@ -465,6 +465,15 @@ Sync не управляет `CHANGELOG.md` или `changelog/`.
 Собственный начальный журнал DevBase записывает foundation и текущие необязательные pack в `Unreleased` без выдуманных
 тегов или версий релизов. См. [Журнал изменений](../reference/changelog.md).
 
+## Локальные навыки OpenSpec
+
+В корне DevBase проверьте локальные изменения перед перезаписью проектных навыков с `--force`.
+Git игнорирует `.agents/` и восемь сгенерированных ссылок Claude. Глобальные настройки сохраняются.
+
+```bash
+mise exec npm:@fission-ai/openspec@2.4.2 -- openspec init --force --scope project --tools opencode,codex,claude
+```
+
 ## Доказательный baseline
 
 DevBase записывает baseline в [Baseline](../reference/baseline.md) с точными командами, кодами выхода и длительностями
@@ -499,12 +508,12 @@ Baseline покрывает каждую обязательную команду
 Выбранный toolchain закреплён явными mise backend-идентификаторами:
 
 - `"aqua:owenlamont/ryl"`.
-- `"npm:markdownlint-cli2"` `0.24.2`.
+- `"npm:markdownlint-cli2"` `0.25.0`.
 - `"pipx:mdformat"` `1.0.0`.
 - `"aqua:rhysd/actionlint"` `1.7.12`.
 - `"aqua:zizmorcore/zizmor"` `1.33.1`.
 - `ty = "1.5.0"`.
-- node `22.24.0`.
+- node `26.15.1`.
 - trivy `0.77.0` (Apache-2.0).
 - инструменты `npm:*` node-профиля.
 

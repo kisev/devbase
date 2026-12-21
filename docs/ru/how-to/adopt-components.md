@@ -80,7 +80,7 @@ copyright_year = "2026"
   `core.license-policy` остаётся авторитетной).
 
 Необязательный профиль `typescript` предоставляет `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` и
-`typescript.vitest` на Node LTS `22.24.0` с npm как закреплённым default. Предпочитайте один стек Oxc плюс
+`typescript.vitest` на Node LTS `26.15.1` с npm как закреплённым default. Предпочитайте один стек Oxc плюс
 `tsc --noEmit` и Vitest.
 
 Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL). `bun.lock`/`bun.lockb`

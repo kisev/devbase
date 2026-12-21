@@ -80,7 +80,7 @@ The `rust` preset expands to:
   `core.license-policy` remains authoritative).
 
 The optional `typescript` profile provides `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
-`typescript.vitest` on Node LTS `22.24.0` with npm as the pinned default. Prefer one Oxc stack plus `tsc --noEmit` and
+`typescript.vitest` on Node LTS `26.15.1` with npm as the pinned default. Prefer one Oxc stack plus `tsc --noEmit` and
 Vitest.
 
 Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat). `bun.lock`/`bun.lockb` fail closed in

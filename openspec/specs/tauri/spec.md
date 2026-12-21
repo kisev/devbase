@@ -93,7 +93,7 @@ with schema v3 provenance.
 ### Requirement: Minimal TypeScript and Vite frontend uses pinned Node LTS and npm
 
 The template MUST provide `package.json.tmpl`, `package-lock.json`, `tsconfig.json.tmpl`, `vite.config.ts.tmpl`,
-`index.html.tmpl`, `src/main.ts.tmpl` and `src/main.test.ts.tmpl` for a minimal Vite frontend using Node LTS `22.24.0` +
+`index.html.tmpl`, `src/main.ts.tmpl` and `src/main.test.ts.tmpl` for a minimal Vite frontend using Node LTS `26.15.1` +
 `npm`. Package and lockfile MUST pin exact devDependencies, Node/npm engines and required scripts with no runtime, Bun,
 Electron or VitePress dependency. Strict TypeScript settings, Vite `127.0.0.1:1420`/`strictPort`/`dist` and
 greeting/Vitest smoke MUST exist.
@@ -101,17 +101,17 @@ greeting/Vitest smoke MUST exist.
 #### Scenario: Package pins and lockfile are exact, Node/npm default and Bun-free
 
 - **WHEN** rendered `package.json` and `package-lock.json` are parsed
-- **THEN** devDependencies and lockfile root/package versions match the exact pins, `engines.node` is `22.24.0`, `npm`
+- **THEN** devDependencies and lockfile root/package versions match the exact pins, `engines.node` is `26.15.1`, `npm`
   is declared, `type` is `module`, `private` is true, scripts match the expected commands, and no `bun` or `electron`
   key, dependency, script or lockfile exists
 
 #### Scenario: Package scripts and lockfile pins are complete
 
 - **WHEN** rendered `package.json` and `package-lock.json` are inspected
-- **THEN** `lockfileVersion` is 3; devDependencies pin `@tauri-apps/cli` `2.13.1`, `oxfmt` `0.80.0`, `oxlint` `1.95.0`,
+- **THEN** `lockfileVersion` is 3; devDependencies pin `@tauri-apps/cli` `2.13.1`, `oxfmt` `0.84.0`, `oxlint` `1.99.0`,
   `typescript` `7.1.2`, `vite` `8.4.4` and `vitest` `5.1.2`; scripts expose
   `dev`/`build`/`preview`/`lint`/`format`/`format:check`/`typecheck`/`test`/`check`/`tauri`; runtime dependencies are
-  absent; and `engines.node` is `22.24.0` with an npm engine declaration
+  absent; and `engines.node` is `26.15.1` with an npm engine declaration
 
 #### Scenario: TypeScript/Vite skeleton is strict and testable offline
 

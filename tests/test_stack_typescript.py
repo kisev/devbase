@@ -643,13 +643,13 @@ class TypeScriptStackTests(unittest.TestCase):
             "`vitest run`",
             "`fast`, `full`",
             "`pre-push`, `full`",
-            "Node LTS `22.24.0`",
+            "Node LTS `26.15.1`",
             "npm",
             "package-lock.json",
             "`npm:oxlint`",
-            "`1.95.0`",
+            "`1.99.0`",
             "`npm:oxfmt`",
-            "`0.80.0`",
+            "`0.84.0`",
             "`npm:typescript`",
             "`7.1.2`",
             "`npm:vitest`",
@@ -687,9 +687,9 @@ class TypeScriptStackTests(unittest.TestCase):
         mise_tools = mise["tools"]
         profile_tools = canonical["profile_tools"]
         expected = {
-            "node": "22.24.0",
-            "npm:oxlint": "1.95.0",
-            "npm:oxfmt": "0.80.0",
+            "node": "26.15.1",
+            "npm:oxlint": "1.99.0",
+            "npm:oxfmt": "0.84.0",
             "npm:typescript": "7.1.2",
             "npm:vitest": "5.1.2",
         }

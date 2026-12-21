@@ -69,7 +69,7 @@ with Python 3.12 and `.devbase` exclusion, `python.uv` runs `uv lock --check` wi
 `core.license-policy` remains the authoritative dependency license gate.
 
 The optional `typescript` profile is the set of `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
-`typescript.vitest` on Node LTS `22.24.0` with npm and `package-lock.json` as the pinned default runtime. Preferred
+`typescript.vitest` on Node LTS `26.15.1` with npm and `package-lock.json` as the pinned default runtime. Preferred
 dependencies are one Oxc stack plus `tsc --noEmit` and Vitest. Bun is optional and user-installed only, is not pinned,
 and carries a `NOASSERTION`/statically linked LGPL license caveat outside the permissive allow tier; `bun.lock`,
 `bun.lockb` and lockfile-less `package.json` fail closed in license policy. Because `node.oxlint`/`node.oxfmt` and

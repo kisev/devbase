@@ -23,7 +23,7 @@ This directory is the source template and check contract home for the optional `
   fail-closed prerequisite for `dev:check-security-secrets`/`dev:check-security-vulnerabilities`, `.cache/trivy` /
   `TRIVY_CACHE_DIR` provisioning with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` and offline
   scanning (25-minute timeout).
-- `files/.github/workflows/devbase-docs-site.yml.tmpl` — reusable `workflow_call` for static Node LTS `22.24.0`/npm
+- `files/.github/workflows/devbase-docs-site.yml.tmpl` — reusable `workflow_call` for static Node LTS `26.15.1`/npm
   `npm ci`, `npm run docs:build` with `VITEPRESS_BASE`, `docs/.vitepress/dist` upload and GitHub Pages deploy with
   `page_url` output (build `contents: read`/`pages: read`, deploy `pages: write`/`id-token: write` in `github-pages`).
 - `files/.github/actions/devbase-setup/action.yml.tmpl` — composite setup action installing mise and the selected

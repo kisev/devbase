@@ -73,7 +73,7 @@ The skill documents the current foundation contract:
 Settled optional packs are documented as planned or shipped according to the current tree and the owning change:
 
 - Stack expansion covers Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
-  `typescript.tsc`, `typescript.vitest`) on Node LTS `22.24.0` with npm and `package-lock.json`, Rust
+  `typescript.tsc`, `typescript.vitest`) on Node LTS `26.15.1` with npm and `package-lock.json`, Rust
   (`rust.nextest`, bans/sources-only `rust.deny`) and Go (`go.fmt`, `go.vet`, `go.staticcheck`, full-only
   `go.govulncheck`). Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat); Bun manifests fail
   closed.
@@ -88,7 +88,7 @@ Settled optional packs are documented as planned or shipped according to the cur
 - The bootstrap pack provides the offline standard-library `scripts/bootstrap.py` `list`/`render` renderer,
   deterministic placeholders, `templates/bootstrap/`, the common skeleton, composed `AGENTS.md` and no overwrite
   without `--force`. The `_common` skeleton selects `core` and `ci`, each overlay adds its selected stack profile, and
-  Node LTS `22.24.0` with npm is the pinned default only for Node-based templates (`typescript`, `docs-site`,
+  Node LTS `26.15.1` with npm is the pinned default only for Node-based templates (`typescript`, `docs-site`,
   `tauri-rust-gui`), not for `python`, `rust` or `go`; the final Tauri template selects `core`, `ci`, `rust` and
   `typescript`.
 - The docs-site pack uses VitePress `1.6.4`, bilingual `docs/en/` and `docs/ru/` Diátaxis trees, language-switch

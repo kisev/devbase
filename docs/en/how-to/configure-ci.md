@@ -93,7 +93,7 @@ needed:
 [tools]
 task = "3.55.0"
 lefthook = "2.3.3"
-python = "3.12"
+python = "3.15.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 ```
@@ -206,7 +206,7 @@ scanning against that
 cache; a cold or failed cache fails closed, secret output stays redacted, and license policy remains `core.license-policy`
 in `pre-push`/`full` without duplication.
 
-`devbase-docs-site.yml` consumes the docs-site build contract: Node LTS `22.24.0` and npm with root
+`devbase-docs-site.yml` consumes the docs-site build contract: Node LTS `26.15.1` and npm with root
 `package.json`/`package-lock.json`, `npm ci --no-audit --no-fund`, `npm run docs:build` with `VITEPRESS_BASE`, static
 output at `docs/.vitepress/dist` and GitHub Pages deployment with split build/deploy permissions and `page_url` output.
 Missing files, script or output fail closed. The workflow has no server runtime, Bun dependency/pin or VitePress core

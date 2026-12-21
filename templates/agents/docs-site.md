@@ -1,6 +1,6 @@
 # Docs-site agent rules
 
-- Keep @@PROJECT_NAME@@ on **Node LTS `22.24.0` with `npm` and `package-lock.json`**. Pin VitePress `1.6.4`
+- Keep @@PROJECT_NAME@@ on **Node LTS `26.15.1` with `npm` and `package-lock.json`**. Pin VitePress `1.6.4`
   (`vitepress` exactly `1.6.4`) in `package.json` and commit `package-lock.json`. Do not add Electron, Fumadocs,
   Docusaurus or another site framework without an explicit reviewable OpenSpec deviation. Do not introduce `bun.lock`,
   `bun.lockb`, Bun pins or Bun-only scripts: Bun is optional/user-installed only, is not the default, and its license

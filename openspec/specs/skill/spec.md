@@ -117,7 +117,7 @@ approval for commit/archive.
 ### Requirement: Skill describes planned stack, CI and security packs accurately
 
 The skill MUST describe the settled optional stack, CI and security packs without claiming unimplemented files exist.
-It MUST cover Python `uv`/`pytest`, TypeScript on Node LTS `22.24.0` + npm, Rust `nextest`/bans-sources `cargo-deny`,
+It MUST cover Python `uv`/`pytest`, TypeScript on Node LTS `26.15.1` + npm, Rust `nextest`/bans-sources `cargo-deny`,
 Go `gofmt`/`vet`/`staticcheck`/full-only `govulncheck`, optional user-installed Bun (`NOASSERTION`/LGPL caveat, no
 pin), mandatory `ci` `actionlint` + `zizmor` with managed workflows/setup and guidance-only `ghalint`, and optional
 `security` profile checks.
@@ -126,7 +126,7 @@ pin), mandatory `ci` `actionlint` + `zizmor` with managed workflows/setup and gu
 
 - **WHEN** the skill package is checked for stack and runtime guidance
 - **THEN** it mentions `python.uv`, `python.pytest`, `typescript`, `rust.nextest`, `rust.deny`, `go`, `staticcheck`,
-  `govulncheck`, Node LTS `22.24.0`, `npm`, `package-lock.json`, `NOASSERTION`, `LGPL`, and that Bun is optional,
+  `govulncheck`, Node LTS `26.15.1`, `npm`, `package-lock.json`, `NOASSERTION`, `LGPL`, and that Bun is optional,
   user-installed and not pinned while Bun manifests stay fail-closed
 
 #### Scenario: CI guidance keeps both mandatory checks
@@ -150,7 +150,7 @@ pin), mandatory `ci` `actionlint` + `zizmor` with managed workflows/setup and gu
 The skill MUST describe the planned offline standard-library bootstrap renderer (`scripts/bootstrap.py` `list`/`render`,
 deterministic placeholders, no overwrite without `--force`), common skeleton, composed `AGENTS.md` and templates
 `python`, `typescript`, `rust`, `go`, `docs-site` and `tauri-rust-gui`. It MUST state `_common` selects `core` and `ci`,
-overlays add stack profiles, and Node LTS `22.24.0` + npm with `package-lock.json` is pinned only for Node-based
+overlays add stack profiles, and Node LTS `26.15.1` + npm with `package-lock.json` is pinned only for Node-based
 templates, not other templates.
 
 #### Scenario: Bootstrap needles are present
@@ -163,7 +163,7 @@ templates, not other templates.
 #### Scenario: Node LTS and npm defaults cover Node-based templates only
 
 - **WHEN** the skill package is checked for template runtime defaults
-- **THEN** it states Node LTS `22.24.0` + npm with `package-lock.json` is the pinned default only for Node-based
+- **THEN** it states Node LTS `26.15.1` + npm with `package-lock.json` is the pinned default only for Node-based
   templates (`typescript`, `docs-site`, `tauri-rust-gui`) and not for `python`, `rust` or `go` templates
 
 ### Requirement: Skill describes planned docs-site and Tauri 2 packs

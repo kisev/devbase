@@ -120,14 +120,14 @@ tags, while `ci.zizmor` requires a full SHA for external `uses:`. Keep `publish_
 The published setup exports the verified `DEVBASE_SOURCE` for strict CI checks and sync.
 
 Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
-expansion (Python `uv`/pytest, TypeScript on Node LTS `22.24.0` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go
+expansion (Python `uv`/pytest, TypeScript on Node LTS `26.15.1` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go
 `gofmt`/`vet`/`staticcheck`/full-only `govulncheck`, and the Bun `NOASSERTION`/LGPL caveat), mandatory CI
 `actionlint` + `zizmor` with managed workflows, setup and release policy, the optional `security` profile with
 full-only redacted gitleaks and offline Trivy, the offline standard-library bootstrap renderer and templates,
 VitePress `1.6.4` bilingual docs-site, Tauri 2 Rust GUI with no Electron and Rune as a future stack, and this
 DevBase skill.
 
-Node LTS `22.24.0` with npm and `package-lock.json` is pinned/default only for the Node-based templates
+Node LTS `26.15.1` with npm and `package-lock.json` is pinned/default only for the Node-based templates
 (`typescript`, `docs-site` and `tauri-rust-gui`), not for the Python, Rust or Go templates. In bootstrap, the `_common`
 skeleton selects `core` and `ci`, each template overlay adds its selected stack profile and overrides, and the final
 Tauri template selects `core`, `ci`, `rust` and `typescript`. Bun is optional and user-installed only, never the default

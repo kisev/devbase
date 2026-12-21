@@ -59,8 +59,8 @@ registry, Apache-2.0 OR MIT), а `python.pytest` — `"pipx:pytest" = "9.2.0"` (
 | `typescript.tsc` | `tsc` | `tsc --noEmit` | `fast`, `full` | нет |
 | `typescript.vitest` | `vitest` | `vitest run` | `pre-push`, `full` | нет |
 
-Node LTS `22.24.0` с npm и `package-lock.json` — закреплённый и используемый по умолчанию runtime и пакетный
-менеджер. Дополнительные канонические пины: `"npm:oxlint" = "1.95.0"` (npm, MIT), `"npm:oxfmt" = "0.80.0"` (npm,
+Node LTS `26.15.1` с npm и `package-lock.json` — закреплённый и используемый по умолчанию runtime и пакетный
+менеджер. Дополнительные канонические пины: `"npm:oxlint" = "1.99.0"` (npm, MIT), `"npm:oxfmt" = "0.84.0"` (npm,
 MIT), `"npm:typescript" = "7.1.2"` (npm, Apache-2.0) и `"npm:vitest" = "5.1.2"` (npm, MIT). Предпочтительный набор
 зависимостей — один стек Oxc (`oxlint` плюс `oxfmt`) для lint и форматирования, `tsc --noEmit` для проверки типов и
 Vitest для тестов; избегайте второго линтера, форматтера или test runner без конкретного ограничения, записанного
@@ -92,7 +92,7 @@ Legacy-профиль `node` (`node.oxlint`, `node.oxfmt`) сохранён бе
 
 Предпочитайте `clap` для разбора аргументов и подкоманд Rust CLI вместо ручного разбора или дублирующих CLI-фреймворков.
 Канонические пины: `cargo-nextest = "0.9.154"` (mise registry, MIT OR Apache-2.0) и `cargo-deny = "0.22.3"` (mise
-registry, MIT OR Apache-2.0, вместе с сохранённым пином toolchain `rust = "1.88.0"`).
+registry, MIT OR Apache-2.0, вместе с сохранённым пином toolchain `rust = "1.100.1"`).
 
 `rust.deny` управляет `deny.toml` из `stacks/rust/files/deny.toml.tmpl` и намеренно ограничен секциями `[bans]` и
 `[sources]`: без секций `[licenses]` или `[advisories]`, без лицензионных правил и без URL базы advisories. Проверка

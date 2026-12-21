@@ -78,7 +78,7 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 EXPECTED_PINS = {
-    "npm:markdownlint-cli2": "0.24.2",
+    "npm:markdownlint-cli2": "0.25.0",
     "pipx:mdformat": "1.0.0",
     "ty": "1.5.0",
     "aqua:owenlamont/ryl": "0.30.1",
@@ -86,8 +86,8 @@ EXPECTED_PINS = {
     "pipx:pytest": "9.2.0",
     "cargo-nextest": "0.9.154",
     "cargo-deny": "0.22.3",
-    "npm:oxlint": "1.95.0",
-    "npm:oxfmt": "0.80.0",
+    "npm:oxlint": "1.99.0",
+    "npm:oxfmt": "0.84.0",
     "npm:typescript": "7.1.2",
     "npm:vitest": "5.1.2",
     "npm:@tauri-apps/cli": "2.13.1",
@@ -202,7 +202,7 @@ class ToolchainTests(unittest.TestCase):
                 self.assertNotIn(plain_key, mise_tools)
         self.assertEqual(canonical_tools["gitleaks"], "8.30.1")
         self.assertEqual(canonical_tools["trivy"], "0.77.0")
-        self.assertEqual(canonical_tools["npm:markdownlint-cli2"], "0.24.2")
+        self.assertEqual(canonical_tools["npm:markdownlint-cli2"], "0.25.0")
         self.assertEqual(canonical_tools["pipx:mdformat"], "1.0.0")
         self.assertEqual(canonical_tools["ty"], "1.5.0")
         self.assertEqual(canonical_tools["aqua:owenlamont/ryl"], "0.30.1")

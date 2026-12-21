@@ -59,8 +59,8 @@ It materializes `.oxlintrc.json` from `stacks/typescript/files/.oxlintrc.json.tm
 | `typescript.tsc` | `tsc` | `tsc --noEmit` | `fast`, `full` | none |
 | `typescript.vitest` | `vitest` | `vitest run` | `pre-push`, `full` | none |
 
-Node LTS `22.24.0` with npm and `package-lock.json` is the pinned and default runtime and package manager. Additional
-canonical pins are `"npm:oxlint" = "1.95.0"` (npm, MIT), `"npm:oxfmt" = "0.80.0"` (npm, MIT),
+Node LTS `26.15.1` with npm and `package-lock.json` is the pinned and default runtime and package manager. Additional
+canonical pins are `"npm:oxlint" = "1.99.0"` (npm, MIT), `"npm:oxfmt" = "0.84.0"` (npm, MIT),
 `"npm:typescript" = "7.1.2"` (npm, Apache-2.0) and `"npm:vitest" = "5.1.2"` (npm, MIT). The preferred dependency stack
 is one Oxc stack (`oxlint` plus `oxfmt`) for lint and format, `tsc --noEmit` for type checking and Vitest for tests;
 avoid a second linter, formatter or test runner unless a concrete constraint is recorded as a project deviation.
@@ -90,7 +90,7 @@ The `rust` profile contains `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `r
 
 Prefer `clap` for Rust CLI argument parsing and subcommands over hand-rolled parsing or duplicate CLI frameworks.
 The canonical pins are `cargo-nextest = "0.9.154"` (mise registry, MIT OR Apache-2.0) and `cargo-deny = "0.22.3"` (mise
-registry, MIT OR Apache-2.0, alongside the retained `rust = "1.88.0"` toolchain pin).
+registry, MIT OR Apache-2.0, alongside the retained `rust = "1.100.1"` toolchain pin).
 
 `rust.deny` manages `deny.toml` from `stacks/rust/files/deny.toml.tmpl` and is intentionally limited to `[bans]` and
 `[sources]`: no `[licenses]` or `[advisories]` section, no license rules and no advisory database URL. The check is

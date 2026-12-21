@@ -132,7 +132,7 @@ python3 scripts/bootstrap.py render tauri-rust-gui \
 
 ### Frontend и пины
 
-Минимальный TypeScript + Vite frontend использует Node LTS `22.24.0` с `npm` и закоммиченным `package-lock.json`
+Минимальный TypeScript + Vite frontend использует Node LTS `26.15.1` с `npm` и закоммиченным `package-lock.json`
 (lockfile v3). Шаблон не содержит Bun-зависимости, пина Bun и поддержки Bun lockfile.
 
 Bun необязателен и устанавливается только пользователем, с оговорками `NOASSERTION` и статически слинкованных
@@ -142,8 +142,8 @@ Bun необязателен и устанавливается только по
 Точные пины:
 
 - `@tauri-apps/cli` `2.13.1` (Apache-2.0 OR MIT);
-- `oxfmt` `0.80.0` (MIT);
-- `oxlint` `1.95.0` (MIT);
+- `oxfmt` `0.84.0` (MIT);
+- `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
 - `vite` `8.4.4` (MIT);
 - `vitest` `5.1.2` (MIT);

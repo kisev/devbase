@@ -101,17 +101,17 @@ PROJECT_OWNED_PATHS = EXPECTED_RENDERED_FILES - {
 EXPECTED_TOOLS = {
     "task": "3.55.0",
     "lefthook": "2.3.3",
-    "python": "3.12",
+    "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
     "aqua:rhysd/actionlint": "1.7.12",
     "aqua:zizmorcore/zizmor": "1.33.1",
-    "node": "22.24.0",
-    "rust": "1.88.0",
+    "node": "26.15.1",
+    "rust": "1.100.1",
     "cargo-nextest": "0.9.154",
     "cargo-deny": "0.22.3",
-    "npm:oxlint": "1.95.0",
-    "npm:oxfmt": "0.80.0",
+    "npm:oxlint": "1.99.0",
+    "npm:oxfmt": "0.84.0",
     "npm:typescript": "7.1.2",
     "npm:vitest": "5.1.2",
     "npm:@tauri-apps/cli": "2.13.1",
@@ -200,8 +200,8 @@ EXPECTED_MANAGED_FILES = {
 }
 EXPECTED_DEV_DEPENDENCIES = {
     "@tauri-apps/cli": "2.13.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "typescript": "7.1.2",
     "vite": "8.4.4",
     "vitest": "5.1.2",
@@ -697,7 +697,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(package["version"], "0.1.0")
             self.assertIs(package["private"], True)
             self.assertEqual(package["type"], "module")
-            self.assertEqual(package["engines"], {"node": "22.24.0", "npm": ">=10.0.0 <12"})
+            self.assertEqual(package["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
             self.assertEqual(package["scripts"], EXPECTED_SCRIPTS)
             self.assertEqual(package["devDependencies"], EXPECTED_DEV_DEPENDENCIES)
             self.assertNotIn("dependencies", package)
@@ -723,7 +723,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(root_package["name"], "sample-project")
             self.assertEqual(root_package["version"], "0.1.0")
             self.assertEqual(root_package["devDependencies"], EXPECTED_DEV_DEPENDENCIES)
-            self.assertEqual(root_package["engines"], {"node": "22.24.0", "npm": ">=10.0.0 <12"})
+            self.assertEqual(root_package["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
             for name, version in EXPECTED_DEV_DEPENDENCIES.items():
                 with self.subTest(locked_package=name):
                     self.assertEqual(
@@ -1114,7 +1114,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "not implemented",
                 "no Rune crates",
                 "No Electron",
-                "Node LTS `22.24.0`",
+                "Node LTS `26.15.1`",
                 "`npm`",
                 "package-lock.json",
                 "Bun is optional and user-installed only",
@@ -1128,8 +1128,8 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "Vite `8.4.4`",
                 "TypeScript `7.1.2`",
                 "Vitest `5.1.2`",
-                "oxlint `1.95.0`",
-                "oxfmt `0.80.0`",
+                "oxlint `1.99.0`",
+                "oxfmt `0.84.0`",
                 "Apache-2.0 OR MIT",
                 "MIT",
                 "main` window",

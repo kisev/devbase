@@ -77,7 +77,7 @@ skills/devbase/references/optional-packs.md
 владеющему изменению:
 
 - Расширение стеков покрывает Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`,
-  `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`) на Node LTS `22.24.0` с npm и `package-lock.json`, Rust
+  `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`) на Node LTS `26.15.1` с npm и `package-lock.json`, Rust
   (`rust.nextest`, `rust.deny` только с bans/sources) и Go (`go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck`
   только в `full`). Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL);
   манифесты Bun падают fail-closed.
@@ -93,7 +93,7 @@ skills/devbase/references/optional-packs.md
 - Bootstrap-пакет предоставляет офлайн-рендерер `scripts/bootstrap.py` `list`/`render` на стандартной библиотеке,
   детерминированные плейсхолдеры, `templates/bootstrap/`, общий скелет, составленный `AGENTS.md` и запрет перезаписи
   без `--force`. Скелет `_common` выбирает `core` и `ci`, каждый оверлей добавляет выбранный профиль стека, а Node LTS
-  `22.24.0` с npm закреплён по умолчанию только для шаблонов на Node (`typescript`, `docs-site`, `tauri-rust-gui`), а
+  `26.15.1` с npm закреплён по умолчанию только для шаблонов на Node (`typescript`, `docs-site`, `tauri-rust-gui`), а
   не для `python`, `rust` или `go`; итоговый шаблон Tauri выбирает `core`, `ci`, `rust` и `typescript`.
 - Пакет docs-site использует VitePress `1.6.4`, двуязычные деревья Diátaxis `docs/en/` и `docs/ru/`, ссылки переключения
   языка, статическую сборку для GitHub Pages и необязательный `llms.txt`.

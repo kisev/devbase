@@ -1582,7 +1582,7 @@ class DocsSiteWorkflowBoundaryTests(unittest.TestCase):
             "VITEPRESS_BASE: ${{ steps.pages.outputs.base_path }}",
             "path: docs/.vitepress/dist",
             "test -d docs/.vitepress/dist",
-            "v22.24.0",
+            "v26.15.1",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, self.text)
@@ -1622,7 +1622,7 @@ class DocsSiteWorkflowBoundaryTests(unittest.TestCase):
             data = tomllib.loads((REPO / relative).read_text(encoding="utf-8"))
             tools = data["tools"]
             with self.subTest(file=relative):
-                self.assertEqual(tools["node"], "22.24.0")
+                self.assertEqual(tools["node"], "26.15.1")
                 self.assertEqual(tools["gitleaks"], "8.30.1")
                 self.assertEqual(tools["trivy"], "0.77.0")
                 for key in tools:

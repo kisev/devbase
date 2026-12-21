@@ -24,9 +24,9 @@
 
 ## Runtime и пины
 
-- Node LTS `22.24.0` с `npm` и зафиксированным `package-lock.json` (`lockfileVersion` 3) — runtime и менеджер пакетов
+- Node LTS `26.15.1` с `npm` и зафиксированным `package-lock.json` (`lockfileVersion` 3) — runtime и менеджер пакетов
   по умолчанию.
-- `package.json` закрепляет `vitepress` ровно `1.6.4`; `mise.toml` зеркалирует `node = "22.24.0"` и
+- `package.json` закрепляет `vitepress` ровно `1.6.4`; `mise.toml` зеркалирует `node = "26.15.1"` и
   `"npm:vitepress" = "1.6.4"` как проектные пины toolchain.
 - Bun необязателен и устанавливается только пользователем, не являясь значением по умолчанию: GitHub сообщает
   `NOASSERTION` и статически слинкованные компоненты LGPL вне permissive-only правила. Не добавляйте пин или lockfile

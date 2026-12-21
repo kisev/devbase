@@ -168,7 +168,7 @@ approve an overwrite resolution.
   for a missing version as `.venv/devbase-wheels/<sha256>.whl` under that owner. The offline check verifies
   all locked hashes and matching metadata. Missing or conflicting evidence fails the check.
 - Bun is not supported by the license policy. `bun.lock`, `bun.lockb` and lockfile-less `package.json` fail closed.
-  Use Node LTS `22.24.0` with npm and `package-lock.json`.
+  Use Node LTS `26.15.1` with npm and `package-lock.json`.
 
 Excluding `core.license-policy` removes its task, pack files and gate requirement. It never removes or weakens other
 selected checks. No security or stack component replaces or duplicates this authoritative license policy.

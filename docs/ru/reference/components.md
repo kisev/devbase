@@ -69,7 +69,7 @@ Legacy-профиль Node имеет ровно два компонента: `n
 `core.license-policy` остаётся авторитетным гейтом лицензий зависимостей.
 
 Необязательный профиль `typescript` — это набор `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` и
-`typescript.vitest` на Node LTS `22.24.0` с npm и `package-lock.json` как закреплённым runtime по умолчанию.
+`typescript.vitest` на Node LTS `26.15.1` с npm и `package-lock.json` как закреплённым runtime по умолчанию.
 Предпочтительные зависимости — один стек Oxc плюс `tsc --noEmit` и Vitest. Bun необязателен и устанавливается только
 пользователем, не закрепляется и несёт оговорку `NOASSERTION`/статически слинкованные LGPL вне permissive allow-tier;
 `bun.lock`, `bun.lockb` и `package.json` без lockfile падают fail-closed в политике лицензий. Поскольку

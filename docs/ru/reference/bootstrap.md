@@ -123,7 +123,7 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 
 - `task = "3.55.0"`;
 - `lefthook = "2.3.3"`;
-- `python = "3.12"`;
+- `python = "3.15.3"`;
 - `gitleaks = "8.30.1"`;
 - `trivy = "0.77.0"`;
 - `"aqua:rhysd/actionlint" = "1.7.12"`;
@@ -280,15 +280,15 @@ Mise закрепляет `ruff = "0.17.8"`, `ty = "1.5.0"` и `uv = "0.14.0"`. 
 
 `typescript` выбирает `profiles = ["core", "ci", "typescript"]`.
 
-Node LTS `22.24.0` с `npm` — закреплённый runtime и пакетный менеджер по умолчанию. `package.json` заявляет:
+Node LTS `26.15.1` с `npm` — закреплённый runtime и пакетный менеджер по умолчанию. `package.json` заявляет:
 
-- `engines.node = "22.24.0"`;
+- `engines.node = "26.15.1"`;
 - диапазон npm;
 - строгий `tsconfig.json`;
 - `src/index.ts` и Vitest `tests/index.test.ts`;
 - скрипты для `oxlint .`, `oxfmt .`, `oxfmt --check .`, `tsc --noEmit`, `vitest run` и `tsc -p tsconfig.json`.
 
-Точные devDependencies совпадают с пинами DevBase: `oxfmt = "0.80.0"`, `oxlint = "1.95.0"`, `typescript = "7.1.2"`
+Точные devDependencies совпадают с пинами DevBase: `oxfmt = "0.84.0"`, `oxlint = "1.99.0"`, `typescript = "7.1.2"`
 и `vitest = "5.1.2"`. Runtime-зависимости не добавляются.
 
 Mise закрепляет Node и четыре npm-инструмента. Шаблон не содержит ключа `bun`, Bun-скрипта, `bun.lock`,
@@ -324,7 +324,7 @@ Bun необязателен и устанавливается только по
 Гейты сопоставляют `rust.rustfmt` в `fast`/`pre-push`/`full`. `rust.clippy`, `rust.nextest` и `rust.deny`
 сопоставляются в `pre-push`/`full`. `task test` запускает `cargo nextest run`.
 
-Mise закрепляет `rust = "1.88.0"`, `cargo-nextest = "0.9.154"` и `cargo-deny = "0.22.3"`. `cargo fetch --locked`
+Mise закрепляет `rust = "1.100.1"`, `cargo-nextest = "0.9.154"` и `cargo-deny = "0.22.3"`. `cargo fetch --locked`
 наполняет локальный кэш для офлайн-метаданных и проверки лицензий.
 
 ### Go
@@ -390,17 +390,17 @@ Allow/deny в `[license.policy]` остаются пустыми. Overrides на
 
 #### Frontend
 
-Минимальный TypeScript + Vite frontend использует Node LTS `22.24.0` с `npm` и закоммиченным `package-lock.json`
+Минимальный TypeScript + Vite frontend использует Node LTS `26.15.1` с `npm` и закоммиченным `package-lock.json`
 (lockfile v3) как закреплённые runtime и пакетный менеджер по умолчанию. Он объявляет:
 
-- `engines.node = "22.24.0"` и диапазон npm;
+- `engines.node = "26.15.1"` и диапазон npm;
 - скрипты `dev`, `build`, `preview`, `lint`, `format`, `format:check`, `typecheck`, `test`, `check` и `tauri`.
 
 Точные devDependencies совпадают с каноническими пинами:
 
 - `@tauri-apps/cli` `2.13.1` (Apache-2.0 OR MIT);
-- `oxfmt` `0.80.0` (MIT);
-- `oxlint` `1.95.0` (MIT);
+- `oxfmt` `0.84.0` (MIT);
+- `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
 - `vite` `8.4.4` (MIT);
 - `vitest` `5.1.2` (MIT).

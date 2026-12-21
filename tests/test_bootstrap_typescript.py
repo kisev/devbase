@@ -74,9 +74,9 @@ EXPECTED_SCRIPTS = {
     "typecheck": "tsc --noEmit",
 }
 EXPECTED_DEPENDENCY_VERSIONS = {
-    "node": "22.24.0",
-    "npm:oxlint": "1.95.0",
-    "npm:oxfmt": "0.80.0",
+    "node": "26.15.1",
+    "npm:oxlint": "1.99.0",
+    "npm:oxfmt": "0.84.0",
     "npm:typescript": "7.1.2",
     "npm:vitest": "5.1.2",
 }
@@ -481,12 +481,12 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertEqual(data["name"], "sample-project")
         self.assertIs(data["private"], True)
         self.assertEqual(data["type"], "module")
-        self.assertEqual(data["engines"], {"node": "22.24.0", "npm": ">=10.0.0 <12"})
+        self.assertEqual(data["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
         self.assertEqual(data["scripts"], EXPECTED_SCRIPTS)
         self.assertNotIn("dependencies", data)
         expected_dev = {
-            "oxfmt": "0.80.0",
-            "oxlint": "1.95.0",
+            "oxfmt": "0.84.0",
+            "oxlint": "1.99.0",
             "typescript": "7.1.2",
             "vitest": "5.1.2",
         }
@@ -678,14 +678,14 @@ class TypeScriptRenderTests(unittest.TestCase):
             {
                 "task": "3.55.0",
                 "lefthook": "2.3.3",
-                "python": "3.12",
+                "python": "3.15.3",
                 "gitleaks": "8.30.1",
                 "trivy": "0.77.0",
                 "aqua:rhysd/actionlint": "1.7.12",
                 "aqua:zizmorcore/zizmor": "1.33.1",
-                "node": "22.24.0",
-                "npm:oxlint": "1.95.0",
-                "npm:oxfmt": "0.80.0",
+                "node": "26.15.1",
+                "npm:oxlint": "1.99.0",
+                "npm:oxfmt": "0.84.0",
                 "npm:typescript": "7.1.2",
                 "npm:vitest": "5.1.2",
             },
@@ -734,7 +734,7 @@ class TypeScriptRenderTests(unittest.TestCase):
             self.assertLessEqual(len(line), 120, f"long AGENTS line: {line}")
 
         for needle in (
-            "Node LTS `22.24.0`",
+            "Node LTS `26.15.1`",
             "npm",
             "package-lock.json",
             "npm install",
@@ -769,7 +769,7 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertNotIn("bun as the default", readme.lower())
 
         for needle in (
-            "Node LTS `22.24.0` with `npm` as the default runtime and package manager",
+            "Node LTS `26.15.1` with `npm` as the default runtime and package manager",
             "package-lock.json",
             "npm install",
             "core.license-policy",

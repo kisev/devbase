@@ -154,7 +154,7 @@ Workflow восстанавливает `.cache/trivy` через `actions/cache
 
 ## Граница docs-site workflow
 
-`devbase-docs-site.yml` собирает и публикует статический сайт через Node LTS `22.24.0` и npm с корневыми
+`devbase-docs-site.yml` собирает и публикует статический сайт через Node LTS `26.15.1` и npm с корневыми
 `package.json`/`package-lock.json`: `npm ci --no-audit --no-fund`, `npm run docs:build` с
 `VITEPRESS_BASE: ${{ steps.pages.outputs.base_path }}`, загрузку `docs/.vitepress/dist` и деплой GitHub Pages. Build job
 использует `contents: read` и `pages: read`; deploy job использует `pages: write` и `id-token: write` в окружении

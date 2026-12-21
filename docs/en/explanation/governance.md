@@ -452,6 +452,15 @@ Sync does not manage `CHANGELOG.md` or `changelog/`.
 DevBase's own initial changelog records the foundation and current optional packs under `Unreleased` without invented
 release tags or versions. See [Changelog](../reference/changelog.md).
 
+## Local OpenSpec skills
+
+From the DevBase root, review local edits before using `--force` to regenerate the project skills.
+Git ignores `.agents/` and the eight generated Claude aliases. The command leaves global configuration intact.
+
+```bash
+mise exec npm:@fission-ai/openspec@2.4.2 -- openspec init --force --scope project --tools opencode,codex,claude
+```
+
 ## Evidence-based baseline
 
 DevBase records its baseline in [Baseline](../reference/baseline.md) with exact commands, exit codes and durations from
@@ -486,12 +495,12 @@ Trivy's Apache-2.0 license.
 The selected toolchain is pinned with explicit mise backend identifiers:
 
 - `"aqua:owenlamont/ryl"`.
-- `"npm:markdownlint-cli2"` `0.24.2`.
+- `"npm:markdownlint-cli2"` `0.25.0`.
 - `"pipx:mdformat"` `1.0.0`.
 - `"aqua:rhysd/actionlint"` `1.7.12`.
 - `"aqua:zizmorcore/zizmor"` `1.33.1`.
 - `ty = "1.5.0"`.
-- node `22.24.0`.
+- node `26.15.1`.
 - trivy `0.77.0` (Apache-2.0).
 - the node-profile `npm:*` tools.
 

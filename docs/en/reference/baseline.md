@@ -13,6 +13,37 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Toolchain refresh on 2026-12-22
+
+Fresh `MISE_DATA_DIR`, `CARGO_HOME` and `RUSTUP_HOME` directories isolated the install. The first `mise exec`
+also provisioned other configured tools in temporary storage. The second sync reported `No changes`.
+
+```bash
+mise install python@3.15.3 node@26.15.1 rust@1.100.1 tombi@1.12.1 \
+  npm:markdownlint-cli2@0.25.0 npm:oxlint@1.99.0 npm:oxfmt@0.84.0
+```
+
+Python 3.15.3 (PSF-2.0), Node v26.15.1 (MIT), rustc 1.100.1 (Apache-2.0 OR MIT), tombi 1.12.1 (MIT),
+markdownlint-cli2 0.25.0 (MIT), oxlint 1.99.0 (MIT), oxfmt 0.84.0 (MIT).
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `mise install` (7/7) | 0 | 36.037 |
+| `mise exec -- python3 --version` | 0 | 33.903 |
+| `mise exec -- node --version` | 0 | 0.079 |
+| `mise exec -- rustc --version` | 0 | 0.111 |
+| `mise exec -- tombi --version` | 0 | 0.073 |
+| `mise exec -- markdownlint-cli2 --version` | 0 | 0.364 |
+| `mise exec -- oxlint --version` | 0 | 0.126 |
+| `mise exec -- oxfmt --version` | 0 | 0.132 |
+| `task dev:sync` (1) | 0 | 0.143 |
+| `task dev:sync` (2) | 0 | 0.139 |
+| `task dev:check` | 0 | 0.134 |
+| `task fast` | 0 | 8.501 |
+| `task pre-push` | 0 | 157.290 |
+| `task full` (383 tests) | 0 | 158.714 |
+| `openspec validate --all` (16/16) | 0 | 1.541 |
+
 ## Wheel metadata and isolated Task caches on 2026-12-22
 
 `offline-wheel-metadata` and `parallel-task-cache` were tested with both earlier pilot changes.

@@ -2,7 +2,7 @@
 
 **Language:** English | [Русский](../../ru/explanation/architecture.md)
 
-The documentation site is a thin static artifact built from Markdown by VitePress `1.6.4` on Node LTS `22.24.0` with
+The documentation site is a thin static artifact built from Markdown by VitePress `1.6.4` on Node LTS `26.15.1` with
 `npm`.
 
 ## Source to site flow
@@ -27,7 +27,7 @@ files and never changes required gates.
 
 ## Runtime and framework choice
 
-Node LTS `22.24.0` with `npm` and `package-lock.json` is the default runtime and package manager. Bun is
+Node LTS `26.15.1` with `npm` and `package-lock.json` is the default runtime and package manager. Bun is
 optional/user-installed only and is not pinned or used: its license metadata is `NOASSERTION` and its distribution
 includes statically linked LGPL components, which conflicts with the permissive-only tool policy and stays fail-closed
 in license policy. Fumadocs, Docusaurus and Electron are rejected and not shipped; VitePress is the static Markdown

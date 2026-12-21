@@ -94,7 +94,7 @@ The narrowed standard-library evaluator plus Trivy inventory is preferred over G
 scanners. That keeps the tier, SPDX and override contract in one place and avoids toolchain sprawl. No new tool pin is
 added.
 
-Stack profiles follow the same permissive and offline boundary. Node LTS `22.24.0` with npm is the pinned TypeScript
+Stack profiles follow the same permissive and offline boundary. Node LTS `26.15.1` with npm is the pinned TypeScript
 default. Bun is optional and unpinned: GitHub reports `NOASSERTION` plus statically linked LGPL components, so Bun
 lockfiles fail closed. Rust `cargo-deny` is scoped to offline bans and sources only and never replaces
 `core.license-policy`. Go `govulncheck` is `full`-only with its vulnerability database and network caveat. All pins have

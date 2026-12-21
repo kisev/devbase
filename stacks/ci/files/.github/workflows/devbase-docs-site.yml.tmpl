@@ -36,8 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           node_version="$(node --version)"
-          if [ "$node_version" != "v22.24.0" ]; then
-            echo "error: Node.js v22.24.0 is required; got $node_version" >&2
+          if [ "$node_version" != "v26.15.1" ]; then
+            echo "error: Node.js v26.15.1 is required; got $node_version" >&2
             exit 1
           fi
           command -v npm >/dev/null

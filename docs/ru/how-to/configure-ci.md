@@ -93,7 +93,7 @@ full = [
 [tools]
 task = "3.55.0"
 lefthook = "2.3.3"
-python = "3.12"
+python = "3.15.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 ```
@@ -206,7 +206,7 @@ security pack. Выберите профиль, выполните sync и уб�
 офлайн-сканирование уязвимостей по этому кэшу; холодный или неудачный кэш падает fail-closed, вывод секретов остаётся
 редактированным, а политика лицензий остаётся `core.license-policy` в `pre-push`/`full` без дублирования.
 
-`devbase-docs-site.yml` использует контракт сборки docs-site: Node LTS `22.24.0` и npm с корневыми
+`devbase-docs-site.yml` использует контракт сборки docs-site: Node LTS `26.15.1` и npm с корневыми
 `package.json`/`package-lock.json`, `npm ci --no-audit --no-fund`, `npm run docs:build` с `VITEPRESS_BASE`, статический
 вывод в `docs/.vitepress/dist` и деплой GitHub Pages с разделёнными правами build/deploy и выходом `page_url`.
 Отсутствие файлов, скрипта или вывода падает fail-closed. Workflow не содержит серверного runtime, зависимости/пина Bun

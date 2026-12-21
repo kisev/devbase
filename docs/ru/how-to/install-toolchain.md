@@ -14,7 +14,7 @@
 `typescript`, `cargo-nextest = "0.9.154"`/`cargo-deny = "0.22.3"` для `rust` и `go = "1.27.5"`,
 `staticcheck = "2026.2.2"` и `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` для `go`, а также
 `"aqua:rhysd/actionlint" = "1.7.12"`/`"aqua:zizmorcore/zizmor" = "1.33.1"` для `ci.actionlint`/`ci.zizmor` с явными
-backend aqua в mise и лицензиями MIT. Пин `bun`, VitePress или `ghalint` не добавляется. Node LTS `22.24.0` с npm и
+backend aqua в mise и лицензиями MIT. Пин `bun`, VitePress или `ghalint` не добавляется. Node LTS `26.15.1` с npm и
 `package-lock.json` — закреплённый TypeScript default; legacy `node` сохраняет `npm:oxlint` и обязательный форматтер
 `npm:oxfmt`. Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL), а
 `bun.lock`/`bun.lockb` падают fail-closed в политике лицензий.

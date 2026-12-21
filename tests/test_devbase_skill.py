@@ -295,7 +295,7 @@ class SkillPackageTests(unittest.TestCase):
             "go.govulncheck",
             "govulncheck",
             "staticcheck",
-            "node lts `22.24.0`",
+            "node lts `26.15.1`",
             "npm",
             "package-lock.json",
             "bun",
@@ -392,7 +392,7 @@ class SkillPackageTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
         for needle in (
-            "node lts `22.24.0`",
+            "node lts `26.15.1`",
             "package-lock.json",
             "node-based templates (`typescript`, `docs-site` and `tauri-rust-gui`)",
             "not for the python, rust or go templates",

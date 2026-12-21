@@ -255,7 +255,7 @@ or findings. It MUST NOT reference `core.secrets`/`core.vulnerabilities` or invo
 
 ### Requirement: Docs-site workflow builds and deploys a static site with Node LTS and npm
 
-`devbase-docs-site.yml` MUST be a reusable static-site workflow using Node LTS `22.24.0` and npm: `npm ci`,
+`devbase-docs-site.yml` MUST be a reusable static-site workflow using Node LTS `26.15.1` and npm: `npm ci`,
 `npm run docs:build` with `VITEPRESS_BASE`, upload `docs/.vitepress/dist` and deploy with GitHub Pages permissions
 split between build and deploy jobs. It MUST NOT contain any server runtime, Bun dependency, VitePress core pin or
 managed project trigger caller. VitePress template and pin ownership stays with the separate docs-site change.

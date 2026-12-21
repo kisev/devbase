@@ -37,11 +37,11 @@ Stack expansion keeps profile metadata centralized in `scripts/devbase.py` and e
 
 Checks `oxlint .`, `oxfmt --check .` and `tsc --noEmit` run in `fast`/`full`.
 
-Prefer one Oxc linter and formatter stack plus `tsc --noEmit` and Vitest. Node LTS `22.24.0` with npm and
+Prefer one Oxc linter and formatter stack plus `tsc --noEmit` and Vitest. Node LTS `26.15.1` with npm and
 `package-lock.json` is the pinned default runtime and package manager. Exact pins:
 
-- `npm:oxlint` `1.95.0` (MIT);
-- `npm:oxfmt` `0.80.0` (MIT);
+- `npm:oxlint` `1.99.0` (MIT);
+- `npm:oxfmt` `0.84.0` (MIT);
 - `npm:typescript` `7.1.2` (Apache-2.0);
 - `npm:vitest` `5.1.2` (MIT).
 
@@ -55,7 +55,7 @@ linked LGPL components, outside the permissive allow-tier rule. DevBase does not
 `mise.toml`.
 
 `bun.lock`, `bun.lockb` and lockfile-less `package.json` remain unsupported fail-closed in `core.license-policy`. Use
-Node LTS `22.24.0` + npm with `package-lock.json`.
+Node LTS `26.15.1` + npm with `package-lock.json`.
 
 ### Rust
 
@@ -81,7 +81,7 @@ Node LTS `22.24.0` + npm with `package-lock.json`.
 - Pins include `go = "1.27.5"` (BSD-3-Clause), `staticcheck = "2026.2.2"` (MIT) and
   `go:golang.org/x/vuln/cmd/govulncheck = "1.11.0"` (BSD-3-Clause).
 
-Node LTS `22.24.0` with npm and a committed `package-lock.json` is the pinned default for node-based templates
+Node LTS `26.15.1` with npm and a committed `package-lock.json` is the pinned default for node-based templates
 (`typescript`, `docs-site` and `tauri-rust-gui`), not for `python`, `rust` or `go` templates. Templates do not pin Bun
 and contain no Bun lockfile.
 
@@ -200,7 +200,7 @@ from local DevBase templates and writes no network resources.
 - `AGENTS.md` is composed from mandatory `templates/agents/core.md` plus an optional `templates/agents/<template>.md`
   with deterministic H1 demotion. Template trees must not define `AGENTS.md`.
 - Templates are `python`, `typescript`, `rust`, `go`, `docs-site` and `tauri-rust-gui`.
-- Node LTS `22.24.0` + npm with `package-lock.json` is the pinned default for node-based templates (`typescript`,
+- Node LTS `26.15.1` + npm with `package-lock.json` is the pinned default for node-based templates (`typescript`,
   `docs-site` and `tauri-rust-gui`), not for `python`, `rust` or `go` templates.
 - Templates contain no Bun lockfile or Electron dependency and do not pin Bun.
 - Generated projects inherit Conventional Commits 1.0.0 and the multilingual changelog rule through composed
@@ -213,7 +213,7 @@ from local DevBase templates and writes no network resources.
 The `docs-site` bootstrap template ships a static bilingual documentation site rendered from
 `templates/bootstrap/docs-site/` with the shared common skeleton.
 
-- VitePress `1.6.4` is exactly pinned in the template on Node LTS `22.24.0` with npm and committed
+- VitePress `1.6.4` is exactly pinned in the template on Node LTS `26.15.1` with npm and committed
   `package-lock.json`. DevBase core adds no VitePress pin. VitePress development-server advisories stay local. The
   static build output under `docs/.vitepress/dist/` is the production artifact.
 - Bilingual `docs/en/` and `docs/ru/` trees follow the Diátaxis structure: tutorials, how-to, reference, explanation.
@@ -231,9 +231,9 @@ The `docs-site` bootstrap template ships a static bilingual documentation site r
 The `tauri-rust-gui` bootstrap template is the default Rust GUI starter over the common skeleton. It selects `core`,
 `ci`, `rust` and `typescript`. The final template adds `ci` to the common skeleton selection.
 
-- Tauri 2 is the default Rust GUI stack with a minimal TypeScript + Vite frontend on Node LTS `22.24.0` + npm and
+- Tauri 2 is the default Rust GUI stack with a minimal TypeScript + Vite frontend on Node LTS `26.15.1` + npm and
   `package-lock.json`.
-- Frontend and CLI pins are permissive: `@tauri-apps/cli` `2.13.1`, `oxfmt` `0.80.0`, `oxlint` `1.95.0`,
+- Frontend and CLI pins are permissive: `@tauri-apps/cli` `2.13.1`, `oxfmt` `0.84.0`, `oxlint` `1.99.0`,
   `typescript` `7.1.2`, `vite` `8.4.4` and `vitest` `5.1.2`.
 - Rust crates pin `tauri` `2.13.1` (Tauri 2 line) and `tauri-build` `2.8.1`.
 - The template includes a Rust workspace, Tauri 2 configuration schema, deny-by-default capabilities limited to

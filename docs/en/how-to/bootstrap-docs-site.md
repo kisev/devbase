@@ -9,7 +9,7 @@ It selects `core`, `docs` and `ci` profiles and composes `AGENTS.md` rules. Rend
 project uses remote GitHub includes, and `task dev:setup` obtains the selected ref temporarily with no local DevBase
 checkout.
 
-The site uses Node LTS `22.24.0` with `npm` and VitePress `1.6.4`.
+The site uses Node LTS `26.15.1` with `npm` and VitePress `1.6.4`.
 
 ## Render the template
 

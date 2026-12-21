@@ -1,6 +1,6 @@
 # @@PROJECT_NAME@@
 
-TypeScript project scaffolded with DevBase. Node LTS `22.24.0` with `npm` is the default runtime and package manager.
+TypeScript project scaffolded with DevBase. Node LTS `26.15.1` with `npm` is the default runtime and package manager.
 The starter uses strict TypeScript, `oxlint` for linting, `oxfmt` for formatting, `tsc --noEmit` for type checking and
 Vitest for tests. DevBase materializes the managed Oxc configuration (`.oxlintrc.json` and `.oxfmtrc.json`) during
 `task dev:sync`; do not hand-edit managed files.
@@ -48,7 +48,7 @@ documentation lives under `docs/`, and `AGENTS.md` contains the shared and TypeS
 
 ## Runtime and dependency guidance
 
-- **Node LTS 22.24.0 + npm is the default.** Use `npm` scripts and a committed `package-lock.json`. The template pins
+- **Node LTS 26.15.1 + npm is the default.** Use `npm` scripts and a committed `package-lock.json`. The template pins
   exact permissive devDependency versions and matching `mise.toml` tool pins, and does not add a `bun` key, Bun
   script, `bun.lock` or `bun.lockb`.
 - **Bun is optional and user-installed only.** DevBase does not pin Bun or include Bun lockfiles. The license audit

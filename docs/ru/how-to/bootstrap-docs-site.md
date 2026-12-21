@@ -9,7 +9,7 @@ DevBase.
 проект использует удалённые include из GitHub, а `task dev:setup` временно получает выбранный ref без локальной копии
 DevBase.
 
-Сайт использует Node LTS `22.24.0` с `npm` и VitePress `1.6.4`.
+Сайт использует Node LTS `26.15.1` с `npm` и VitePress `1.6.4`.
 
 ## Рендеринг шаблона
 

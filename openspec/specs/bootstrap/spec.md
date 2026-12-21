@@ -274,14 +274,14 @@ surface Conventional Commits 1.0.0.
 ### Requirement: TypeScript bootstrap template uses Node LTS and npm without pinning Bun
 
 `templates/bootstrap/typescript/` MUST provide strict TypeScript project files, tests and README/agent guidance for
-Node LTS `22.24.0` with `npm` as pinned/default runtime and package manager. It MUST select profiles `core`, `ci` and
+Node LTS `26.15.1` with `npm` as pinned/default runtime and package manager. It MUST select profiles `core`, `ci` and
 `typescript`, pin exact devDependencies matching `core/tools.toml` with no runtime dependencies, map the selected
 TypeScript checks in their tiers plus core/CI checks, and MUST NOT pin, default to, ship or depend on Bun.
 
 #### Scenario: TypeScript template renders strict layout and pins
 
 - **WHEN** the TypeScript template is rendered
-- **THEN** `package.json`/`tsconfig.json` parse, pins match `core/tools.toml`, Node `22.24.0` and npm are default, no
+- **THEN** `package.json`/`tsconfig.json` parse, pins match `core/tools.toml`, Node `26.15.1` and npm are default, no
   Bun lockfile or dependency exists, and README/agent guidance document the Oxc/Vitest tools and Bun caveat
 
 #### Scenario: TypeScript project syncs and checks without npm install
@@ -295,9 +295,9 @@ TypeScript checks in their tiers plus core/CI checks, and MUST NOT pin, default 
 
 - **WHEN** rendered TypeScript template files are inspected
 - **THEN** `package.json.tmpl`, `tsconfig.json.tmpl`, `src/index.ts.tmpl`, Vitest `tests/index.test.ts.tmpl`,
-  `.gitignore`, README and agent guidance exist; `package.json` declares `engines.node = "22.24.0"`, an npm engine
+  `.gitignore`, README and agent guidance exist; `package.json` declares `engines.node = "26.15.1"`, an npm engine
   range, scripts for `oxlint .`, `oxfmt .`, `oxfmt --check .`, `tsc --noEmit`, `vitest run`, `tsc -p tsconfig.json` and
-  a combined check, and exact devDependencies `oxfmt = "0.80.0"`, `oxlint = "1.95.0"`, `typescript = "7.1.2"` and
+  a combined check, and exact devDependencies `oxfmt = "0.84.0"`, `oxlint = "1.99.0"`, `typescript = "7.1.2"` and
   `vitest = "5.1.2"` with no runtime dependencies
 
 #### Scenario: TypeScript Bun boundary and license guidance
@@ -342,7 +342,7 @@ Conventional Commits 1.0.0.
 - **WHEN** rendered Rust config, gates, taskfile, mise, nextest, README and agent guidance are inspected
 - **THEN** `clap` derive guidance covers `anyhow`/`thiserror`/`serde`; `.config/nextest.toml` is project-owned;
   `deny.toml` defines no `[licenses]` or `[advisories]`; gates/taskfile/mise include `rust.rustfmt` in `fast`/`full`
-  and `rust.clippy`, `rust.nextest`, `rust.deny` in `pre-push`/`full` with pins `rust = "1.88.0"`,
+  and `rust.clippy`, `rust.nextest`, `rust.deny` in `pre-push`/`full` with pins `rust = "1.100.1"`,
   `cargo-nextest = "0.9.154"` and `cargo-deny = "0.22.3"` plus core/CI checks and pins; license policy stays out of
   `fast`; and README surfaces Conventional Commits 1.0.0
 

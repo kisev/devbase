@@ -42,15 +42,15 @@ out of commit hooks.
 
 ## Runtime, pins and preferred dependencies
 
-Node LTS `22.24.0` with npm is the pinned and default runtime for DevBase TypeScript projects: use npm scripts and a
+Node LTS `26.15.1` with npm is the pinned and default runtime for DevBase TypeScript projects: use npm scripts and a
 committed `package-lock.json`. The profile pins these tools in canonical `core/tools.toml` and mirrors them in the
 project `mise.toml`:
 
 | Tool key | Version | Backend | Role |
 | --- | --- | --- | --- |
-| `node` | `22.24.0` | mise registry | Node LTS runtime and npm |
-| `npm:oxlint` | `1.95.0` | npm | Lint |
-| `npm:oxfmt` | `0.80.0` | npm | Formatting |
+| `node` | `26.15.1` | mise registry | Node LTS runtime and npm |
+| `npm:oxlint` | `1.99.0` | npm | Lint |
+| `npm:oxfmt` | `0.84.0` | npm | Formatting |
 | `npm:typescript` | `7.1.2` | npm | `tsc --noEmit` type checking |
 | `npm:vitest` | `5.1.2` | npm | Test runner |
 
