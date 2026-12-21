@@ -233,6 +233,62 @@ Remote setup tasks acquire the selected ref explicitly. Engine commands operate 
 when invoked by remote tasks. The engine does not fetch `base_source` itself. Hooks run offline against local config
 with lefthook's tool-managed remote config cache.
 
+## Task cache and checksums
+
+Run Task processes sharing a Git include cache one at a time. In Task 3.55.0, concurrent loads can
+fail with missing cache files or `not a git repository` even for `task --list-all`. Wait for other
+processes to finish, then rerun each failed command. A lock inside a DevBase task would start too late.
+
+An optional `checksum` next to `flatten: true` pins the SHA-256 digest of `remote/taskfile.yml`
+alone. With `ref=main`, the rest of the repository still floats. If the file changes, Task rejects
+the include before `dev:check` or `dev:sync` can run. Review the file at the intended commit,
+calculate `sha256sum remote/taskfile.yml` on those exact bytes and update the project's checksum
+explicitly. Never copy an unexpected digest from an error without review.
+
+### Parallel Task calls on Linux
+
+Normal setup and sequential commands use plain `task` without any extra files.
+
+For independent online commands, copy `scripts/task_isolated.py` from a reviewed DevBase commit
+that contains it. Open `https://raw.githubusercontent.com/kisev/devbase/<SHA>/scripts/task_isolated.py`
+with the full commit ID, review the file and save it under the same path in your project.
+The standalone script needs Python 3 and Task. It requires no DevBase checkout or sync changes.
+
+```sh
+python3 scripts/task_isolated.py --list-all
+```
+
+Use one launcher per process. It isolates the Git and remote Taskfile caches before loading includes
+and removes them on exit. Each run starts cold and may prompt again. Pin a reviewed `checksum`
+for unattended runs. Keep ordinary `task dev:setup` and offline hooks serialized with their usual
+caches. Never run simultaneous writes to the same project or parallel nested Task processes.
+
+Child tools inherit temporary `XDG_CACHE_HOME`. Set tool-specific cache paths in advance or use
+`XDG_CACHE_HOME="$DEVBASE_ORIGINAL_CACHE_HOME"` on an individual tool command that needs the
+original cache. Keep the private XDG path for Task itself.
+
+## Calling Task from a project hook
+
+Git can export `GIT_DIR` for a linked worktree. Task may then resolve `main` in the project
+and report `invalid ref` or attempt checkout in the wrong tree. Task loads Git includes before
+the remote command can isolate its own checkout.
+
+If a project hook already invokes Task, scope the cleanup to each invocation in its `run` shell.
+This POSIX shell function forwards the original task and arguments:
+
+```sh
+project_task() (
+  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_IMPLICIT_WORK_TREE
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH
+  unset GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_NAMESPACE
+  exec task "$@"
+)
+```
+
+For example, replace an existing `task pre-push` with `project_task pre-push` in the same shell.
+Keep staged checks on their original index. Shared DevBase hooks stay offline. This function
+does not make remote tasks offline: include resolution and temporary clones may need network access.
+
 ## OpenSpec verify workflow guidance
 
 Adopted projects copy the advisory OpenSpec verify workflow into their own `AGENTS.md` and OpenSpec closeout. Run

@@ -89,6 +89,9 @@ and contain no Bun lockfile.
 
 The optional `ci` profile contains `ci.actionlint`, `ci.zizmor` and `ci.github`.
 
+Zizmor 1.33.1 reports `unpinned-uses` on external full 64-digit SHA-256 references. Keep the complete commit
+and report this limitation without suppressing the finding.
+
 Direct GitHub.com callers can exclude `ci.github`. Use a full commit SHA for external `uses:` with
 `ci.zizmor`, even though GitHub accepts `main` and tags. Only DevBase enables `publish_ci = true` for
 `$/.github/actions/devbase-setup` at the called workflow revision. Local copies retain `./` setup.

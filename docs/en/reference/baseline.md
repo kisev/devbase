@@ -13,6 +13,53 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Wheel metadata and isolated Task caches on 2026-12-22
+
+`offline-wheel-metadata` and `parallel-task-cache` were tested with both earlier pilot changes.
+The offline pack fixtures cover allow, deny, unknown, exception, prerequisites, independent owners,
+alternate wheels and malformed or conflicting evidence. Both localized staging examples copied two
+local wheels by digest. The launcher fixtures used a local Git mirror and twelve concurrent discovery calls.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -p test_pack_license.py` | 0 | 8.843 |
+| `mise exec -- python3 -m unittest discover -s tests -p test_task_isolated.py` | 0 | 1.122 |
+| `mise exec -- task dev:sync` | 0 | 0.352 |
+| `mise exec -- task dev:check` | 0 | 0.241 |
+| `mise exec -- python3 .devbase/devbase.py gates --project .` | 0 | 0.184 |
+| `mise exec -- task fast` | 0 | 8.322 |
+| `mise exec -- task pre-push` (first attempt) | 201 | 142.541 |
+| `mise exec -- task pre-push` | 0 | 138.680 |
+| `mise exec -- task full` | 0 | 137.793 |
+| `mise exec -- openspec validate --all` | 0 | 0.769 |
+
+Two hook tests initially picked the launcher example by position. Selecting the `project_task()` function
+by name fixed both Git formats. The focused rerun
+`mise exec -- python3 -m unittest discover -s tests -p test_remote_includes.py -k test_project_hook_isolates_native_include`
+exited 0 in 2.809 seconds. Both upper tiers then passed 383 tests. OpenSpec passed 19 items.
+
+## Pilot integration on 2026-12-22
+
+`multi-project-licenses` and `pilot-remote-compatibility` were tested together before archive. The offline license
+suite covers allowed, denied, unknown, exception and prerequisite cases. A separate local Trivy 0.77.0 fixture
+reported `httpx@0.29.0` at the root and two distinct `httpx@0.28.1` script lock paths.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -p test_pack_license.py` | 0 | 6.369 |
+| `mise exec -- task dev:sync` | 0 | 0.239 |
+| `mise exec -- task dev:check` | 0 | 0.245 |
+| `mise exec -- task dev:gates` (remote task unavailable locally) | 200 | 0.162 |
+| `mise exec -- python3 .devbase/devbase.py gates --project .` | 0 | 0.221 |
+| `mise exec -- task fast` | 0 | 8.566 |
+| `mise exec -- task pre-push` | 0 | 142.337 |
+| `mise exec -- task full` | 0 | 138.348 |
+| `mise exec -- openspec validate --all` | 0 | 0.782 |
+
+Both upper tiers passed 376 tests including remote fixtures in both Git object formats. OpenSpec passed 17 items.
+Task 3.55.0 cache contention and zizmor 1.33.1 SHA-256 findings remain documented limitations. The remote fixtures
+use local mirrors. No live consumer or GitHub Actions run was part of this verification.
+
 ## Git checkout format verification
 
 For `git-checkout-format`, `mise exec -- task fast` exited 0 in 13623 ms. The first

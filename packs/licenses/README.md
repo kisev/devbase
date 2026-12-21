@@ -63,6 +63,17 @@ reason reporting.
 
 - Node / other lockfiles: Trivy `0.77.0` produces an offline JSON license
   inventory; scanner absence, failure or invalid JSON fails closed.
+- Each root or nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` has a
+  separate inventory. Findings include the relative `lock` path. Prepare
+  each workspace at its lock root. For uv platform forks, supplement the
+  primary `.venv` with installed metadata under `.venv/<target>` using
+  the target's site-packages layout. Conflicting metadata fails closed.
+  Alternatively, for each missing version, copy every wheel listed by
+  that lock to `.venv/devbase-wheels/<sha256>.whl` using its lowercase
+  digest. The pack verifies each hash, reads one root dist-info `METADATA`
+  (up to 1 MiB) and requires matching identities and consistent licenses.
+  It never downloads, extracts or executes wheels. Installed versions
+  take precedence even when their license is unknown.
 - Python: metadata comes from project `.venv` `*.dist-info/METADATA`; missing
   metadata names `uv sync` as the prerequisite.
 - Rust: metadata comes from `cargo metadata --offline` or the local cargo

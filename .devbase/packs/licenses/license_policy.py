@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import email.parser
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,9 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from dataclasses import dataclass
+import zipfile
+import zlib
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +38,7 @@ class LicensePackage:
     version: str
     licenses: tuple[str, ...]
     source: str = "trivy"
+    lock: str = ""
 
     @property
     def identity(self) -> str:
@@ -307,8 +311,7 @@ def _license_from_python_metadata(message: Any) -> str:
     return " OR ".join(mapped_ids)
 
 
-def _python_site_packages(project: Path) -> list[Path]:
-    venv = project / ".venv"
+def _python_site_packages(venv: Path) -> list[Path]:
     candidates: list[Path] = []
     lib_dir = venv / "lib"
     if lib_dir.is_dir():
@@ -321,31 +324,60 @@ def _python_site_packages(project: Path) -> list[Path]:
     return candidates
 
 
+def _python_package(text: str, origin: Path, source: str) -> LicensePackage:
+    message = email.parser.Parser().parsestr(text)
+    raw_name = message.get("Name")
+    raw_version = message.get("Version")
+    if (
+        not isinstance(raw_name, str)
+        or not raw_name.strip()
+        or not isinstance(raw_version, str)
+        or not raw_version.strip()
+        or (source == "python-wheel" and message.defects)
+        or any(
+            len(message.get_all(key, [])) > 1
+            for key in ("Name", "Version", "License", "License-Expression")
+        )
+    ):
+        raise DevbaseError(f"invalid or ambiguous {origin}; run `uv sync`")
+    expression = _license_from_python_metadata(message)
+    return LicensePackage(
+        "pypi",
+        _normalize_pypi_name(raw_name.strip()),
+        raw_version.strip(),
+        (expression,) if expression else (),
+        source=source,
+    )
+
+
 def _read_python_environment_packages(
     project: Path,
 ) -> dict[tuple[str, str], LicensePackage]:
     packages: dict[tuple[str, str], LicensePackage] = {}
-    for site_packages in _python_site_packages(project):
+    origins: dict[tuple[str, str], Path] = {}
+    venv = project / ".venv"
+    sites = _python_site_packages(venv)
+    if sites and (project / "uv.lock").is_file():
+        for target in sorted(venv.iterdir()):
+            sites.extend(_python_site_packages(target))
+    for site_packages in sites:
         for dist_info in sorted(site_packages.glob("*.dist-info")):
             metadata_path = dist_info / "METADATA"
-            if not metadata_path.is_file():
-                continue
+            if not metadata_path.resolve().is_relative_to(venv):
+                raise DevbaseError(f"{metadata_path} outside owner .venv; rebuild with `uv sync`")
             try:
                 text = metadata_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            message = email.parser.Parser().parsestr(text)
-            raw_name = message.get("Name")
-            raw_version = message.get("Version")
-            if not isinstance(raw_name, str) or not raw_name.strip():
-                continue
-            name = _normalize_pypi_name(raw_name.strip())
-            version = raw_version.strip() if isinstance(raw_version, str) else ""
-            expression = _license_from_python_metadata(message)
-            tokens = (expression,) if expression else ()
-            packages[(name, version)] = LicensePackage(
-                "pypi", name, version, tokens, source="python-env"
-            )
+            except OSError as exc:
+                raise DevbaseError(f"unreadable {metadata_path}; run `uv sync`") from exc
+            package = _python_package(text, metadata_path, "python-env")
+            key = (package.name, package.version)
+            if key in packages and packages[key] != package:
+                raise DevbaseError(
+                    f"conflicting metadata for {package.identity}: {origins[key]} and "
+                    f"{metadata_path}; refresh target environments with `uv sync`"
+                )
+            packages[key] = package
+            origins[key] = metadata_path
     return packages
 
 
@@ -461,6 +493,9 @@ def _root_file_names(project: Path) -> list[str]:
     return sorted(path.name for path in project.iterdir() if path.is_file())
 
 
+_LOCK_TYPES = {"uv": "uv.lock", "cargo": "Cargo.lock", "pnpm": "pnpm-lock.yaml"}
+
+
 def _recognized_manifests(project: Path) -> list[str]:
     recognized: list[str] = []
     for name in _root_file_names(project):
@@ -468,7 +503,19 @@ def _recognized_manifests(project: Path) -> list[str]:
             name.startswith("requirements") and name.endswith(".txt")
         ):
             recognized.append(name)
-    return recognized
+    for root, dirs, files in project.walk(on_error=_walk_error):
+        dirs[:] = [d for d in dirs if d not in {".git", ".venv", "node_modules"}]
+        for name in set(files).intersection(_LOCK_TYPES.values()):
+            path = root / name
+            if path.is_symlink() or not path.is_file():
+                raise DevbaseError(f"invalid lock path {path}; restore a regular lock file")
+            if root != project:
+                recognized.append(path.relative_to(project).as_posix())
+    return sorted(recognized)
+
+
+def _walk_error(error: OSError) -> None:
+    raise DevbaseError(f"cannot discover dependency locks: {error}") from error
 
 
 def _unsupported_manifests(project: Path) -> list[str]:
@@ -613,7 +660,11 @@ def _manifest_declares_dependencies(project: Path, name: str) -> bool:
 
 
 def _declaring_manifests(project: Path, manifests: list[str]) -> list[str]:
-    return [name for name in manifests if _manifest_declares_dependencies(project, name)]
+    return [
+        name
+        for name in manifests
+        if _manifest_declares_dependencies((project / name).parent, Path(name).name)
+    ]
 
 
 def _ecosystem_from_trivy_result(result: dict[str, Any], package: dict[str, Any]) -> str:
@@ -651,7 +702,7 @@ def _ecosystem_from_trivy_result(result: dict[str, Any], package: dict[str, Any]
     return result_mapping.get(result_type, result_type or "unknown")
 
 
-def _trivy_inventory(project: Path) -> list[LicensePackage]:
+def _trivy_inventory(project: Path, locks: set[str]) -> dict[str, list[LicensePackage]]:
     trivy_bin = shutil.which("trivy")
     if not trivy_bin:
         raise DevbaseError(
@@ -690,13 +741,25 @@ def _trivy_inventory(project: Path) -> list[LicensePackage]:
         report = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise DevbaseError(f"trivy license scan returned invalid JSON: {exc}") from exc
-    packages: list[LicensePackage] = []
+    inventory: dict[str, list[LicensePackage]] = {lock: [] for lock in locks}
+    inventory[""] = []
     results = report.get("Results") if isinstance(report, dict) else None
     if not isinstance(results, list):
-        return packages
+        return inventory
     for result in results:
         if not isinstance(result, dict) or result.get("Class") != "lang-pkgs":
             continue
+        lock_name = _LOCK_TYPES.get(str(result.get("Type", "")).lower())
+        target = str(result.get("Target") or "").replace("\\", "/").removeprefix("./")
+        lock = ""
+        if lock_name:
+            if target not in locks or Path(target).name != lock_name:
+                raise DevbaseError(
+                    f"unresolved Trivy {lock_name} target {target!r}; "
+                    "check the scanner target against project lock paths"
+                )
+            lock = target
+        packages = inventory[lock]
         raw_packages = result.get("Packages")
         if not isinstance(raw_packages, list):
             continue
@@ -721,8 +784,10 @@ def _trivy_inventory(project: Path) -> list[LicensePackage]:
                     for item in raw_licenses
                     if isinstance(item, str) and item.strip()
                 )
+            if lock and not version:
+                raise DevbaseError(f"{lock}: missing Trivy version for {name}; check lock entries")
             packages.append(LicensePackage(ecosystem, name, version, tokens, source="trivy"))
-    return packages
+    return inventory
 
 
 def _local_project_identities(project: Path) -> set[str]:
@@ -784,27 +849,97 @@ def _local_project_identities(project: Path) -> set[str]:
                     identities.add(
                         f"cargo:{name.strip()}@{str(version).strip() if version is not None else ''}"
                     )
-    uv_lock = project / "uv.lock"
-    if uv_lock.is_file():
-        try:
-            data = tomllib.loads(uv_lock.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
-            data = {}
-        for entry in data.get("package", []) if isinstance(data, dict) else []:
-            if not isinstance(entry, dict):
-                continue
-            source = entry.get("source")
-            local_source = isinstance(source, dict) and any(
-                key in source for key in ("virtual", "editable", "directory")
-            )
-            name = entry.get("name")
-            version = entry.get("version")
-            if local_source and isinstance(name, str) and name.strip():
-                identities.add(
-                    f"pypi:{_normalize_pypi_name(name.strip())}@"
-                    f"{str(version).strip() if version is not None else ''}"
-                )
     return identities
+
+
+_METADATA_LIMIT = 1024 * 1024
+
+
+def _wheel_package(cache: Path, digest: str) -> LicensePackage:
+    path = cache / f"{digest}.whl"
+    try:
+        if not path.is_file() or path.is_symlink() or path.resolve() != path:
+            raise DevbaseError(f"missing or linked wheel {path}")
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise DevbaseError(f"wheel SHA-256 mismatch: {path}")
+            stream.seek(0)
+            with zipfile.ZipFile(stream) as archive:
+                entries = [
+                    item
+                    for item in archive.infolist()
+                    if item.filename.endswith(".dist-info/METADATA")
+                ]
+                if len(entries) != 1 or not re.fullmatch(
+                    r"[^/\\\x00]+\.dist-info/METADATA", entries[0].orig_filename
+                ):
+                    raise DevbaseError(f"missing or ambiguous wheel METADATA: {path}")
+                entry = entries[0]
+                if entry.file_size > _METADATA_LIMIT or entry.compress_type not in (
+                    zipfile.ZIP_STORED,
+                    zipfile.ZIP_DEFLATED,
+                ):
+                    raise DevbaseError(f"oversized or unsupported wheel METADATA: {path}")
+                with archive.open(entry) as metadata:
+                    data = metadata.read(_METADATA_LIMIT + 1)
+                if len(data) != entry.file_size:
+                    raise DevbaseError(f"invalid wheel METADATA size: {path}")
+        return _python_package(data.decode("utf-8"), path, "python-wheel")
+    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+        raise DevbaseError(f"unreadable wheel {path}") from exc
+
+
+def _cached_uv_package(cache: Path, locked: LicensePackage, wheels: Any) -> LicensePackage:
+    if not isinstance(wheels, list) or not wheels:
+        raise DevbaseError("no locked wheels")
+    result = None
+    for wheel in wheels:
+        pin = wheel.get("hash") if isinstance(wheel, dict) else None
+        if not isinstance(pin, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", pin):
+            raise DevbaseError("missing or invalid locked wheel SHA-256")
+        package = _wheel_package(cache, pin.removeprefix("sha256:"))
+        if (package.name, package.version) != (locked.name, locked.version):
+            raise DevbaseError("wheel name or version mismatch")
+        if result is not None and result != package:
+            raise DevbaseError("conflicting wheel metadata")
+        result = package
+    assert result is not None
+    return result
+
+
+def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], dict[str, Any]]:
+    try:
+        entries = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8")).get("package")
+    except (OSError, ValueError) as exc:
+        raise DevbaseError("cannot read uv.lock; restore the lock and run `uv sync`") from exc
+    if not isinstance(entries, list):
+        raise DevbaseError("invalid uv.lock package list; restore the lock and run `uv sync`")
+    local: set[str] = set()
+    external: dict[str, LicensePackage] = {}
+    wheels: dict[str, Any] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise DevbaseError("invalid uv.lock package; restore the lock and run `uv sync`")
+        name, version, source = entry.get("name"), entry.get("version"), entry.get("source")
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(source, dict)
+            or not source
+        ):
+            raise DevbaseError("invalid uv.lock package source or name; regenerate the lock")
+        is_local = any(key in source for key in ("virtual", "editable", "directory"))
+        if not is_local and (not isinstance(version, str) or not version.strip()):
+            raise DevbaseError(f"missing locked version for {name}; regenerate uv.lock")
+        package = LicensePackage("pypi", _normalize_pypi_name(name), version or "", ())
+        if package.identity in external or (not is_local and package.identity in local):
+            raise DevbaseError(f"ambiguous {package.identity} in uv.lock; check locked sources")
+        if is_local:
+            local.add(package.identity)
+        else:
+            external[package.identity] = package
+            wheels[package.identity] = entry.get("wheels")
+    return local, external, wheels
 
 
 def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[LicensePackage]:
@@ -813,6 +948,34 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
     environment = _read_python_environment_packages(project)
     python_packages = [package for package in inventory if package.ecosystem == "pypi"]
     other_packages = [package for package in inventory if package.ecosystem != "pypi"]
+    if (project / "uv.lock").is_file():
+        local, locked, wheels = _uv_packages(project)
+        for package in python_packages:
+            if package.identity not in local and package.identity not in locked:
+                raise DevbaseError(
+                    f"Trivy package {package.identity} absent from uv.lock; check lock and target"
+                )
+        python_packages = list(locked.values())
+        environment = {k: v for k, v in environment.items() if v.identity not in local}
+        if not python_packages:
+            return other_packages + list(environment.values())
+        venv = project / ".venv"
+        cache = venv / "devbase-wheels"
+        if cache.exists() and any(
+            site.resolve().is_relative_to(venv) for site in _python_site_packages(venv)
+        ):
+            for package in python_packages:
+                key = (package.name, package.version)
+                if key not in environment:
+                    try:
+                        environment[key] = _cached_uv_package(
+                            cache, package, wheels[package.identity]
+                        )
+                    except DevbaseError as exc:
+                        raise DevbaseError(
+                            f"{package.identity}: {exc}; refresh .venv/devbase-wheels "
+                            "or stage target metadata with `uv sync`"
+                        ) from exc
     if python_packages:
         missing: list[str] = []
         for package in python_packages:
@@ -822,7 +985,8 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
             names = ", ".join(sorted(missing))
             raise DevbaseError(
                 f"Python dependency metadata missing in project .venv for {names}; "
-                "run `uv sync` to install Python dependencies before the license check"
+                "run `uv sync` in the lock directory and stage other platform environments "
+                "under .venv/<target> or cache all locked wheels in .venv/devbase-wheels"
             )
         return other_packages + list(environment.values())
     if environment:
@@ -867,6 +1031,7 @@ def _cargo_metadata_packages(
                 cargo_bin,
                 "metadata",
                 "--offline",
+                "--locked",
                 "--format-version",
                 "1",
                 "--manifest-path",
@@ -887,6 +1052,8 @@ def _cargo_metadata_packages(
         return None
     if not isinstance(data, dict):
         return None
+    if data.get("workspace_root") and Path(data["workspace_root"]).resolve() != project:
+        raise DevbaseError("unexpected Cargo workspace root; check the owning Cargo.toml")
     workspace_members = set(data.get("workspace_members") or [])
     packages: dict[tuple[str, str], LicensePackage] = {}
     raw_packages = data.get("packages")
@@ -911,45 +1078,64 @@ def _cargo_metadata_packages(
             raw_package.get("license_file"),
             raw_package.get("manifest_path"),
         )
+        if (normalized_name, version_text) in packages:
+            raise DevbaseError(
+                f"ambiguous cargo:{normalized_name}@{version_text}; check Cargo.toml sources"
+            )
         packages[(normalized_name, version_text)] = LicensePackage(
             "cargo", normalized_name, version_text, tokens, source="cargo-metadata"
         )
     return packages
 
 
-def _cargo_lock_external_packages(project: Path) -> list[tuple[str, str]]:
+def _cargo_lock_external_packages(project: Path) -> dict[tuple[str, str], str]:
     lock_path = project / "Cargo.lock"
     if not lock_path.is_file():
-        return []
+        return {}
     try:
         data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise DevbaseError(f"invalid Cargo.lock: {exc}") from exc
-    external: list[tuple[str, str]] = []
-    for entry in data.get("package", []):
+    external: dict[tuple[str, str], str] = {}
+    entries = data.get("package")
+    if not isinstance(entries, list):
+        raise DevbaseError("invalid Cargo.lock package list; restore the lock")
+    for entry in entries:
         if not isinstance(entry, dict):
-            continue
+            raise DevbaseError("invalid Cargo.lock package; restore the lock")
         if not entry.get("source"):
             continue
         name = entry.get("name")
         version = entry.get("version")
-        if isinstance(name, str) and name.strip():
-            external.append((name.strip(), str(version).strip() if version is not None else ""))
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(version, str)
+            or not version
+        ):
+            raise DevbaseError("invalid Cargo.lock dependency; restore the lock")
+        key = (name.strip(), version.strip())
+        if key in external:
+            raise DevbaseError(f"ambiguous cargo:{name}@{version}; check Cargo.lock sources")
+        external[key] = entry["source"]
     return external
 
 
 def _cargo_registry_cache_packages(
-    external: list[tuple[str, str]],
+    external: dict[tuple[str, str], str],
 ) -> tuple[dict[tuple[str, str], LicensePackage], list[tuple[str, str]]]:
     cargo_home_env = os.environ.get("CARGO_HOME")
     cargo_home = Path(cargo_home_env).expanduser() if cargo_home_env else Path.home() / ".cargo"
     registry_src = cargo_home / "registry" / "src"
     packages: dict[tuple[str, str], LicensePackage] = {}
     missing: list[tuple[str, str]] = []
-    for name, version in external:
+    for (name, version), source in external.items():
         candidates: list[Path] = []
-        if registry_src.is_dir():
-            candidates = sorted(registry_src.glob(f"*/{name}-{version}/Cargo.toml"))
+        if (
+            registry_src.is_dir()
+            and source == "registry+https://github.com/rust-lang/crates.io-index"
+        ):
+            candidates = sorted(registry_src.glob(f"index.crates.io-*/{name}-{version}/Cargo.toml"))
         matched = False
         for candidate in candidates:
             try:
@@ -966,11 +1152,14 @@ def _cargo_registry_cache_packages(
             license_value = package_table.get("license")
             license_file = package_table.get("license-file") or package_table.get("license_file")
             tokens = _cargo_license_tokens(license_value, license_file, candidate)
-            packages[(name, version)] = LicensePackage(
-                "cargo", name, version, tokens, source="cargo-cache"
-            )
+            package = LicensePackage("cargo", name, version, tokens, source="cargo-cache")
+            if matched and packages[(name, version)] != package:
+                raise DevbaseError(
+                    f"conflicting cargo cache metadata for {package.identity}; "
+                    "check registry sources and run `cargo fetch --locked`"
+                )
+            packages[(name, version)] = package
             matched = True
-            break
         if not matched:
             missing.append((name, version))
     return packages, missing
@@ -986,7 +1175,9 @@ def _build_rust_metadata(project: Path) -> dict[tuple[str, str], LicensePackage]
     if metadata_packages is not None:
         missing_metadata = [entry for entry in external if entry not in metadata_packages]
         if missing_metadata:
-            cache_packages, cache_missing = _cargo_registry_cache_packages(missing_metadata)
+            cache_packages, cache_missing = _cargo_registry_cache_packages(
+                {key: external[key] for key in missing_metadata}
+            )
             for key, package in cache_packages.items():
                 metadata_packages[key] = package
             missing_metadata = [entry for entry in external if entry not in metadata_packages]
@@ -1034,23 +1225,38 @@ def _supplement_rust(project: Path, inventory: list[LicensePackage]) -> list[Lic
     return other_packages + list(metadata.values())
 
 
-def _build_license_inventory(project: Path) -> list[LicensePackage]:
-    trivy_packages = _trivy_inventory(project)
-    local_identities = _local_project_identities(project)
-    filtered = [package for package in trivy_packages if package.identity not in local_identities]
-    supplemented = _supplement_python(project, filtered)
-    supplemented = _supplement_rust(project, supplemented)
-    deduplicated: dict[str, LicensePackage] = {}
-    for package in supplemented:
-        existing = deduplicated.get(package.identity)
-        if existing is None:
-            deduplicated[package.identity] = package
-            continue
-        if (package.source != "trivy" and existing.source == "trivy") or (
-            not existing.licenses and package.licenses
-        ):
-            deduplicated[package.identity] = package
-    return [deduplicated[identity] for identity in sorted(deduplicated)]
+def _build_license_inventory(project: Path, manifests: list[str]) -> list[LicensePackage]:
+    locks = {path for path in manifests if Path(path).name in _LOCK_TYPES.values()}
+    groups = _trivy_inventory(project, locks)
+    packages: list[LicensePackage] = []
+    for lock in sorted(groups):
+        owner = (project / lock).parent if lock else project
+        name = Path(lock).name
+        try:
+            inventory = groups[lock]
+            if name == "uv.lock":
+                inventory = _supplement_python(owner, inventory)
+            elif name == "Cargo.lock":
+                local = _local_project_identities(owner)
+                inventory = _supplement_rust(
+                    owner, [p for p in inventory if p.identity not in local]
+                )
+            elif name == "pnpm-lock.yaml":
+                if not inventory and _manifest_declares_dependencies(owner, name):
+                    raise DevbaseError(
+                        "empty Trivy inventory; check pnpm lock and run `pnpm install`"
+                    )
+            else:
+                local = _local_project_identities(owner)
+                inventory = [p for p in inventory if p.identity not in local]
+                if "uv.lock" not in locks:
+                    inventory = _supplement_python(owner, inventory)
+                if "Cargo.lock" not in locks:
+                    inventory = _supplement_rust(owner, inventory)
+            packages.extend(replace(p, lock=lock) for p in inventory)
+        except (DevbaseError, OSError) as exc:
+            raise DevbaseError(f"{lock or '.'}: {exc}") from exc
+    return sorted(set(packages), key=lambda p: (p.identity, p.lock, p.licenses, p.source))
 
 
 def load_license_policy(policy_path: str | Path) -> dict[str, frozenset[str]]:
@@ -1387,7 +1593,7 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
         else:
             print("OK no dependency manifests found")
         return 0
-    packages = _build_license_inventory(project)
+    packages = _build_license_inventory(project, manifests)
     if not packages:
         declaring = _declaring_manifests(project, manifests)
         if declaring:
@@ -1424,16 +1630,18 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
                             "tier": decision.tier,
                             "selected_license": decision.selected_license,
                             "reason": decision.detail,
+                            **({"lock": package.lock} if package.lock else {}),
                         }
-                        for decision in decisions
+                        for decision, package in zip(decisions, packages, strict=True)
                     ],
                 },
                 sort_keys=True,
             )
         )
     else:
-        for decision in decisions:
-            print(_format_license_decision(decision))
+        for decision, package in zip(decisions, packages, strict=True):
+            suffix = f" lock={package.lock}" if package.lock else ""
+            print(_format_license_decision(decision) + suffix)
         if not decisions:
             print("OK no dependency packages found")
         elif not failed:

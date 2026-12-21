@@ -1,3 +1,4 @@
+import hashlib
 import http.server
 import json
 import os
@@ -120,13 +121,15 @@ class GitConsumerTests(unittest.TestCase):
 
     upstream_format = "sha1"
 
-    def run_tool(self, *args, fail=False, cwd=None):
+    def run_tool(self, *args, fail=False, cwd=None, error=None):
         if args[0] == "task" and getattr(self, "loopback", False):
             args = ("task", "--insecure", *args[1:])
         result = subprocess.run(
             args, cwd=cwd or self.project, env=self.env, text=True, capture_output=True, timeout=30
         )
         self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
+        if error:
+            self.assertIn(error, result.stderr)
         return result.stdout.strip()
 
     def setUp(self):
@@ -251,6 +254,57 @@ class GitConsumerTests(unittest.TestCase):
             self.sha,
         )
 
+    def test_main_checksum_requires_review_when_include_changes(self):
+        self.include()
+        root = self.project / "taskfile.yml"
+        original = root.read_text()
+        source = self.base / "remote/taskfile.yml"
+
+        def pin():
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            root.write_text(
+                original.replace("flatten: true", f"flatten: true\n    checksum: {digest}")
+            )
+
+        pin()
+        self.run_tool("task", "dev:check")
+        source.write_text(source.read_text() + "\n# Updated include\n")
+        self.run_tool("git", "commit", "-qam", "test: change include", cwd=self.base)
+        self.run_tool("task", "dev:check", fail=True, error="checksum")
+        pin()
+        self.run_tool("task", "dev:check")
+
+    def bind_consumer(self):
+        git = self.project / ".git"
+        self.env.update(
+            GIT_DIR=str(git),
+            GIT_COMMON_DIR=str(git),
+            GIT_INDEX_FILE=str(git / "index"),
+            GIT_WORK_TREE=str(self.project),
+            GIT_OBJECT_DIRECTORY=str(git / "objects"),
+        )
+
+    def test_project_hook_isolates_native_include(self):
+        self.include()
+        functions = []
+        for locale in ("en", "ru"):
+            guide = ROOT / f"docs/{locale}/how-to/adopt-components.md"
+            blocks = guide.read_text().split("```sh\n")[1:]
+            (function,) = (
+                block.split("```")[0] for block in blocks if block.startswith("project_task()")
+            )
+            functions.append(function)
+        self.assertEqual(functions[0], functions[1])
+        hook = self.project / ".git/hooks/pre-push"
+        hook.write_text(
+            "#!/bin/sh\nset -eu\n"
+            + functions[0]
+            + 'project_task dev:gates\ntest "$GIT_INDEX_FILE" = "$PWD/.git/index"\n'
+        )
+        hook.chmod(0o755)
+        self.bind_consumer()
+        self.run_tool("git", "hook", "run", "pre-push")
+
     def test_sha(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_HEAD(self):
@@ -270,6 +324,17 @@ class GitConsumerTests(unittest.TestCase):
                 raw = f"http://127.0.0.1:{server.server_port}/kisev/devbase/{self.sha}/remote/taskfile.yml"
                 self.assertEqual(self.include(raw=raw), self.sha)
                 self.run_tool("task", "dev:check")
+                # HTTP loads the include without running Git before the task body.
+                self.run_tool("git", "add", "taskfile.yml")
+                index = self.project / ".git/index"
+                head = self.project / ".git/HEAD"
+                before = (head.read_bytes(), index.read_bytes())
+                self.bind_consumer()
+                (self.project / ".devbase/manifest.json").unlink()
+                self.run_tool("task", "dev:setup")
+                manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
+                self.assertEqual(manifest["base_source"]["commit"], self.sha)
+                self.assertEqual((head.read_bytes(), index.read_bytes()), before)
             finally:
                 server.shutdown()
                 thread.join()

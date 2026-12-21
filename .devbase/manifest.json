@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "ecceac0021279b402ec5e343b9c926e95d858188f7ec9cdecee38465e1589493",
-  "base_revision": "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317",
+  "base_fingerprint": "3606ee01c02cafebfbc938a71cca7ada84f35146c5e51cf89a613f9c90007e9c",
+  "base_revision": "c21e842d5a57af45267e1d4e664600650b2ee293c7c0554965786c847bb9288f",
   "base_source": {
-    "commit": "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317",
+    "commit": "c21e842d5a57af45267e1d4e664600650b2ee293c7c0554965786c847bb9288f",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -43,7 +43,7 @@
     },
     ".devbase/packs/licenses/license_policy.py": {
       "profile": "core",
-      "sha256": "743a80622b56d465421def84cd3075bc8d672fe10650d26bcbd694602709d7e3",
+      "sha256": "6553481efa98e75d8ee23f89b40daf3d9f0de870403a2576ff37f623d0c55d73",
       "source": "packs/licenses/license_policy.py",
       "tool": "devbase-script"
     },

@@ -162,6 +162,11 @@ approve an overwrite resolution.
 - Offline prerequisites are a populated Python `.venv` (`uv sync`) for Python metadata, `cargo fetch --locked` cargo
   metadata/cache for Rust, and the Trivy inventory for Node `package-lock.json`. Missing prerequisites fail the
   `pre-push`/`full` check non-zero and never report a false green.
+- Read the `lock` path on findings for `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml`. Prepare each workspace once
+  at its lock root. Stage installed dist-info for additional platform versions under that owner's `.venv/<target>`
+  with the original site-packages layout. Alternatively, keep the primary environment and stage every wheel
+  for a missing version as `.venv/devbase-wheels/<sha256>.whl` under that owner. The offline check verifies
+  all locked hashes and matching metadata. Missing or conflicting evidence fails the check.
 - Bun is not supported by the license policy. `bun.lock`, `bun.lockb` and lockfile-less `package.json` fail closed.
   Use Node LTS `22.24.0` with npm and `package-lock.json`.
 

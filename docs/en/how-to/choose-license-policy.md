@@ -83,6 +83,41 @@ Make sure the offline prerequisites are available before running the check in `p
   first when `Cargo.toml`/`Cargo.lock` exists. Missing metadata fails `pre-push`/`full` with an explicit
   `cargo fetch --locked` prerequisite and does not affect commit or `fast`.
 
+### Prepare independent projects
+
+Run `uv sync --locked` in each directory with its own `uv.lock`. For a shared workspace run
+`uv sync --locked --all-packages` at the workspace root. Enable required extras and groups during setup.
+For example, `uv.lock` may pin `httpx@0.29.0` while `scripts/uv.lock` pins `httpx@0.28.1`.
+Keep `scripts/.venv` separate from `.venv`.
+
+For a missing version, find its `[[package]]` entry in that owner's `uv.lock`. During setup, review the
+origins and download every file in `wheels` for that entry to a local `wheelhouse` directory, or obtain
+the files from a trusted mirror. From the lock directory, stage them by digest after `uv sync --locked`:
+
+```bash
+(
+  set -e
+  mkdir -p .venv/devbase-wheels
+  for wheel in wheelhouse/*.whl; do
+    digest=$(sha256sum < "$wheel")
+    cp "$wheel" ".venv/devbase-wheels/${digest%% *}.whl"
+  done
+)
+```
+
+Keep both directories out of version control. The offline check verifies the files against the lock.
+Repeat per owner after lock changes or environment recreation. A single platform wheel is insufficient
+when the lock lists several for the missing version.
+
+Alternatively, including for source-only versions or missing SHA-256 pins, prepare that same lock on the
+target platform. Copy installed `*.dist-info` directories into the matching layout under the owner's
+`.venv/<target>`, for example
+`scripts/.venv/win32/Lib/site-packages`. Refresh these copies when the lock changes. Resolve conflicting
+metadata by rebuilding from the same lock. Keep all versions in scope.
+
+Run `cargo fetch --locked` per Cargo workspace and `pnpm install --frozen-lockfile` per pnpm project during
+setup. Use the `lock` path in findings to locate the affected project. The check itself stays offline.
+
 ### Bun and other tools
 
 `bun.lock` and `bun.lockb` remain unsupported and fail closed with the unsupported-manifest error. They are not turned

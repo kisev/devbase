@@ -123,6 +123,11 @@ With `ci.zizmor`, `unpinned-uses` requires a full SHA for external workflows. Re
 with a reviewed DevBase commit that publishes native workflows. You can use the synced `base_source.commit`
 from `.devbase/manifest.json` if it already includes this support. Use a literal SHA in `uses:`.
 
+Check the commit length first. For a 64-character SHA-256 ID, zizmor 1.33.1 still reports
+`unpinned-uses` on external actions and reusable workflows. This blocks the selected check.
+Keep the complete ID and the finding. Do not truncate the SHA or suppress the rule.
+For projects that need a passing check now, the managed `ci.github` option below uses local references.
+
 ```yaml
 name: CI
 on:

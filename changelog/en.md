@@ -12,6 +12,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- License checks can read missing uv platform versions from a complete set of cached wheels verified against
+  the owning `uv.lock`, without installing those versions.
+- Optional Linux launcher `scripts/task_isolated.py` gives independent online Task processes private caches
+  before Git includes load.
 - Multilingual changelog convention with `changelog/en.md`, `changelog/ru.md` and root `CHANGELOG.md` language
   chooser, copyable rule in `templates/planning-rules/changelog.md`, bootstrap common skeleton files, skill guidance
   and documentation, with no automatic generator, tool or new required gate.
@@ -47,6 +51,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- License checks now report each `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` separately. Prepare metadata for
+  every workspace and locked Python platform version before running the offline check.
+- Remote tasks isolate Git checkout operations from hook settings. Review any pinned checksum for the changed
+  `remote/taskfile.yml`. Project hooks must isolate Task before it loads Git includes.
 - Remote tasks and CI can fetch a SHA-256 DevBase repository when Git defaults to SHA-1.
 
 ### Security

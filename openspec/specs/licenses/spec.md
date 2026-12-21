@@ -143,10 +143,10 @@ project `deny`.
 
 ### Requirement: Offline inventory adapters are limited to Node, Python and Rust
 
-Specialized metadata adapters are limited to Python `.venv` dist-info `METADATA` and Rust `cargo metadata --offline`
-or local cargo registry cache `Cargo.toml`. Node lockfiles, Go manifests (`go.mod`/`go.sum`) and other Trivy-supported
-lockfiles MUST use Trivy `0.77.0` generic offline lockfile JSON inventory. Go has no specialized metadata adapter and
-missing Go license metadata MUST fail closed as `UNKNOWN`.
+Specialized metadata adapters are limited to Python `.venv` dist-info `METADATA`, verified cached uv wheel
+metadata and Rust `cargo metadata --offline` or local cargo registry cache `Cargo.toml`. Node lockfiles, Go
+manifests (`go.mod`/`go.sum`) and other Trivy-supported lockfiles MUST use Trivy `0.77.0` generic offline lockfile
+JSON inventory. Go has no specialized metadata adapter and missing Go license metadata MUST fail closed as `UNKNOWN`.
 
 #### Scenario: Node package-lock uses Trivy inventory
 
@@ -182,22 +182,21 @@ invalid JSON fails closed.
 
 ### Requirement: Python environments fail with actionable prerequisites
 
-When a Python manifest is present, license metadata MUST be read from installed `.venv` dist-info using PEP 639
-`License-Expression`, `License` header/aliases and mapped `License::` classifiers. Missing `.venv` or missing locked
-dependency metadata MUST exit non-zero naming `uv sync`, not per-package exceptions. Installed packages with missing,
-unlisted or malformed metadata remain `UNKNOWN` fail-closed.
+Installed `.venv` dist-info MUST take precedence using PEP 639 `License-Expression`, `License` header/aliases
+and mapped `License::` classifiers. Verified wheels MAY supplement absent uv versions only. Missing primary
+`.venv` or unresolved locked dependency metadata MUST exit non-zero naming `uv sync`, not per-package exceptions.
+Missing, unlisted or malformed license expressions remain `UNKNOWN` fail-closed.
 
 #### Scenario: Installed Python dependencies pass or fail by metadata
 
 - **WHEN** a Python project `.venv` contains dist-info metadata declaring MIT/Apache or GPL
 - **THEN** MIT/Apache dependencies pass offline without exceptions and GPL is denied as `deny-strong`; missing metadata
-  remains `UNKNOWN`
+  remains `UNKNOWN` even with cached MIT wheels
 
 #### Scenario: Missing Python environment names the prerequisite
 
-- **WHEN** a Python lockfile/manifest exists without installed `.venv` metadata
-- **THEN** the check exits non-zero with an actionable `uv sync` message rather than a generic per-package unknown or
-  exception
+- **WHEN** a Python lockfile/manifest requires dependencies without a primary `.venv` site-packages directory
+- **THEN** the check exits non-zero with an actionable `uv sync` message even if all wheels are cached
 
 ### Requirement: Rust environments fail with actionable prerequisites
 
@@ -290,3 +289,79 @@ sync/check, gates, `task fast` (no license check), `task pre-push`/`full` (licen
 - **WHEN** the change is verified before archive
 - **THEN** both baseline pages record exact commands, exit codes and durations for allow, deny, unknown, exception
   and prerequisite fixtures plus the task gates, with no failed command hidden by a unit-test summary
+
+### Requirement: Python inventory retains uv lock ownership
+
+The license pack from the synced base revision MUST discover root and nested uv locks, reconcile Trivy targets
+with their corresponding locks and evaluate every external locked name and version offline. Workspace members
+sharing a lock MUST use the workspace environment. Each independent lock MUST use its own installed metadata.
+Local identities and deduplication MUST be scoped to that lock. Text and JSON findings MUST identify the relative
+lock path without changing policy exception identities.
+
+#### Scenario: Independent scripts use a different version
+
+- **WHEN** `uv.lock` pins `httpx@0.29.0` and two nested script locks pin `httpx@0.28.1`
+- **THEN** each lock yields a separate finding and a denied license in either script fails the check
+
+#### Scenario: A workspace is the only project
+
+- **WHEN** a nested workspace has one lock and multiple local members and the repository has no root manifest
+- **THEN** the pack checks external dependencies against the workspace environment once without requiring member
+  environments
+
+### Requirement: All platform versions require unambiguous Python evidence
+
+The pack MUST match normalized Python names and exact versions for all uv variants, including entries absent from
+Trivy or the host platform. It MUST retain installed extras in policy evaluation. Missing or ambiguous ownership
+or metadata MUST fail closed with affected paths and remediation. The pack MUST NOT fetch metadata or accept a
+sibling environment as evidence.
+
+#### Scenario: A host environment covers one of two versions
+
+- **WHEN** a lock contains two platform versions and only the host version is installed
+- **THEN** the check names the lock, missing version and preparation steps until matching target metadata is present
+
+#### Scenario: Conflicting installed evidence
+
+- **WHEN** two environments of one owner disagree about the license for the same name and version
+- **THEN** the check exits non-zero and names the owner and conflicting evidence
+
+### Requirement: Cargo and pnpm inventories retain lock provenance
+
+The synced pack MUST discover nested Cargo and pnpm locks, preserve relative lock paths in findings and keep
+identical package identities from different locks separate. Cargo MUST use the owning workspace's offline metadata
+or matching local registry evidence. pnpm MUST use Trivy and fail closed for absent inventory on a nonempty lock.
+
+#### Scenario: Independent Rust workspaces
+
+- **WHEN** the root and `server/Cargo.lock` reference different crate versions
+- **THEN** each uses its own manifest and missing metadata names the affected workspace and cache prerequisite
+
+#### Scenario: Independent pnpm projects
+
+- **WHEN** Trivy reports MIT for one lock and no license for the same package in another
+- **THEN** both findings identify their lock and the unknown license fails the check
+
+### Requirement: Verified wheel evidence belongs to one uv lock
+
+For an absent external version the synced base revision MUST accept only a complete nonempty set of wheels
+under the owner's `.venv/devbase-wheels/<sha256>.whl`, verified against every `uv.lock` wheel SHA-256.
+Each archive MUST provide one bounded top-level dist-info `METADATA` with matching normalized name, exact
+version and consistent license evidence. Checks MUST run offline without extraction or execution and retain
+Trivy reconciliation, lock attribution and policy decisions.
+
+#### Scenario: Host lacks a platform variant
+
+- **WHEN** the installed host version passes and both locked target wheels agree on MIT
+- **THEN** the missing version passes under its own lock even if absent from Trivy
+
+#### Scenario: Evidence is incomplete or ambiguous
+
+- **WHEN** any required wheel is missing, linked outside its owner, corrupt, unpinned, mismatched, ambiguous,
+  oversized in metadata or inconsistent with another wheel
+- **THEN** the check fails with lock and package context even if a sibling has valid evidence
+
+#### Scenario: Cached licenses still require approval
+
+- **WHEN** the verified target license is GPL or unknown
+- **THEN** the default policy denies it and reports the affected lock

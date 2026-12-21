@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -520,6 +523,307 @@ class LicensePolicyTests(unittest.TestCase):
 
     # -- CLI Rust tests --------------------------------------------------
 
+    def install_metadata(
+        self, owner: Path, version: str, license_id: str = "MIT", target: str = ""
+    ) -> Path:
+        site = owner / ".venv" / target / "lib/python3.12/site-packages"
+        metadata = site / f"httpx-{version}.dist-info/METADATA"
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text(
+            f"Name: HTTPX\nVersion: {version}\nLicense-Expression: {license_id}\n",
+            encoding="utf-8",
+        )
+        return metadata
+
+    def uv_project(self, project: Path, path: str, version: str) -> dict:
+        owner = project / path
+        owner.mkdir(parents=True, exist_ok=True)
+        (owner / "uv.lock").write_text(
+            'version = 1\n[[package]]\nname = "app"\nversion = "1"\nsource = { virtual = "." }\n'
+            f'[[package]]\nname = "httpx"\nversion = "{version}"\n'
+            'source = { registry = "https://pypi.org/simple" }\n',
+            encoding="utf-8",
+        )
+        return {
+            "Class": "lang-pkgs",
+            "Target": (Path(path) / "uv.lock").as_posix(),
+            "Type": "uv",
+            "Packages": [{"Name": "httpx", "Version": version, "Licenses": ["MIT"]}],
+        }
+
+    def cached_wheel(
+        self, owner: Path, headers: str = "License-Expression: MIT", *, duplicate: bool = False
+    ) -> Path:
+        cache = owner / ".venv/devbase-wheels"
+        cache.mkdir(parents=True, exist_ok=True)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            text = f"Name: HTTPX\nVersion: 2\n{headers}\n"
+            archive.writestr("httpx-2.dist-info/METADATA", text)
+            if duplicate:
+                archive.writestr("other-2.dist-info/METADATA", text)
+            archive.writestr("setup.py", "raise RuntimeError('must never execute')")
+        path = cache / f"{hashlib.sha256(buf.getvalue()).hexdigest()}.whl"
+        path.write_bytes(buf.getvalue())
+        return path
+
+    def lock_wheels(self, owner: Path, *wheels: Path) -> None:
+        records = ", ".join(f'{{ hash = "sha256:{wheel.stem}" }}' for wheel in wheels)
+        with (owner / "uv.lock").open("a", encoding="utf-8") as lock:
+            lock.write(
+                '[[package]]\nname = "httpx"\nversion = "2"\n'
+                'source = { registry = "https://pypi.org/simple" }\n'
+                """resolution-markers = ["sys_platform == 'win32'"]\n"""
+                f"wheels = [{records}]\n"
+            )
+
+    def test_uv_wheels_cover_all_target_files_per_owner(self) -> None:
+        project = self.project("owners")
+        nested = project / "nested"
+        results = [self.uv_project(project, path, "1") for path in (".", "nested")]
+        env = {"PATH": f"{self.fake_trivy({'Results': results})}:{os.environ['PATH']}"}
+        a = self.cached_wheel(project)
+        b = self.cached_wheel(project, "License: MIT License")
+        for owner in (project, nested):
+            self.install_metadata(owner, "1")
+            self.lock_wheels(owner, a, b)
+        cache = nested / ".venv/devbase-wheels"
+        cache.mkdir()
+        shutil.copy(a, cache)
+        missing = self.run_license_check(project, extra_env=env)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("nested/uv.lock", missing.stderr)
+        self.assertIn(b.name, missing.stderr)
+        (cache / b.name).symlink_to(b)
+        linked = self.run_license_check(project, extra_env=env)
+        self.assertEqual(linked.returncode, 1)
+        self.assertIn("linked wheel", linked.stderr)
+        (cache / b.name).unlink()
+        shutil.copy(b, cache)
+        ok = self.run_license_check(project, extra_env=env)
+        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        self.assertEqual(ok.stdout.count("httpx@2"), 2)
+        self.assertEqual(ok.stdout.count("lock=nested/uv.lock"), 2)
+        self.assertFalse((project / "setup.py").exists())
+        results[1]["Packages"].append({"Name": "httpx", "Version": "3"})
+        env = {"PATH": f"{self.fake_trivy({'Results': results})}:{os.environ['PATH']}"}
+        invalid = self.run_license_check(project, extra_env=env)
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn("absent from uv.lock", invalid.stderr)
+
+    def test_uv_wheel_requires_primary_and_cannot_replace_installed_evidence(self) -> None:
+        project = self.project("primary")
+        result = self.uv_project(project, ".", "1")
+        env = {"PATH": f"{self.fake_trivy({'Results': [result]})}:{os.environ['PATH']}"}
+        self.lock_wheels(project, self.cached_wheel(project))
+        self.install_metadata(project, "1", target="target")
+        missing = self.run_license_check(project, extra_env=env)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("uv sync", missing.stderr)
+        self.install_metadata(project, "1")
+        for license_id, reason in (("GPL-3.0-only", "deny-strong"), ("", "UNKNOWN")):
+            self.install_metadata(project, "2", license_id)
+            proc = self.run_license_check(project, extra_env=env)
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn(reason, self.combined(proc))
+
+    def test_uv_wheel_failures_and_policy(self) -> None:
+        project = self.project("bad")
+        self.install_metadata(project, "1")
+        for case, reason in (
+            ("duplicate", "ambiguous"),
+            ("header", "ambiguous"),
+            ("large", "oversized"),
+            ("corrupt", "unreadable"),
+            ("tamper", "SHA-256 mismatch"),
+            ("unhashed", "invalid locked wheel"),
+            ("name", "name or version mismatch"),
+            ("version", "name or version mismatch"),
+            ("conflict", "conflicting wheel"),
+            ("deny", "deny-strong"),
+            ("unknown", "UNKNOWN"),
+        ):
+            with self.subTest(case=case):
+                result = self.uv_project(project, ".", "1")
+                env = {"PATH": f"{self.fake_trivy({'Results': [result]})}:{os.environ['PATH']}"}
+                headers = {
+                    "header": "Version: 2",
+                    "large": "License: " + "x" * 1048576,
+                    "deny": "License-Expression: GPL-3.0-only",
+                    "unknown": "",
+                }.get(case, "License-Expression: MIT")
+                wheel = self.cached_wheel(project, headers, duplicate=case == "duplicate")
+                if case in ("corrupt", "tamper"):
+                    wheel.write_bytes(b"invalid archive")
+                    if case == "corrupt":
+                        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+                        wheel = wheel.rename(wheel.with_name(digest + ".whl"))
+                if case == "unhashed":
+                    wheel = Path("invalid.whl")
+                others = (
+                    [self.cached_wheel(project, "License: Apache-2.0")]
+                    if case == "conflict"
+                    else []
+                )
+                self.lock_wheels(project, wheel, *others)
+                if case in ("name", "version"):
+                    lock = project / "uv.lock"
+                    text = lock.read_text()
+                    field = 'name = "httpx"' if case == "name" else 'version = "2"'
+                    before, _, after = text.rpartition(field)
+                    lock.write_text(before + f'{case} = "other"' + after)
+                proc = self.run_license_check(project, extra_env=env)
+                self.assertEqual(proc.returncode, 1, self.combined(proc))
+                self.assertIn(reason, self.combined(proc))
+                self.assertIn("uv.lock", self.combined(proc))
+
+    def test_uv_independent_environments_and_shared_package_identities(self) -> None:
+        project = self.project("multi")
+        a = "server/crates/nemotron-rs/scripts"
+        b = "server/crates/parakeet-rs/scripts"
+        results = [
+            self.uv_project(project, ".", "0.29.0"),
+            self.uv_project(project, a, "0.28.1"),
+            self.uv_project(project, b, "0.28.1"),
+        ]
+        env = {"PATH": f"{self.fake_trivy({'Results': results})}:{os.environ['PATH']}"}
+        self.install_metadata(project, "0.29.0")
+        self.install_metadata(project / a, "0.28.1")
+        self.install_metadata(project / b, "0.29.0")
+        missing = self.run_license_check(project, extra_env=env)
+        self.assertEqual(missing.returncode, 1)
+        for value in (f"{b}/uv.lock", "httpx@0.28.1", "uv sync"):
+            self.assertIn(value, missing.stderr)
+        self.install_metadata(project / b, "0.28.1")
+        ok = self.run_license_check(project, extra_env=env)
+        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        self.assertEqual(ok.stdout.count("ALLOWED pypi:httpx@0.28.1"), 2)
+        self.assertIn(f"lock={a}/uv.lock", ok.stdout)
+        self.install_metadata(project / b, "0.28.1", "GPL-3.0-only")
+        denied = self.run_license_check(project, extra_env=env, extra=("--format", "json"))
+        self.assertEqual(denied.returncode, 1)
+        findings = json.loads(denied.stdout)["findings"]
+        self.assertEqual(
+            [x["lock"] for x in findings if x["decision"] == "DENIED"], [f"{b}/uv.lock"]
+        )
+
+    def test_nested_uv_workspace_platform_forks_and_conflicting_evidence(self) -> None:
+        project = self.project("workspace")
+        result = self.uv_project(project, "ws", "0.29.0")
+        owner = project / "ws"
+        with (owner / "uv.lock").open("a", encoding="utf-8") as lock:
+            lock.write(
+                '[[package]]\nname = "member"\nversion = "1"\nsource = { editable = "member" }\n'
+                '[[package]]\nname = "httpx"\nversion = "0.28.1"\n'
+                'source = { registry = "https://pypi.org/simple" }\n'
+                """resolution-markers = ["sys_platform == 'win32'"]\n"""
+            )
+        result["Packages"].append({"Name": "member", "Version": "1"})
+        env = {"PATH": f"{self.fake_trivy({'Results': [result]})}:{os.environ['PATH']}"}
+        self.install_metadata(owner, "0.29.0")
+        missing = self.run_license_check(project, extra_env=env)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("ws/uv.lock", missing.stderr)
+        self.assertIn("httpx@0.28.1", missing.stderr)
+        self.install_metadata(owner, "0.28.1", target="win32")
+        ok = self.run_license_check(project, extra_env=env)
+        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        self.assertEqual(ok.stdout.count("lock=ws/uv.lock"), 2)
+        self.install_metadata(owner, "0.29.0", "GPL-3.0-only", target="darwin")
+        conflict = self.run_license_check(project, extra_env=env)
+        self.assertEqual(conflict.returncode, 1)
+        self.assertIn("conflicting metadata", conflict.stderr)
+        self.assertIn("darwin", conflict.stderr)
+
+    def test_uv_rejects_unowned_results_and_sibling_metadata(self) -> None:
+        project = self.project("owners")
+        result = self.uv_project(project, "nested", "1")
+        self.install_metadata(project, "1")
+        (project / "nested/.venv").symlink_to(project / ".venv", target_is_directory=True)
+        for target in ("", "../uv.lock", "nested/uv.lock"):
+            with self.subTest(target=target):
+                result["Target"] = target
+                tool = self.fake_trivy({"Results": [result]})
+                proc = self.run_license_check(
+                    project, extra_env={"PATH": f"{tool}:{os.environ['PATH']}"}
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("uv.lock", proc.stderr)
+                self.assertIn(
+                    "outside owner" if target == "nested/uv.lock" else "unresolved", proc.stderr
+                )
+
+    def test_pnpm_preserves_unknown_and_detects_empty_sibling_inventory(self) -> None:
+        project = self.project("pnpm")
+        results = []
+        for directory, licenses in (("app", ["MIT"]), ("web", [])):
+            (project / directory).mkdir()
+            lock = f"{directory}/pnpm-lock.yaml"
+            (project / lock).write_text("packages:\n  demo@1.0.0: {}\n", encoding="utf-8")
+            results.append(
+                {
+                    "Target": lock,
+                    "Type": "pnpm",
+                    "Class": "lang-pkgs",
+                    "Packages": [{"Name": "demo", "Version": "1.0.0", "Licenses": licenses}],
+                }
+            )
+        tool = self.fake_trivy({"Results": results})
+        proc = self.run_license_check(project, extra_env={"PATH": f"{tool}:{os.environ['PATH']}"})
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(
+            "UNKNOWN npm:demo@1.0.0 UNKNOWN tier=unknown lock=web/pnpm-lock.yaml", proc.stdout
+        )
+        self.assertIn("lock=app/pnpm-lock.yaml", proc.stdout)
+        tool = self.fake_trivy({"Results": results[:1]})
+        empty = self.run_license_check(project, extra_env={"PATH": f"{tool}:{os.environ['PATH']}"})
+        self.assertEqual(empty.returncode, 1)
+        self.assertIn("web/pnpm-lock.yaml", empty.stderr)
+        self.assertIn("pnpm install", empty.stderr)
+
+    def test_cargo_workspace_uses_own_manifest_and_cache(self) -> None:
+        project = self.make_cargo_project("workspaces")
+        server = self.make_cargo_project("workspaces/server")
+        for file in ("Cargo.toml", "Cargo.lock"):
+            path = server / file
+            path.write_text(path.read_text().replace("1.0.0", "2.0.0"), encoding="utf-8")
+        results = [
+            {
+                "Target": target,
+                "Class": "lang-pkgs",
+                "Type": "cargo",
+                "Packages": [{"Name": "demo", "Version": version}],
+            }
+            for target, version in (("Cargo.lock", "1.0.0"), ("server/Cargo.lock", "2.0.0"))
+        ]
+        trivy = self.fake_trivy({"Results": results})
+        root = json.dumps(self.cargo_metadata_payload("MIT"))
+        nested = json.dumps(self.cargo_metadata_payload("GPL-3.0-only")).replace("1.0.0", "2.0.0")
+        cargo = self.make_fake_tool(
+            "cargo",
+            'case "$*" in\n'
+            f'  *"--offline --locked"*"server/Cargo.toml") echo \'{nested}\' ;;\n'
+            f"  *) echo '{root}' ;;\nesac\n",
+        )
+        env = {
+            "PATH": f"{cargo}:{trivy}:{os.environ['PATH']}",
+            "CARGO_HOME": str(self.base / "cache"),
+        }
+        proc = self.run_license_check(project, extra_env=env)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("ALLOWED cargo:demo@1.0.0", proc.stdout)
+        self.assertIn(
+            "DENIED cargo:demo@2.0.0 GPL-3.0-only tier=deny-strong lock=server/Cargo.lock",
+            proc.stdout,
+        )
+        env["PATH"] = (
+            f"{self.fake_cargo(self.cargo_metadata_payload('MIT'))}:{trivy}:{os.environ['PATH']}"
+        )
+        missing = self.run_license_check(project, extra_env=env)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("server/Cargo.lock", missing.stderr)
+        self.assertIn("cargo fetch --locked", missing.stderr)
+
     def make_cargo_project(self, name: str, lock_external: bool = True) -> Path:
         project = self.project(name)
         (project / "src").mkdir()
@@ -578,6 +882,7 @@ class LicensePolicyTests(unittest.TestCase):
                     {
                         "Class": "lang-pkgs",
                         "Type": "cargo",
+                        "Target": "Cargo.lock",
                         "Packages": [
                             {"Name": "fixture", "Version": "0.1.0"},
                             {"Name": "demo", "Version": "1.0.0"},
@@ -601,6 +906,7 @@ class LicensePolicyTests(unittest.TestCase):
                     {
                         "Class": "lang-pkgs",
                         "Type": "cargo",
+                        "Target": "Cargo.lock",
                         "Packages": [{"Name": "demo", "Version": "1.0.0"}],
                     }
                 ]
@@ -647,6 +953,7 @@ class LicensePolicyTests(unittest.TestCase):
                     {
                         "Class": "lang-pkgs",
                         "Type": "cargo",
+                        "Target": "Cargo.lock",
                         "Packages": [{"Name": "demo", "Version": "1.0.0"}],
                     }
                 ]

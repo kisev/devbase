@@ -22,6 +22,17 @@ Instructions for agents working in the DevBase repository.
   fails closed. The engine operates on a supplied checkout without fetching `base_source` itself; hooks are
   deterministic, file-scoped and offline against local config with tool-managed remote include caches and skip
   unselected components.
+- Remote task bodies clear inherited Git bindings. Project hooks invoking Task must isolate that invocation before
+  Git include resolution while retaining the original staged index for shared hooks. Serialize Task 3.55.0 loads on
+  a shared cache and review changed `remote/taskfile.yml` bytes before updating a pinned checksum. Independent
+  online Linux calls can optionally use `python3 scripts/task_isolated.py --list-all` with private cold caches.
+  Keep ordinary setup and offline hooks on their usual caches. Zizmor 1.33.1
+  reports a full SHA-256 external `uses:` as unpinned. Keep the full revision and the finding visible.
+- License inventory preserves root and nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` paths. Prepare each
+  workspace separately, including installed metadata for alternate Python versions under the lock owner's
+  `.venv/<target>`. Alternatively, keep the primary environment and stage every wheel for a missing version
+  in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
+  Never pool environments or skip a lock to make a gate pass.
 - **OpenSpec is required**: every behavior change goes through `openspec/changes/<name>/` with delta specs, design
   (for shared behavior), tasks and `openspec validate --all` passing. Read `openspec/config.yaml` and the change
   artifacts before editing. Before archiving or declaring a change ready, agents SHOULD run the advisory

@@ -163,9 +163,25 @@ Alternatives were evaluated and rejected for this boundary:
 ## Offline inventory and prerequisites
 
 The `licenses` command writes no project files and never uses the network. It checks canonical unsupported manifests
-first, then evaluates recognized manifests at the project root and combines Trivy inventory with local environment
-metadata:
+first, then evaluates recognized root manifests and nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` files.
+Discovery skips `.git`, `.venv` and `node_modules` and does not follow directory symlinks. Each of these three lock
+types has its own inventory even when there is no root manifest. Text findings include `lock=<relative path>` and
+JSON findings include `lock`. Policy exceptions still match `ecosystem:name@version` across projects.
 
+- **Independent projects and workspaces**: one uv or Cargo workspace shares its lock and environment or metadata.
+  A second lock has a separate owner. The pack matches Trivy targets to lock paths and checks all external uv
+  versions in each lock, including optional and platform-specific dependencies missing from a host install.
+  Additional installed environments under `.venv/<target>` supplement the owner's primary `.venv`. Matching uses
+  normalized names and exact versions. Conflicting metadata fails the check. Installed extras also undergo policy
+  evaluation. The pack does not resolve markers.
+- **Cached uv wheels**: only versions absent from the owner's installed environments can use
+  `.venv/devbase-wheels/<sha256>.whl`. The primary site-packages directory is still required. Each wheel
+  listed for that version must match its locked SHA-256. Links are rejected. The pack reads a single
+  root `*.dist-info/METADATA` entry (stored or deflated, up to 1 MiB) without extraction or execution.
+  Normalized names and exact versions must match the lock. All wheels must agree on the license expression.
+  Incomplete evidence fails the check. Installed denials and `UNKNOWN` cannot be replaced by cached licenses.
+- **pnpm**: Trivy supplies package licenses per lock. An empty inventory for a nonempty lock fails the check, even
+  when another lock succeeds. A missing license remains `UNKNOWN`.
 - **Node `package-lock.json` via Trivy**: Trivy `0.77.0` runs offline with `--scanners license`, `--offline-scan`,
   `--skip-db-update`, `--skip-check-update`, `--skip-version-check`, `--format json` and a temporary cache directory,
   reading `Results[].Class == "lang-pkgs"` package inventory and `Licenses` metadata. Node `package-lock.json` v2/v3
@@ -176,13 +192,14 @@ metadata:
   under `.venv/lib/python*/site-packages` or `.venv/Lib/site-packages`, with PEP 503 normalized package names. License
   resolution precedence is PEP 639 `License-Expression`, then the `License` header (SPDX ID/expression or documented
   aliases such as `MIT License` / `Apache License 2.0` or license text inference), then mapped `License::` trove
-  classifiers; multiple classifiers become an `OR` expression. Missing environment metadata for locked/declared
+  classifiers; multiple classifiers become an `OR` expression. Missing evidence for locked/declared
   dependencies fails with an actionable prerequisite naming `uv sync` (run `uv sync` to install dependencies into
   `.venv`), not per-package exceptions. Installed packages with missing, unlisted or malformed metadata remain
   `UNKNOWN` and fail closed.
 - **Rust (`cargo metadata --offline` / registry cache)**: when `Cargo.toml` or `Cargo.lock` exists, license metadata
-  comes from `cargo metadata --offline --format-version 1 --manifest-path <project>/Cargo.toml`, with fallback to
-  `$CARGO_HOME/registry/src/<registry>/<name>-<version>/Cargo.toml` (`license` or `license-file` text inference).
+  comes from `cargo metadata --offline --locked --format-version 1 --manifest-path <project>/Cargo.toml`. The
+  crates.io fallback reads `$CARGO_HOME/registry/src/index.crates.io-*/<name>-<version>/Cargo.toml` (`license`
+  or `license-file` text inference). Git and private registry sources require Cargo metadata.
   Local workspace/path crates and local `Cargo.lock` entries without `source` are skipped. Missing metadata or crate
   cache fails with an actionable prerequisite naming `cargo fetch` (`cargo fetch --locked`); missing/invalid license
   metadata for a fetched crate remains `UNKNOWN` fail closed.

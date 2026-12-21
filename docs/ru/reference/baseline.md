@@ -13,6 +13,54 @@
 После архивации `openspec validate --all` сообщает `Totals: 15 passed, 0 failed (15 items)`.
 `full` остаётся обязательным гейтом merge.
 
+## Метаданные wheel и отдельные кэши Task 2026-12-22
+
+`offline-wheel-metadata` и `parallel-task-cache` проверены вместе с обоими предыдущими изменениями пилота.
+Офлайн-тесты пакета охватили разрешения, запреты, неизвестные лицензии, исключения, предусловия, независимые
+проекты, платформенные wheel, повреждённые и противоречивые метаданные. Примеры обеих локалей скопировали
+по два локальных wheel по хешу. Тесты скрипта использовали локальное Git-зеркало и 12 параллельных вызовов.
+
+| Команда | Код | Секунды |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -p test_pack_license.py` | 0 | 8.843 |
+| `mise exec -- python3 -m unittest discover -s tests -p test_task_isolated.py` | 0 | 1.122 |
+| `mise exec -- task dev:sync` | 0 | 0.352 |
+| `mise exec -- task dev:check` | 0 | 0.241 |
+| `mise exec -- python3 .devbase/devbase.py gates --project .` | 0 | 0.184 |
+| `mise exec -- task fast` | 0 | 8.322 |
+| `mise exec -- task pre-push` (первая попытка) | 201 | 142.541 |
+| `mise exec -- task pre-push` | 0 | 138.680 |
+| `mise exec -- task full` | 0 | 137.793 |
+| `mise exec -- openspec validate --all` | 0 | 0.769 |
+
+Два теста хука сначала выбрали пример запуска скрипта по позиции. Выбор функции `project_task()` по имени
+исправил проверку для обоих форматов Git. Повторный запуск
+`mise exec -- python3 -m unittest discover -s tests -p test_remote_includes.py -k test_project_hook_isolates_native_include`
+завершился с кодом 0 за 2.809 с. Затем оба верхних гейта прошли 383 теста. OpenSpec проверил 19 элементов.
+
+## Интеграция по итогам пилота 2026-12-22
+
+`multi-project-licenses` и `pilot-remote-compatibility` проверены вместе до архивации. Офлайн-тесты лицензий
+покрывают разрешённые, запрещённые и неизвестные лицензии, исключения и предусловия. На отдельном локальном примере
+Trivy 0.77.0 показал `httpx@0.29.0` в корне и `httpx@0.28.1` в двух отдельных lock-файлах скриптов.
+
+| Команда | Код | Секунды |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -p test_pack_license.py` | 0 | 6.369 |
+| `mise exec -- task dev:sync` | 0 | 0.239 |
+| `mise exec -- task dev:check` | 0 | 0.245 |
+| `mise exec -- task dev:gates` (удалённая задача недоступна локально) | 200 | 0.162 |
+| `mise exec -- python3 .devbase/devbase.py gates --project .` | 0 | 0.221 |
+| `mise exec -- task fast` | 0 | 8.566 |
+| `mise exec -- task pre-push` | 0 | 142.337 |
+| `mise exec -- task full` | 0 | 138.348 |
+| `mise exec -- openspec validate --all` | 0 | 0.782 |
+
+На обоих старших уровнях прошли 376 тестов, включая удалённые подключения для обоих форматов объектов Git.
+OpenSpec проверил 17 элементов. Конкуренция за кеш Task 3.55.0 и диагностика SHA-256 в zizmor 1.33.1 остаются
+известными ограничениями. Тесты подключений используют локальные зеркала. Запусков в проектах-потребителях и
+GitHub Actions в этой проверке не было.
+
 ## Проверка форматов Git
 
 Для `git-checkout-format` команда `mise exec -- task fast` завершилась с кодом 0 за 13623 мс.

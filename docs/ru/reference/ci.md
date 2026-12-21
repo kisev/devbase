@@ -55,6 +55,11 @@ lefthook (`configs: [remote/lefthook.yml]` в `https://github.com/kisev/devbase.
 требует полный SHA коммита для внешних ссылок `uses:`. Укажите `exclude_components = ["ci.github"]`, чтобы
 сохранить проверки CI без копирования workflow и setup в проект.
 
+В офлайн-тестах zizmor 1.33.1 принял 40 шестнадцатеричных цифр, но выдал `unpinned-uses` для полного
+64-символьного SHA-256 коммита DevBase и во внешнем действии, и в переиспользуемом workflow.
+Это ограничение линтера. Тест не подтверждает поддержку при выполнении в GitHub Actions.
+В манифесте по-прежнему нужен полный SHA коммита в исходном формате Git.
+
 Только DevBase задаёт `publish_ci = true` на верхнем уровне. Тогда `@@CI_SETUP@@` превращается в
 `$/.github/actions/devbase-setup`. GitHub.com разрешает [ссылку на собственный репозиторий](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses)
 по коммиту выполняемого workflow. Checkout по-прежнему получает проект вызывающей стороны.

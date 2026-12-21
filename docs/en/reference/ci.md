@@ -54,6 +54,11 @@ the same ref forms. GitHub supports branches and tags, while the selected `ci.zi
 commit SHA for external `uses:` references. Set `exclude_components = ["ci.github"]` to keep the CI checks
 without copying workflows or setup into the project.
 
+In offline tests, zizmor 1.33.1 accepted a 40-digit hexadecimal ref but flagged the full 64-digit
+DevBase SHA-256 commit as `unpinned-uses` for both an external action and a reusable workflow.
+This limitation affects linting. The test does not establish GitHub Actions runtime support.
+Manifest validation still requires the complete commit in its original object format.
+
 DevBase alone sets top-level `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup`.
 GitHub.com resolves this [self-repository reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses)
 at the running workflow commit. Checkout still targets the caller. DevBase's `.github/actionlint.yaml` handles

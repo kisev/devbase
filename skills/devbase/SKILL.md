@@ -68,6 +68,12 @@ exist, and never create artifacts that belong to another reviewed change.
 
 ## Current foundation summary
 
+- Review changed `remote/taskfile.yml` bytes before updating any pinned checksum. Serialize Task 3.55.0 calls
+  sharing an include cache. Project hooks must isolate Git bindings before Task loads includes.
+  Independent online Linux calls can opt into `scripts/task_isolated.py` with cold private caches.
+  Use ordinary Task for setup and offline hooks. See the adoption guide before copying the optional launcher.
+- For licenses, prepare each uv, Cargo and pnpm lock owner separately. See the foundation reference for
+  cross-platform Python metadata.
 - Setup seeds missing `.devbase/gates.toml` from selected checks. Preserve existing mappings and project tasks.
   Task aliases provide `fast`, `pre-push` and `full` unless the project defines them. Use `dev:full` to run the
   mapped tier directly. Change `main` in both includes for tags. For a SHA use the raw GitHub URL for
