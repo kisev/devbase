@@ -1830,6 +1830,10 @@ class DocumentationContentTest(unittest.TestCase):
         self.assertIn("(templates/planning-rules/changelog.md)", chooser)
         en_changelog = read(en_changelog_path)
         ru_changelog = read(ru_changelog_path)
+        self.assertEqual(
+            re.findall(r"^## .+$", en_changelog, re.MULTILINE),
+            re.findall(r"^## .+$", ru_changelog, re.MULTILINE),
+        )
         for text, switch, counterpart in (
             (en_changelog, "[Русский](ru.md)", "English"),
             (ru_changelog, "[English](en.md)", "Русский"),
@@ -1843,10 +1847,8 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertIn("(../templates/planning-rules/changelog.md)", text)
             self.assertIn("(../templates/planning-rules/commits.md)", text)
             self.assertIn("(../CHANGELOG.md)", text)
-            self.assertIsNone(
-                re.search(r"(?m)^## \[(?!Unreleased\])", text),
-                "DevBase initial changelog must not invent a release version or date",
-            )
+            self.assertIn("## [0.1.0] - 2026-12-22", text)
+            self.assertLess(text.index("## [Unreleased]"), text.index("## [0.1.0]"))
 
         fragment_path = ROOT / "templates" / "planning-rules" / "changelog.md"
         self.assertTrue(fragment_path.is_file(), f"missing changelog fragment: {fragment_path}")

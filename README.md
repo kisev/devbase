@@ -28,7 +28,7 @@ remotes:
 Run `task dev:setup` in a Git repo with SHA-256 support, Python 3.12+, Task 3.55 and Lefthook 2.3.3. It fetches the base
 temporarily and creates missing config and gates. Review the license, run `lefthook install`, then `task dev:gates`,
 `task fast`, `task pre-push` and `task full`. Project tasks take precedence. Keep tool caches out of Git.
-The default ref is `main`. For release tags replace it in both snippets. For a full commit SHA use
+The default ref is `main`. Use matching release tags (`0.1.0` or `0.1` for patches). For a full commit SHA use
 `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and after setup replace `remotes`
 with `extends: [.devbase/lefthook.yml]`. Apply reviewed updates with `task dev:sync`.
 

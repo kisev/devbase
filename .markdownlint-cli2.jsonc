@@ -13,5 +13,5 @@
     "MD033": false,
     "MD041": true
   },
-  "ignores": []
+  "ignores": [".claude/skills/openspec/**", ".claude/skills/openspec-apply-change/**", ".claude/skills/openspec-archive-change/**", ".claude/skills/openspec-explore/**", ".claude/skills/openspec-propose/**", ".claude/skills/openspec-sync-specs/**", ".claude/skills/openspec-update-change/**", ".claude/skills/openspec-verify-change/**"]
 }

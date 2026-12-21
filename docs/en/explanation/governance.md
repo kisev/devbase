@@ -449,8 +449,8 @@ and inherit the rule through composed agent instructions.
 
 Sync does not manage `CHANGELOG.md` or `changelog/`.
 
-DevBase's own initial changelog records the foundation and current optional packs under `Unreleased` without invented
-release tags or versions. See [Changelog](../reference/changelog.md).
+DevBase released the foundation and optional packs in `0.1.0`. Keep future changes under `Unreleased` without
+invented release tags or versions. See [Changelog](../reference/changelog.md).
 
 ## Local OpenSpec skills
 

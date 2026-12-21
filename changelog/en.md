@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - License checks can read missing uv platform versions from a complete set of cached wheels verified against

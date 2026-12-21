@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -519,10 +520,16 @@ class PlanningFragmentsTest(unittest.TestCase):
             self.assertIn("### Security", locale_changelog)
             self.assertIn("Conventional Commits 1.0.0", locale_changelog)
             self.assertIn("(../templates/planning-rules/changelog.md)", locale_changelog)
-            self.assertIsNone(
-                re.search(r"(?m)^## \[(?!Unreleased\])", locale_changelog),
-                "DevBase changelog must not invent a release version before release",
-            )
+            headings = re.findall(r"^## (.+)$", locale_changelog, re.MULTILINE)
+            self.assertEqual(headings[0], "[Unreleased]")
+            self.assertGreater(len(headings), 1)
+            versions = set()
+            for heading in headings[1:]:
+                self.assertRegex(heading, r"^\[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}$")
+                version, released = heading.split(" - ")
+                self.assertNotIn(version, versions)
+                versions.add(version)
+                self.assertEqual(date.fromisoformat(released).isoformat(), released)
 
         agents = flat(read(ROOT / "AGENTS.md"))
         for needle in (

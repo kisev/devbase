@@ -60,8 +60,8 @@ Instructions for agents working in the DevBase repository.
   Conventional Commits 1.0.0, but changelog entries are never auto-generated and add no generator, tool, hook, check
   or new required gate. Consuming projects inherit the rule by copying `templates/planning-rules/changelog.md`, and
   generated projects inherit it through bootstrap common skeleton changelog files and composed agent instructions.
-  DevBase's initial changelog reflects the foundation and current optional packs under `Unreleased` without invented
-  release tags or versions.
+  DevBase recorded the foundation and optional packs in `0.1.0`. Keep future changes under `Unreleased` without
+  invented release tags or versions.
 - Follow `templates/planning-rules/`: every task declares owned paths, dependencies, contract/interface changes,
   acceptance tests, serialization points and verification. Tasks are vertical, independently mergeable slices; parallel
   tasks must have disjoint write sets; shared/generated files have one owner or are sequenced. Small local fixes may use

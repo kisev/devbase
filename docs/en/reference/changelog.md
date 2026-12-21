@@ -34,8 +34,8 @@ auto-generated. Do not invent release tags or versions before a release exists.
 
 DevBase's own changelog lives at [`changelog/en.md`](../../../changelog/en.md) and
 [`changelog/ru.md`](../../../changelog/ru.md), with [`CHANGELOG.md`](../../../CHANGELOG.md) as the chooser. Its initial
-entries describe the foundation and current optional packs under `Unreleased` without invented release tags or
-versions. See [Multilingual changelogs](../explanation/governance.md#multilingual-changelogs).
+entries cover the foundation and optional packs in `0.1.0`. Add future changes under `Unreleased`.
+See [Multilingual changelogs](../explanation/governance.md#multilingual-changelogs).
 
 ## No new gate
 

@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "3606ee01c02cafebfbc938a71cca7ada84f35146c5e51cf89a613f9c90007e9c",
-  "base_revision": "c21e842d5a57af45267e1d4e664600650b2ee293c7c0554965786c847bb9288f",
+  "base_fingerprint": "f3a8bc4f266955017f0151746588a80b1c2034915d6c52cc92eb08d81d9e86c0",
+  "base_revision": "82c3a39755c208830a5e357ad1389805259fb4b120058be945d126361bfe8d75",
   "base_source": {
-    "commit": "c21e842d5a57af45267e1d4e664600650b2ee293c7c0554965786c847bb9288f",
+    "commit": "82c3a39755c208830a5e357ad1389805259fb4b120058be945d126361bfe8d75",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -67,7 +67,7 @@
     },
     ".github/workflows/devbase-docs-site.yml": {
       "profile": "ci",
-      "sha256": "40e3634c790a2f8515f28c80f8f3e2864dbf7c61d4b0329f402880cb1a1f6a77",
+      "sha256": "5e6b2d143e31ec4a7936c07d5044ace58406e16f9e0d72393c67463dbe9e4a8a",
       "source": "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl",
       "tool": "github-actions"
     },
@@ -97,7 +97,7 @@
     },
     ".markdownlint-cli2.jsonc": {
       "profile": "docs",
-      "sha256": "368defcdf5f46a1e94c43d254f97cb8ef5d92efcbf272482d75fd0e5696dd269",
+      "sha256": "c98a9a182a7f006a6d92a7d1b50b8aaa9613c5b4f80da445f17215e3009748fb",
       "source": "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl",
       "tool": "markdownlint"
     },
