@@ -6,21 +6,30 @@
 (`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` и
 `openspec/changes/archive/2026-12-19-base-source`) и девять optional-паков (`stack-expansion`, `ci-pack`,
 `security-pack`, `bootstrap`, `docs-site`, `tauri-rust-gui`, `devbase-skill`, `conventional-commits` и
-`multilingual-changelog`) заархивированы. Последние архивы:
+`multilingual-changelog`) заархивированы. Архивы удалённого подключения и переиспользования CI:
 `openspec/changes/archive/2026-12-21-remote-includes/` и `openspec/changes/archive/2026-12-21-native-ci-reuse/`.
 `openspec/specs/` содержит пятнадцать спек (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
 `licenses`, `planning-rules`, `profiles`, `remote-includes`, `security`, `skill`, `stacks`, `sync`, `tauri`).
 После архивации `openspec validate --all` сообщает `Totals: 15 passed, 0 failed (15 items)`.
 `full` остаётся обязательным гейтом merge.
 
+## Проверка форматов Git
+
+Для `git-checkout-format` команда `mise exec -- task fast` завершилась с кодом 0 за 13623 мс.
+Первый запуск `mise exec -- task pre-push` вернул код 201 за 164293 мс: README превысил 60 строк.
+После сокращения README `mise exec -- task pre-push` завершилась с кодом 0 за 176442 мс, а `mise exec -- task full`
+с кодом 0 за 201329 мс (367 тестов за 185.891 с, 16 элементов OpenSpec до архивации).
+С настройками Git 2.53.0 по умолчанию локальная версия Taskfile загрузила публичную базу SHA-256 для проекта SHA-1.
+Прошли setup, check, gates, sync без изменений и full. Локальный запуск шагов CI подтвердил ту же ревизию.
+
 ## Окружение, происхождение и выбор компонентов
 
-- Ревизия git репозитория (только диагностика): `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`.
+- Ревизия git репозитория (только диагностика): `c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317`.
   `.devbase/manifest.json` использует `schema_version = 3` с `base_source`
   `url = "https://github.com/kisev/devbase.git"`
-  и полным `commit = "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c"`, контентным
-  `base_fingerprint` `a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512` и диагностическим
-  `base_revision` `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`. Коммит `base_source` в
+  и полным `commit = "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317"`, контентным
+  `base_fingerprint` `ecceac0021279b402ec5e343b9c926e95d858188f7ec9cdecee38465e1589493` и диагностическим
+  `base_revision` `c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317`. Коммит `base_source` в
   манифесте совпадает с `base_revision`; `task dev:sync` и `task dev:sync -- --dry-run` сообщают `No changes`.
 - SHA-256 файла `.devbase/devbase.py` — `dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455`, совпадает
   с `scripts/devbase.py`; `task dev:check` печатает `OK`, а `python3 .devbase/devbase.py gates --project .` печатает

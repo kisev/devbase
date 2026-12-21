@@ -118,6 +118,8 @@ class RemoteIncludesTests(unittest.TestCase):
 class GitConsumerTests(unittest.TestCase):
     """Use native includes with an isolated Git transport and tool caches."""
 
+    upstream_format = "sha1"
+
     def run_tool(self, *args, fail=False, cwd=None):
         if args[0] == "task" and getattr(self, "loopback", False):
             args = ("task", "--insecure", *args[1:])
@@ -140,6 +142,7 @@ class GitConsumerTests(unittest.TestCase):
             "XDG_CACHE_HOME": str(root / "cache"),
             "TMPDIR": str(root),
             "GIT_ALLOW_PROTOCOL": "file",
+            "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{self.base.as_uri()}.insteadOf",
             "GIT_CONFIG_VALUE_0": "https://github.com/kisev/devbase.git",
@@ -155,7 +158,9 @@ class GitConsumerTests(unittest.TestCase):
                 self.base / directory,
                 ignore=shutil.ignore_patterns("__pycache__"),
             )
-        self.run_tool("git", "init", "-qb", "main", cwd=self.base)
+        self.run_tool(
+            "git", "init", "-qb", "main", f"--object-format={self.upstream_format}", cwd=self.base
+        )
         self.run_tool("git", "add", ".", cwd=self.base)
         self.run_tool("git", "commit", "-qm", "test: create fixture", cwd=self.base)
         self.sha = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
@@ -182,6 +187,7 @@ class GitConsumerTests(unittest.TestCase):
         self.assertTrue((self.project / ".git/hooks/pre-commit").is_file())
         self.assertFalse(list(self.project.parent.glob("devbase.*")))
         self.run_tool("task", "dev:gates")
+        self.assertEqual(self.run_tool("git", "rev-parse", "--show-object-format"), "sha1")
         return json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
             "commit"
         ]
@@ -267,6 +273,10 @@ class GitConsumerTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+
+class Sha256GitConsumerTests(GitConsumerTests):
+    upstream_format = "sha256"
 
 
 if __name__ == "__main__":

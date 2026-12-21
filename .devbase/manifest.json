@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512",
-  "base_revision": "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c",
+  "base_fingerprint": "ecceac0021279b402ec5e343b9c926e95d858188f7ec9cdecee38465e1589493",
+  "base_revision": "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317",
   "base_source": {
-    "commit": "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c",
+    "commit": "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -61,7 +61,7 @@
     },
     ".github/actions/devbase-setup/action.yml": {
       "profile": "ci",
-      "sha256": "631193cefa524fe399ac28ed9e2d3c1193b11adb354b1c39f67439073b743a94",
+      "sha256": "c44fd86102afc370e7b972cf583aa6be7c0a516663945f70da57da332fad229b",
       "source": "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
       "tool": "github-actions"
     },

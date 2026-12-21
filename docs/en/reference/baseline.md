@@ -6,20 +6,29 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 (`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` and
 `openspec/changes/archive/2026-12-19-base-source`) and the nine optional-pack changes (`stack-expansion`, `ci-pack`,
 `security-pack`, `bootstrap`, `docs-site`, `tauri-rust-gui`, `devbase-skill`, `conventional-commits` and
-`multilingual-changelog`) are archived. The latest archives are
+`multilingual-changelog`) are archived. Remote adoption and CI reuse are recorded in
 `openspec/changes/archive/2026-12-21-remote-includes/` and `openspec/changes/archive/2026-12-21-native-ci-reuse/`.
 `openspec/specs/` contains fifteen specs (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
 `licenses`, `planning-rules`, `profiles`, `remote-includes`, `security`, `skill`, `stacks`, `sync`, `tauri`).
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Git checkout format verification
+
+For `git-checkout-format`, `mise exec -- task fast` exited 0 in 13623 ms. The first
+`mise exec -- task pre-push` exited 201 in 164293 ms because README exceeded 60 lines.
+After shortening it, `mise exec -- task pre-push` exited 0 in 176442 ms and `mise exec -- task full`
+exited 0 in 201329 ms (367 tests in 185.891 s, 16 OpenSpec items before archive).
+With clean Git 2.53.0 defaults, the local Taskfile candidate fetched the public SHA-256 base for a SHA-1
+project. Setup, check, gates, no-op sync and full passed. The local CI steps verified the same pinned revision.
+
 ## Environment, provenance and component selection
 
-- Repository git revision (diagnostic only): `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`.
+- Repository git revision (diagnostic only): `c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317`.
   `.devbase/manifest.json` uses `schema_version = 3` with `base_source` `url = "https://github.com/kisev/devbase.git"`
-  and full `commit = "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c"`, content-based
-  `base_fingerprint` `a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512` and diagnostic `base_revision`
-  `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`. The manifest `base_source` commit matches
+  and full `commit = "c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317"`, content-based
+  `base_fingerprint` `ecceac0021279b402ec5e343b9c926e95d858188f7ec9cdecee38465e1589493` and diagnostic `base_revision`
+  `c1ff141db0b1b85c344494b6ce10e01e3d6cd85e3c6a3388181d2689e9b3b317`. The manifest `base_source` commit matches
   `base_revision`; `task dev:sync` and `task dev:sync -- --dry-run` report `No changes`.
 - `.devbase/devbase.py` SHA-256 is `dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455`, identical to
   `scripts/devbase.py`; `task dev:check` prints `OK` and `python3 .devbase/devbase.py gates --project .` prints `ok`.

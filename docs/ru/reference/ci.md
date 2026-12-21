@@ -110,6 +110,7 @@ Composite action `.github/actions/devbase-setup/action.yml` устанавлив
 2. Он выводит детерминированный каталог `cache/temp` под временным путём runner с ключом из URL и
    commit (SHA-256 канонического URL и полного commit). Существующий каталог переиспользуется только если его
    checked-out `HEAD` равен полному записанному commit; иначе он очищается и создаётся заново.
+   Для новой копии выбирается SHA-1 при длине коммита 40 символов и SHA-256 при 64, независимо от настроек раннера.
 3. Он делает checkout ровно `base_source.commit` из публичного HTTPS URL через git с `GIT_TERMINAL_PROMPT=0`, без
    токена и без credential helper, загружает точный commit, отсоединяет `HEAD` на этом commit, проверяет, что
    `git rev-parse HEAD` равен записанному полному commit, и падает fail-closed при ошибке загрузки, checkout или

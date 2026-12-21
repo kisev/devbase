@@ -109,6 +109,7 @@ run offline against local config with lefthook's tool-managed remote config cach
 2. It derives a deterministic cache/temp directory under the runner temp path keyed by URL and commit (SHA-256 of
    the canonical URL and full commit). An existing directory is reused only when its checked-out `HEAD` equals the full
    recorded commit; otherwise it is cleaned and recreated.
+   A new checkout uses SHA-1 for a 40-character commit or SHA-256 for 64 characters, regardless of runner defaults.
 3. It checks out exactly `base_source.commit` from the public HTTPS URL using git with `GIT_TERMINAL_PROMPT=0`, no token
    and no credential helper, fetches by the exact commit, detaches `HEAD` at that commit, verifies
    `git rev-parse HEAD` equals the recorded full commit and fails closed on fetch, checkout or verification failure. It

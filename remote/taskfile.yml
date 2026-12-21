@@ -11,6 +11,7 @@ tasks:
           set -eu
           url={{.TASKFILE | shellQuote}}
           repo=https://github.com/kisev/devbase.git
+          format=
           case "$url" in
             "$repo//remote/taskfile.yml?ref="*) ref="${url#*ref=}" ;;
             */kisev/devbase/*/remote/taskfile.yml)
@@ -19,7 +20,11 @@ tasks:
               case "$ref" in
                 *[!0-9a-f]*) echo "Expected a full DevBase SHA" >&2; exit 1 ;;
               esac
-              [ "${#ref}" = 40 ] || [ "${#ref}" = 64 ] || exit 1 ;;
+              case "${#ref}" in
+                40) format=sha1 ;;
+                64) format=sha256 ;;
+                *) exit 1 ;;
+              esac ;;
             *) echo "Unsupported DevBase include URL or missing ref" >&2; exit 1 ;;
           esac
           case "$ref" in
@@ -41,9 +46,17 @@ tasks:
           if [ -z "$src" ]; then
             src="$(mktemp -d "${TMPDIR:-/tmp}/devbase.XXXXXX")"
             trap 'rm -rf "$src"' EXIT
-            git init -q "$src"
-            git -C "$src" fetch -q --depth 1 "$repo" "$ref"
-            git -C "$src" checkout -q FETCH_HEAD
+            if [ -z "$format" ]; then
+              git clone -q --depth 1 --branch "$ref" "$repo" "$src"
+            else
+              git init -q --object-format="$format" "$src"
+              git -C "$src" fetch -q --depth 1 --no-tags "$repo" "$ref"
+              git -C "$src" checkout -q --detach FETCH_HEAD
+              if [ "$(git -C "$src" rev-parse HEAD)" != "$ref" ]; then
+                echo "DevBase checkout does not match the requested commit" >&2
+                exit 1
+              fi
+            fi
           fi
           if [ -z "${CI:-}" ]; then export DEVBASE_SOURCE="$src"; fi
           if [ "$cmd" = check ] && [ "$ref" != main ]; then

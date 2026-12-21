@@ -106,7 +106,12 @@ runs:
         else
           rm -rf "$checkout"
           mkdir -p "$checkout"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q
+          case "${#commit}" in
+            40) format=sha1 ;;
+            64) format=sha256 ;;
+            *) echo "Invalid DevBase commit length" >&2; exit 1 ;;
+          esac
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q --object-format="$format"
           GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" remote add origin "$url"
           GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" fetch -q --depth=1 \
             --no-tags origin "$commit"

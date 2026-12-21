@@ -45,6 +45,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 - DevBase dogfoods its component selection with root configuration and `LICENSE` materialized as managed files recorded
   in `.devbase/manifest.json`.
 
+### Fixed
+
+- Remote tasks and CI can fetch a SHA-256 DevBase repository when Git defaults to SHA-1.
+
 ### Security
 
 - Secrets belong only in environment variables and must not appear in files, fixtures, examples, logs, docs or commits.

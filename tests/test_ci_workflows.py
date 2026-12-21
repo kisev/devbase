@@ -292,6 +292,7 @@ def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         env[key] = unreachable
     env["NO_PROXY"] = ""
     env.pop("DEVBASE_HOME", None)
+    env.pop("GIT_DEFAULT_HASH", None)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -961,6 +962,8 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
 
 
 class BaseSourceSetupGitFixtureTests(unittest.TestCase):
+    upstream_format = "sha1"
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="devbase-ci-setup-")
         self.addCleanup(self._tmp.cleanup)
@@ -1008,7 +1011,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
             path = source / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-        self._git(source, "init", "-q", "-b", "main")
+        self._git(source, "init", "-q", "-b", "main", f"--object-format={self.upstream_format}")
         self._git(source, "config", "uploadpack.allowAnySHA1InWant", "true")
         self._git(source, "add", "-A")
         self._git(source, "commit", "-q", "-m", "initial fixture")
@@ -1260,7 +1263,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         resolve = self.run_action_script("Resolve pinned public DevBase base source", project, env)
         self.assertEqual(resolve.returncode, 0, combined(resolve))
         env.update(self.env_file_values(env_file))
-        wrong_commit = "b" * 40
+        wrong_commit = "b" * len(commit)
         self.assertNotEqual(wrong_commit, commit)
         env["DEVBASE_TEST_FAKE_HEAD"] = wrong_commit
         checkout = self.run_action_script(
@@ -1271,6 +1274,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         self.assertIn("verification failed", output)
         self.assertIn(commit, output)
         self.assertIn(wrong_commit, output)
+        self.assertNotIn("DEVBASE_SOURCE", self.env_file_values(env_file))
         self.assertEqual(self.snapshot(project), before)
 
     def test_setup_check_and_pinned_sync_fail_closed_on_drift_and_mismatch(
@@ -1327,6 +1331,10 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
             for path in sorted(root.rglob("*"))
             if path.is_file() and ".git" not in path.relative_to(root).parts
         }
+
+
+class Sha256SetupGitFixtureTests(BaseSourceSetupGitFixtureTests):
+    upstream_format = "sha256"
 
 
 class SecurityWorkflowBoundaryTests(unittest.TestCase):
