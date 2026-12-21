@@ -325,6 +325,24 @@ class DocumentationContentTest(unittest.TestCase):
             "full commit sha",
         ):
             self.assertIn(needle, lower, f"stack-expansion needle {needle!r} missing from README")
+        for needle in (
+            "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+            "flatten: true",
+            "remotes:",
+            "git_url: https://github.com/kisev/devbase.git",
+            "ref: main",
+            "configs:",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "default ref is `main`",
+            "release tags",
+            "full commit sha",
+            "no local devbase checkout",
+            "symlink",
+            "tool caches",
+        ):
+            self.assertIn(needle, lower, f"remote adoption needle {needle!r} missing from README")
+        self.assertNotIn('source = "../devbase"', readme)
         self.assertNotIn("Task" + "file.yml", readme)
         self._assert_local_links_resolve(README)
 
@@ -412,11 +430,12 @@ class DocumentationContentTest(unittest.TestCase):
         for path in (GETTING_STARTED, RU_GETTING_STARTED):
             text = read(path)
             config = find_block(
-                text, "toml", "[devbase]", "profiles =", "source =", "extensions =", "overrides"
+                text, "toml", "[devbase]", "profiles =", "extensions =", "overrides"
             )
             self.assertNotIn("spdx", config)
             self.assertIn('ruff = [".devbase"]', config)
             parsed_config = tomllib.loads(config)
+            self.assertNotIn("source", parsed_config["devbase"])
             self.assertEqual(parsed_config["devbase"]["profiles"], ["core"])
             self.assertEqual(
                 parsed_config["devbase"]["components"],
@@ -466,19 +485,53 @@ class DocumentationContentTest(unittest.TestCase):
                     self.assertIn(mapped, parsed_gates["fast"])
 
             taskfile = find_block(
-                text, "yaml", "includes:", "flatten: true", ".devbase/taskfile.yml"
+                text,
+                "yaml",
+                "includes:",
+                "flatten: true",
+                "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
             )
             self.assertIn("version: '3'", taskfile)
             self.assertIn("devbase-check:", taskfile)
             self.assertIn("lefthook-validate:", taskfile)
-            lefthook = find_block(text, "yaml", "extends:", ".devbase/lefthook.yml")
-            self.assertIn("extends:", lefthook)
-            self.assertIn("python3 ../devbase/scripts/devbase.py sync --project .", text)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
+            lefthook = find_block(
+                text,
+                "yaml",
+                "remotes:",
+                "https://github.com/kisev/devbase.git",
+                "remote/lefthook.yml",
+            )
+            self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
+            self.assertIn("ref: main", lefthook)
+            self.assertIn("configs:", lefthook)
+            self.assertIn("- remote/lefthook.yml", lefthook)
+            self.assertNotIn("extends:", lefthook)
+            self.assertIn("task dev:setup", text)
             self.assertIn("task dev:sync -- --dry-run", text)
             self.assertIn("task dev:sync", text)
             self.assertIn("task dev:check", text)
+            self.assertIn("task dev:gates", text)
             self.assertIn("task dev:measure", text)
-            self.assertIn("python3 .devbase/devbase.py sync|check|measure|gates", text)
+            self.assertIn("python3 .devbase/devbase.py setup|sync|check|measure|gates", text)
+            self.assertIn("--remote", text)
+            self.assertNotIn("python3 ../devbase/scripts/devbase.py", text)
+            self.assertNotIn('source = "../devbase"', text)
+            for needle in (
+                "remote/taskfile.yml",
+                "remote/lefthook.yml",
+                "task dev:setup",
+                "flatten: true",
+                "configs:",
+                "dev:gates",
+                "--remote",
+                "--devbase DIR",
+                "DEVBASE_SOURCE",
+                'source = "."',
+            ):
+                self.assertIn(
+                    needle, text, f"remote adoption needle {needle!r} missing from tutorial"
+                )
             self.assertIn(
                 "python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]",
                 text,
@@ -554,6 +607,7 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertEqual(parsed_single["devbase"]["profiles"], ["core"])
             self.assertEqual(parsed_single["devbase"]["components"], ["docs.ryl"])
             self.assertEqual(parsed_single["devbase"]["exclude_components"], [])
+            self.assertNotIn("source", parsed_single["devbase"])
             self.assertNotIn("spdx", parsed_single["license"])
             self.assertEqual(parsed_single["license"]["copyright_holder"], "Example Organization")
             self.assertEqual(parsed_single["license"]["copyright_year"], "2026")
@@ -566,6 +620,7 @@ class DocumentationContentTest(unittest.TestCase):
             )
             parsed_excluded = tomllib.loads(excluded)
             self.assertEqual(parsed_excluded["devbase"]["exclude_components"], ["docs.tombi"])
+            self.assertNotIn("source", parsed_excluded["devbase"])
             self.assertNotIn("spdx", parsed_excluded["license"])
             parsed_existing = tomllib.loads(
                 find_block(
@@ -576,6 +631,7 @@ class DocumentationContentTest(unittest.TestCase):
                 )
             )
             self.assertEqual(parsed_existing["devbase"]["exclude_components"], ["core.license"])
+            self.assertNotIn("source", parsed_existing["devbase"])
             self.assertNotIn("license", parsed_existing)
             parsed_by_locale[text] = (parsed_single, parsed_excluded, parsed_existing)
 
@@ -687,8 +743,14 @@ class DocumentationContentTest(unittest.TestCase):
             "no remote base source is fetched",
             "ghalint is required",
             "ghalint is pinned",
+            'source = "../devbase"',
+            "engine and hooks never fetch",
+            "hooks never fetch",
+            "never fetches the network",
+            "no remote include",
+            "there are no remote includes",
         ):
-            self.assertNotIn(expansion, combined_owned.lower())
+            self.assertNotIn(expansion, combined_owned.lower(), f"stale docs claim {expansion!r}")
         self.assertIn("skills/devbase/skill.md", combined_owned.lower())
         self.assertIn("scripts/bootstrap.py render docs-site", combined_owned)
         for path in (
@@ -911,9 +973,14 @@ class DocumentationContentTest(unittest.TestCase):
             "offline manifest-only check",
             "detect base drift",
             'source = "."',
-            "never fetch",
             "cache/temp",
             "--devbase <checkout>",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "no local DevBase checkout",
+            "--remote",
+            "does not fetch `base_source`",
             "no token",
             "ci.github",
             "devbase-setup",
@@ -925,7 +992,7 @@ class DocumentationContentTest(unittest.TestCase):
             "Pinned CI sync",
             "clean no-op state",
             "manifest change fails before",
-            "local explicit `task dev:sync`",
+            "explicit `task dev:sync`",
             "writes the updated managed files",
         ):
             self.assertIn(needle, flat(manifest_page))
@@ -1185,6 +1252,12 @@ class DocumentationContentTest(unittest.TestCase):
                 "offline manifest-only check",
                 "cache/temp",
                 "--devbase <checkout>",
+                "task dev:setup",
+                "remote/taskfile.yml",
+                "remote/lefthook.yml",
+                "flatten: true",
+                "devbase_source",
+                "--remote",
             ):
                 self.assertIn(
                     needle, flat(text.lower()), f"{needle!r} missing from localized tutorial"
@@ -1195,16 +1268,27 @@ class DocumentationContentTest(unittest.TestCase):
                 "tutorial must document the license pack CLI",
             )
             self.assertNotIn("python3 .devbase/devbase.py licenses", text)
+            self.assertNotIn('source = "../devbase"', text)
+            self.assertNotIn("python3 ../devbase/scripts/devbase.py", text)
         for needle in (
-            "full 40-character lowercase commit",
+            "full 40-character lowercase commit SHA",
             "moving refs",
-            "never fetch",
             "explicit reviewed update flow",
             "auto-sync",
             "optional `ci` profile",
             "devbase-setup",
             "No changes",
             "ci.yml",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "default ref is `main`",
+            "release tags",
+            "full commit SHA",
+            "no local",
+            "tool-managed",
+            "floating",
+            "configs:",
         ):
             self.assertIn(needle, flat(read(GETTING_STARTED)), f"{needle!r} missing from tutorial")
         en_tutorial = read(GETTING_STARTED).lower()
@@ -1247,6 +1331,8 @@ class DocumentationContentTest(unittest.TestCase):
                 'source = "."',
                 "--devbase <checkout>",
                 "cache/temp",
+                "task dev:setup",
+                "remote/taskfile.yml",
             ):
                 self.assertIn(needle, flat(text))
             for removed in (
@@ -1257,14 +1343,18 @@ class DocumentationContentTest(unittest.TestCase):
             ):
                 self.assertNotIn(removed, text)
             self.assertNotIn("python3 .devbase/devbase.py licenses", text)
+            self.assertNotIn('source = "../devbase"', text)
         for needle in (
             "outdated",
             "offline manifest-only check",
             "moving refs",
-            "never fetch",
             "explicit reviewed update flow",
             "auto-sync",
             "full 40-character lowercase commit",
+            "task dev:setup",
+            "remote/taskfile.yml",
+            "no local",
+            "does not fetch `base_source`",
         ):
             self.assertIn(needle, flat(dogfood), f"{needle!r} missing from dogfood guide")
         self.assertIn("dogfood", dogfood.lower())
@@ -1338,7 +1428,10 @@ class DocumentationContentTest(unittest.TestCase):
             "--devbase <checkout>",
             "no token",
             "auto-sync",
-            "never fetch",
+            "task dev:setup",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "does not fetch `base_source`",
             "openspec-verify-change",
             "opsx verify",
             "CRITICAL",
@@ -2106,6 +2199,11 @@ class DocumentationContentTest(unittest.TestCase):
             "DevBase skill",
             "conventional-commits",
             "templates/planning-rules/**",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "configs: [remote/lefthook.yml]",
+            "task dev:setup",
+            "flatten: true",
         )
         for text in (reference_en, reference_ru):
             flat_text = flat(text)
@@ -2158,7 +2256,8 @@ class DocumentationContentTest(unittest.TestCase):
             how_to_en,
             "bash",
             "cd ../example-python",
-            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:setup",
+            "task dev:sync -- --dry-run",
             "task dev:check",
             "task fast",
         )
@@ -2178,7 +2277,7 @@ class DocumentationContentTest(unittest.TestCase):
             how_to_en,
             "bash",
             "cd ../example-tauri",
-            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:setup",
             "npm ci",
             "task dev:check",
             "task fast",
@@ -2192,9 +2291,13 @@ class DocumentationContentTest(unittest.TestCase):
             "--devbase-source ../devbase",
             "--output ../example-python",
             "cd ../example-python",
-            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:setup",
+            "task dev:sync -- --dry-run",
             "task dev:check",
             "task fast",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "flatten: true",
             "task pre-push",
             "task full",
             "task dev:sync -- --dry-run",
@@ -2221,6 +2324,8 @@ class DocumentationContentTest(unittest.TestCase):
             flat_text = flat(text)
             for needle in how_to_needles:
                 self.assertIn(needle, flat_text, f"{needle!r} missing from bootstrap how-to")
+            self.assertNotIn("python3 ../devbase/scripts/devbase.py", flat_text)
+            self.assertNotIn('source = "../devbase"', flat_text)
         for index_path, index_needles in (
             (
                 EN_INDEX,
@@ -2838,7 +2943,8 @@ class DocumentationContentTest(unittest.TestCase):
             how_to_en,
             "bash",
             "cd ../example-docs",
-            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:setup",
+            "task dev:sync -- --dry-run",
             "task dev:sync",
             "npm ci",
             "task dev:check",
@@ -2846,10 +2952,12 @@ class DocumentationContentTest(unittest.TestCase):
         )
         install_lines = [line.strip() for line in docs_install_block.splitlines() if line.strip()]
         self.assertLess(
-            install_lines.index("python3 ../devbase/scripts/devbase.py sync --project ."),
+            install_lines.index("task dev:setup"),
             install_lines.index("task dev:sync"),
-            "fresh docs-site render must run the explicit local source sync before task dev:sync",
+            "fresh docs-site render must run task dev:setup before task dev:sync",
         )
+        self.assertNotIn("python3 ../devbase/scripts/devbase.py sync --project .", how_to_en)
+        self.assertNotIn('source = "@@DEVBASE_SOURCE@@"', reference_en)
         find_block(how_to_en, "bash", "DOCS_BASE=/ npm run docs:build")
         find_block(reference_en, "bash", "npm ci", "npm run docs:build", "npm run docs:llms")
         permissions = find_block(
@@ -2907,10 +3015,14 @@ class DocumentationContentTest(unittest.TestCase):
             "pre-push",
             "full",
             "fast",
+            "task dev:setup",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "flatten: true",
         )
         how_to_needles = (
             "scripts/bootstrap.py render docs-site",
-            "python3 ../devbase/scripts/devbase.py sync --project .",
+            "task dev:setup",
             "task dev:sync",
             "task dev:check",
             "task fast",
@@ -2922,6 +3034,7 @@ class DocumentationContentTest(unittest.TestCase):
         )
         reference_needles = (
             "scripts/bootstrap.py",
+            "task dev:setup",
             "task dev:sync",
             "Fumadocs",
             "Docusaurus",
@@ -2955,8 +3068,7 @@ class DocumentationContentTest(unittest.TestCase):
                 (
                     "double-quoted TypeScript string literals",
                     "apostrophes",
-                    "fresh-render setup",
-                    "required initial explicit local source sync before `task dev:sync`",
+                    "fresh-render setup with `task dev:setup` and no local checkout",
                     "DevBase drift check (`task dev:check`), not as sync",
                     "third-party actions in managed workflows",
                     "local `./` workflow and action references remain local path references",
@@ -2967,8 +3079,7 @@ class DocumentationContentTest(unittest.TestCase):
                 (
                     "строковые литералы TypeScript в двойных кавычках",
                     "апострофами",
-                    "после первого рендера",
-                    "обязательной начальной явной локальной синхронизацией",
+                    "настройку после первого рендера через `task dev:setup` без локальной копии",
                     "проверку дрейфа DevBase (`task dev:check`)",
                     "сторонние действия в управляемых workflow",
                     "локальные ссылки `./`",
@@ -3246,7 +3357,13 @@ class DocumentationContentTest(unittest.TestCase):
             "cache/temp",
             "token",
             "auto-sync",
-            "never fetch",
+            "task dev:setup",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "flatten: true",
+            "no local devbase checkout",
+            "--remote",
+            "does not fetch `base_source`",
         )
         pages = (
             "reference/manifest.md",
@@ -3261,7 +3378,7 @@ class DocumentationContentTest(unittest.TestCase):
             "tutorials/getting-started.md",
         )
         for relative in pages:
-            text = re.sub(r"\s+", " ", read(EN / relative))
+            text = re.sub(r"\s+", " ", read(EN / relative)).lower()
             for needle in common_needles:
                 self.assertIn(
                     needle,
@@ -3307,7 +3424,12 @@ class DocumentationContentTest(unittest.TestCase):
             "--devbase <checkout>",
             "token",
             "auto-sync",
-            "never fetch",
+            "task dev:setup",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "flatten: true",
+            "local DevBase checkout",
+            "does not fetch `base_source`",
         ):
             self.assertIn(needle, core_readme, f"{needle!r} missing from core profile README")
 
@@ -3324,14 +3446,25 @@ class DocumentationContentTest(unittest.TestCase):
 
         common_needles = (
             "2026-12-20",
+            "2026-12-21",
             "schema_version = 3",
             "base_source",
             "base_fingerprint",
             "base_revision",
-            "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390",
-            "d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f",
-            "984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd",
+            "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c",
+            "a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512",
+            "dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455",
             "stack-expansion",
+            "remote-includes",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "DEVBASE_SOURCE",
+            "--remote",
+            "component-enabled",
+            "tests.test_remote_includes",
+            "Ran 4 tests in 0.858s",
+            "1005 ms",
             "ci-pack",
             "security-pack",
             "bootstrap",
@@ -3346,7 +3479,8 @@ class DocumentationContentTest(unittest.TestCase):
             "profiles",
             "sync",
             "openspec validate --all",
-            "Totals: 14 passed, 0 failed (14 items)",
+            "Totals: 15 passed, 0 failed (15 items)",
+            "openspec/changes/archive/2026-12-21-remote-includes/",
             "openspec/changes/archive/2026-12-20-",
             "multilingual-changelog",
             "CHANGELOG.md",
@@ -3466,10 +3600,10 @@ class DocumentationContentTest(unittest.TestCase):
             "`task dev:measure` | 0 |",
             "`openspec validate --all` | 0 |",
             "`python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 |",
-            "Ran 349 tests in",
-            "38 files already formatted",
+            "Ran 353 tests in",
+            "40 files already formatted",
             "28 files",
-            "203 files",
+            "216 files",
             "All checks passed!",
             "0 issues in 0 files",
             "No findings to report. Good job! (5 ignored, 2 suppressed)",
@@ -3563,12 +3697,16 @@ class DocumentationContentTest(unittest.TestCase):
             "Ran 145 tests",
             "Ran 134 tests",
             "Totals: 6 passed, 0 failed (6 items)",
+            "Totals: 14 passed, 0 failed (14 items)",
             "No new tool pins were added",
             "Ran 345 tests",
+            "Ran 349 tests",
             "long-requirement WARNINGs",
             "Ran 11 tests",
             "37 files already formatted",
+            "38 files already formatted",
             "190 files",
+            "203 files",
             "33 docs",
             "не добавила новых",
             "schema_version = 2",
@@ -3579,6 +3717,9 @@ class DocumentationContentTest(unittest.TestCase):
             "licenses --devbase",
             'spdx = "MIT"',
             "1ddd0cc3",
+            "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390",
+            "d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f",
+            "984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd",
             "Bun is supported",
             "bun.lock is supported",
             "FAILED (failures=",
@@ -3609,8 +3750,9 @@ class DocumentationContentTest(unittest.TestCase):
         self.assertIn("отсутствием перезаписи без явного `--force`", flat(ru_baseline))
         self.assertIn("Archiving was performed by explicit operator command", flat(en_baseline))
         self.assertIn("Архивация выполнена", flat(ru_baseline))
-        self.assertIn("no active changes", flat(en_baseline))
-        self.assertIn("нет активных изменений", flat(ru_baseline))
+        for baseline in (en_baseline, ru_baseline):
+            self.assertIn("openspec/changes/archive/2026-12-21-native-ci-reuse/", baseline)
+            self.assertIn("360", baseline)
         self.assertIn("fourteen specs", flat(en_baseline))
         self.assertIn("четырнадцати спек", flat(ru_baseline))
         self.assertIn("not a new required gate, hook, tool", flat(en_baseline))
@@ -3768,6 +3910,11 @@ class DocumentationContentTest(unittest.TestCase):
             "base_source",
             "base_fingerprint",
             "base_revision",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "flatten: true",
+            "configs: [remote/lefthook.yml]",
             "core.sync",
             "core.taskfile",
             "exclude_components",
@@ -3858,6 +4005,11 @@ class DocumentationContentTest(unittest.TestCase):
             "node lts `22.24.0` with npm is the pinned default only for node-based templates "
             "(`typescript`, `docs-site`, `tauri-rust-gui`), not for `python`, `rust` or `go`",
             "final tauri template selects `core`, `ci`, `rust` and `typescript`",
+            "no local devbase checkout",
+            "default ref is `main`",
+            "release tags",
+            "full commit sha",
+            "without fetching `base_source`",
         ):
             with self.subTest(locale="en", needle=needle):
                 self.assertIn(needle, en_lower, f"{needle!r} missing from EN skill reference")
@@ -3872,6 +4024,11 @@ class DocumentationContentTest(unittest.TestCase):
             "node lts `22.24.0` с npm закреплён по умолчанию только для шаблонов на node "  # noqa: RUF001
             "(`typescript`, `docs-site`, `tauri-rust-gui`), а не для `python`, `rust` или `go`",  # noqa: RUF001
             "итоговый шаблон tauri выбирает `core`, `ci`, `rust` и `typescript`",
+            "локальная копия devbase",
+            "ref по умолчанию",
+            "теги релиза",
+            "полный commit sha",
+            "не загружает `base_source`",
         ):
             with self.subTest(locale="ru", needle=needle):
                 self.assertIn(needle, ru_lower, f"{needle!r} missing from RU skill reference")
@@ -4574,15 +4731,29 @@ class DocumentedExampleTest(unittest.TestCase):
         # Build the fixture from the runnable blocks in the localized getting-started tutorial.
         tutorial = read(GETTING_STARTED)
         self.config_toml = find_block(
-            tutorial, "toml", "[devbase]", "profiles =", "source =", "extensions =", "overrides"
+            tutorial, "toml", "[devbase]", "profiles =", "extensions =", "overrides"
         )
         self.gates_toml = find_block(
             tutorial, "toml", "required =", "fast =", "pre-push =", "full =", "profile_checks"
         )
-        self.taskfile_yml = find_block(
-            tutorial, "yaml", "includes:", "flatten: true", ".devbase/taskfile.yml"
+        self.taskfile_doc_yml = find_block(
+            tutorial,
+            "yaml",
+            "includes:",
+            "flatten: true",
+            "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
         )
-        self.lefthook_yml = find_block(tutorial, "yaml", "extends:", ".devbase/lefthook.yml")
+        self.lefthook_yml = find_block(
+            tutorial, "yaml", "remotes:", "remote/lefthook.yml", "ref: main"
+        )
+        self.assertIn("task dev:setup", tutorial)
+        self.assertNotIn('source = "../devbase"', self.config_toml)
+        # Keep the documented remote snippet verbatim in the doc assertions, and run Task
+        # wrappers offline against the synced fragment using the local base override below.
+        self.taskfile_yml = self.taskfile_doc_yml.replace(
+            "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+            ".devbase/taskfile.yml",
+        )
 
         (self.project / ".devbase").mkdir()
         (self.project / "src").mkdir()
@@ -4594,9 +4765,6 @@ class DocumentedExampleTest(unittest.TestCase):
             path = self.project / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-
-        # Make "../devbase" relative source resolve to the real local DevBase checkout without any network.
-        os.symlink(self.devbases, base / "devbase")
 
         self.guard_dir = base / "guard"
         self.guard_dir.mkdir()
@@ -4645,6 +4813,8 @@ class DocumentedExampleTest(unittest.TestCase):
             os.pathsep + existing_pythonpath if existing_pythonpath else ""
         )
         self.env["DEVBASE_NETWORK_MARKER"] = str(self.network_marker)
+        # Simulate the documented temporary base acquisition with a supplied local checkout; no network.
+        self.env["DEVBASE_HOME"] = str(self.devbases)
         # Keep tool caches outside the fixture tree so measure/check snapshots observe only project files.
         self.env["TY_CACHE_DIR"] = str(base / "ty-cache")
         self.env["RUFF_CACHE_DIR"] = str(base / "ruff-cache")
@@ -4692,8 +4862,17 @@ class DocumentedExampleTest(unittest.TestCase):
         return result
 
     def run_source_cli(self, *args, expect=0):
-        # Documented first sync path from a consuming project; source resolves ../devbase without --devbase.
-        command = [sys.executable, "../devbase/scripts/devbase.py", *args, "--project", "."]
+        # Simulate the documented remote setup flow with a supplied local checkout and no network.
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            *args,
+            "--project",
+            ".",
+            "--devbase",
+            str(self.devbases),
+            "--remote",
+        ]
         return self.run_command(command, expect=expect)
 
     def run_project_cli(self, *args, expect=0):
@@ -4832,6 +5011,10 @@ class DocumentedExampleTest(unittest.TestCase):
             self.assertIsNone(re.search(r"@@[^@\r\n]*@@", text))
 
     def test_documented_sync_check_measure_flow(self):
+        self.assertIn("remote/taskfile.yml", self.taskfile_doc_yml)
+        self.assertIn("flatten: true", self.taskfile_doc_yml)
+        self.assertIn("remotes:", self.lefthook_yml)
+        self.assertIn("configs:", self.lefthook_yml)
         expected_owned = {
             ".devbase/config.toml": self.config_toml,
             ".devbase/gates.toml": self.gates_toml,
@@ -5181,15 +5364,10 @@ class DocumentedExampleTest(unittest.TestCase):
             ["git", "-C", str(source_copy), "commit", "-qm", "fixture base"],
             check=True,
         )
-        config_path = self.project / ".devbase" / "config.toml"
-        config_path.write_text(
-            config_path.read_text(encoding="utf-8").replace(
-                'source = "../devbase"', f'source = "{source_copy.as_posix()}"'
-            ),
-            encoding="utf-8",
-        )
 
         def run_with_copy(*args, expect=0):
+            env = dict(self.env)
+            env["DEVBASE_HOME"] = str(source_copy)
             command = [
                 sys.executable,
                 str(SCRIPT),
@@ -5197,7 +5375,7 @@ class DocumentedExampleTest(unittest.TestCase):
                 "--project",
                 ".",
             ]
-            return self.run_command(command, expect=expect)
+            return self.run_command(command, expect=expect, env=env)
 
         run_with_copy("sync")
         manifest_path = self.project / ".devbase" / "manifest.json"
@@ -5342,7 +5520,7 @@ class DocumentedExampleTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = subprocess.run(
-            [sys.executable, "../devbase/scripts/devbase.py", "sync", "--project", "."],
+            [sys.executable, str(SCRIPT), "sync", "--project", "."],
             cwd=single,
             env=self.env,
             capture_output=True,

@@ -2,59 +2,59 @@
 
 **Language:** English | [Русский](docs/ru/README.md)
 
-DevBase is a thin, spec-driven shared development layer for repositories. It ships first-class attachable components
-grouped into additive profile presets (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`),
-executable component checks, deterministic materialized configuration, `fast`/`pre-push`/`full` verification tiers,
-content-based provenance, offline license policy support through the optional `packs/licenses/` pack, and OpenSpec
-planning rules. Stack profiles cover Python (`python.ruff`, `python.ty`, `python.uv`, `python.pytest`; prefer
-`uv`/`ruff`/`ty`/pytest), TypeScript (`typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`
-on Node LTS/npm; one Oxc stack plus `tsc --noEmit` and Vitest), Rust (`rust.rustfmt`, `rust.clippy`, `rust.nextest`,
-`rust.deny`; prefer `clap`, and keep `cargo-deny` to `[bans]`/`[sources]` so `core.license-policy` stays authoritative)
-and Go (`go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck`; standard library and `flag` first, full-only
-`govulncheck` with its database/network caveat). Legacy `node` is preserved, while colliding `node`/`typescript`
-destinations fail closed before writes. Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat), and
-`bun.lock`/`bun.lockb` fail closed in license policy. Every new or retained pin is permissive/allow-tier with explicit
-backend and clean-install/baseline evidence. Hooks never fetch configuration over the network.
+DevBase shares development tools, components, presets and verification gates across repositories.
 
-The optional `ci` profile over `ci.actionlint`, `ci.zizmor` and `ci.github` adds mandatory offline `actionlint` and
-`zizmor` checks in `fast`/`full` with exact permissive aqua pins `"aqua:rhysd/actionlint" = "1.7.12"` and
-`"aqua:zizmorcore/zizmor" = "1.33.1"`, deterministic staged-file hooks and managed reusable `devbase-*.yml` workflows
-plus `.github/actions/devbase-setup/action.yml`. Project-owned `.github/workflows/ci.yml` and its triggers are never
-written by sync; managed outputs are never hand-edited. The setup action checks out the exact public HTTPS
-`base_source.commit` into a URL+commit keyed cache/temp directory (no token), passes `--devbase <checkout>` and keeps
-pinned CI sync a clean no-op or fail-closed; engine and hooks stay offline. `ghalint` is optional guidance only, never a
-pin, task or workflow job. The security workflow requires the optional security profile tasks for secret/offline
-vulnerability scanning with explicit Trivy cache provisioning and no license-policy duplication; the docs-site workflow
-builds static Pages output with Node LTS/npm and no Bun pin, VitePress core pin or server runtime. Release tags follow
-the manual immutable `major.minor.patch` / moving `major.minor` policy with no `v` prefix; consumers may pin workflows
-and the action by full commit SHA.
+## Adopt from GitHub
 
-The optional `security` profile over check-only `security.secrets` and `security.vulnerabilities` is opt-in and adds
-`full`-only redacted gitleaks and offline Trivy checks mapped under `[profile_checks]`, reusing existing gitleaks/Trivy
-pins with a pre-populated `TRIVY_CACHE_DIR` cache, no duplicate hook and unchanged authoritative `packs/licenses/` and
-`core.license-policy`; CI integration stays a `ci-pack` boundary and no security workflow is core.
+No local DevBase checkout, symlink or `source` path is required. Add the remote include to your project `taskfile.yml`:
 
-DevBase dogfoods the component model: source templates and checks live only under `stacks/` (plus the license pack
-under `packs/licenses/`), while active root config files are materialized managed files recorded in
-`.devbase/manifest.json`. DevBase itself selects `profiles = ["core", "ci"]` plus explicit docs and python components
-(no shell components). The project-owned root `taskfile.yml` includes the synced local fragment with `flatten: true`.
+```yaml
+version: '3'
+includes:
+  devbase:
+    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
+    flatten: true
+```
 
-Documentation is organized by Diátaxis in English and Russian:
+Point `lefthook.yml` at the remote lefthook config:
 
-- [Documentation language chooser](docs/README.md)
-- [English documentation index](docs/en/README.md)
-- [Русская документация](docs/ru/README.md)
+```yaml
+remotes:
+  - git_url: https://github.com/kisev/devbase.git
+    ref: main
+    configs: [remote/lefthook.yml]
+```
 
-Start with the [English getting-started tutorial](docs/en/tutorials/getting-started.md) or its
-[Russian counterpart](docs/ru/tutorials/getting-started.md). Reference pages cover
-[components](docs/en/reference/components.md), [stack profiles and preferred dependencies](docs/en/reference/stacks.md),
-[CI profile and workflows](docs/en/reference/ci.md),
-[security profile and checks](docs/en/reference/security.md), [configuration](docs/en/reference/config.md),
-[CLI](docs/en/reference/cli.md), [gates](docs/en/reference/gates.md), [toolchain](docs/en/reference/toolchain.md),
-[license policy](docs/en/reference/license-policy.md), [manifest](docs/en/reference/manifest.md) and
-[skill](docs/en/reference/skill.md). The English skill package lives at `skills/devbase/SKILL.md` with optional
-references under `skills/devbase/references/` and is discoverable or installable from this repository with `npx skills`
-only as an explicit operator action. Agent rules live in [AGENTS.md](AGENTS.md); commits follow Conventional Commits
-1.0.0 and user-visible changes are recorded in the multilingual [changelog](CHANGELOG.md). Meta-spec governance and the
-advisory `openspec-verify-change` (`opsx verify`) pre-archive workflow are described in
-[governance](docs/en/explanation/governance.md) and its [Russian counterpart](docs/ru/explanation/governance.md).
+Run `task dev:setup` in a Git repository with Python 3.12+, Task 3.55 and Lefthook 2.3.3. It fetches the base
+temporarily and creates missing config and gates. Review the license, run `lefthook install`, then `task dev:gates`,
+`task fast`, `task pre-push` and `task full`. Project tasks take precedence. Keep tool caches out of Git.
+The default ref is `main`. For release tags replace it in both snippets. For a full commit SHA use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and after setup replace `remotes`
+with `extends: [.devbase/lefthook.yml]`. Apply reviewed updates with `task dev:sync`.
+
+## What ships
+
+Call [published workflows](docs/en/how-to/configure-ci.md) directly by excluding `ci.github`. GitHub accepts
+`main` and tags. `ci.zizmor` requires a full commit SHA for external `uses:`.
+
+- **Python/Rust/Go:** `python.uv`, `python.pytest`, `rust.nextest`, `rust.deny` (`cargo-deny` limited to
+  `[bans]`/`[sources]`), `go.fmt` and full-only `govulncheck`.
+- **TypeScript:** `typescript.oxlint` and `typescript.vitest` on Node LTS with npm. Colliding legacy `node` profiles
+  fail closed. Bun is optional, user-installed and not pinned. Its metadata is `NOASSERTION`/LGPL, and
+  `bun.lock`/`bun.lockb` fail closed.
+- **CI and docs-site:** `ci.actionlint`, `ci.zizmor`, `ci.github`, `actionlint`/`zizmor` (`aqua:rhysd/actionlint`
+  1.7.12, `aqua:zizmorcore/zizmor` 1.33.1), `ghalint` guidance only, managed workflows, `devbase-setup`, project-owned
+  `ci.yml`, `major.minor.patch`/`major.minor`/full commit SHA policy, and the static Pages docs-site template.
+- **Security and license:** `security.secrets`/`security.vulnerabilities` run full-only with offline Trivy
+  (`TRIVY_CACHE_DIR`) behind a `ci-pack` boundary. `packs/licenses/` owns `core.license-policy`.
+
+DevBase dogfoods its tools, follows [Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions)
+and uses `openspec-verify-change` (`opsx verify`) for advisory review.
+
+## Documentation
+
+- [chooser](docs/README.md) · [English index](docs/en/README.md) · [Русский](docs/ru/README.md) ·
+  [stacks](docs/en/reference/stacks.md) · [security](docs/en/reference/security.md) · [CI](docs/en/reference/ci.md)
+- [Getting started](docs/en/tutorials/getting-started.md) · [Configuration](docs/en/reference/config.md) ·
+  [CLI](docs/en/reference/cli.md) · [Skill](docs/en/reference/skill.md) (`skills/devbase/SKILL.md`, `npx skills`) ·
+  [changelog](CHANGELOG.md) · [AGENTS.md](AGENTS.md)

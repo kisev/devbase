@@ -32,7 +32,19 @@ This directory is the source template and check contract home for the optional `
   to `dev:check`/`dev:sync`.
 
 `templates/hooks/ci.actionlint.yml` and `templates/hooks/ci.zizmor.yml` provide deterministic, file-scoped, offline hook
-snippets for staged workflow/action YAML. They contain no remote include, network command or generative review.
+snippets for staged workflow/action YAML. They contain no network command or generative review; the shared remote
+lefthook config `remote/lefthook.yml` checks selected components before running these tools.
+
+## Native GitHub.com reuse
+
+Call `kisev/devbase/.github/workflows/devbase-full.yml@main` or use a release tag or full SHA.
+The `ci.zizmor` check requires a full SHA for external workflows. Exclude `ci.github` to omit the six local
+copies. DevBase sets top-level `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup`
+at the workflow commit. Other projects retain the local setup reference by default. The project-specific
+`.github/actionlint.yaml` handles the missing-ref diagnostic for that exact action in the five published workflows.
+
+Setup exports `DEVBASE_SOURCE` after verifying the manifest checkout. Security requires both selected components
+and generated tasks. Full provisions a separate Trivy database when `security.vulnerabilities` is selected.
 
 ## Managed contract
 
@@ -54,11 +66,14 @@ snippets for staged workflow/action YAML. They contain no remote include, networ
 - Managed workflows are `workflow_call` only with no direct `push`, `pull_request`, `schedule`, release or tag
   triggers. Third-party actions are pinned to immutable full 40-character commit SHAs with exact `# vX.Y.Z` comments;
   local `./` references carry the `# zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support` comment.
-- The setup action is the only step that fetches the base source (public HTTPS canonical URL
+- In CI the setup action is the only step that fetches the base source (public HTTPS canonical URL
   `https://github.com/kisev/devbase.git` without a token, exact full 40/64-character lowercase commit, cache/temp keyed
   by URL and commit, detached exact-commit verification, no branch, tag or `main` fallback). Pinned CI sync prints
   `No changes` or fails closed before writes on commit/fingerprint
-  mismatch or planned drift; setup never auto-syncs. Engine and hooks stay offline.
+  mismatch or planned drift; setup never auto-syncs. Locally, the remote Taskfile entrypoint
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire
+  the selected ref temporarily; the engine operates on a supplied checkout and hooks stay offline with tool-managed
+  remote include caches.
 - The security workflow consumes the separate optional security pack's generated tasks and does not duplicate or weaken
   `core.license-policy` (`dev:check-core-license-policy`/`packs/licenses/`) or reference removed core secret/vulnerability
   component names. The docs-site workflow owns no VitePress pin, Bun dependency or server runtime; VitePress template and

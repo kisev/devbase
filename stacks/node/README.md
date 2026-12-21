@@ -29,9 +29,9 @@ mandatory merge gate.
 
 ## Knobs and defaults
 
-- `.oxlintrc.json` (component `node.oxlint`): plugins `typescript`, `unicorn`, `oxc`; categories
-  `correctness = "error"`, `suspicious = "warn"`, `pedantic = "off"`; browser/node/es2024 environments; `no-console`
-  off and `no-debugger` error; `ignorePatterns` is rendered from `overrides.paths.oxlint`.
+- `.oxlintrc.json` (component `node.oxlint`) configures plugins `typescript`, `unicorn` and `oxc`. Categories are
+  `correctness = "error"`, `suspicious = "warn"` and `pedantic = "off"`. Environments are browser/node/es2024.
+  `no-console` is off and `no-debugger` is error. `ignorePatterns` is rendered from `overrides.paths.oxlint`.
 - `.oxfmtrc.json` (component `node.oxfmt`): print width 100, 2 spaces, semicolons, double quotes, trailing commas
   everywhere, bracket spacing, always parenthesized arrow parameters, LF line endings.
 

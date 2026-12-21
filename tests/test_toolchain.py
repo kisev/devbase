@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import subprocess
+import sys
 import tomllib
 import unittest
 from pathlib import Path
@@ -69,6 +70,7 @@ def _load_devbase_module():
     spec = importlib.util.spec_from_file_location("devbase_toolchain_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

@@ -6,22 +6,21 @@ is included or used.
 
 ## Setup
 
-Run the local DevBase source entrypoint once to materialize the managed taskfile and files (the root Taskfile includes
-`.devbase/taskfile.yml` locally), then verify and sync with the Taskfile wrappers:
+DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
+default; replace the ref with a release tag or commit SHA to pin it. No local DevBase checkout is required.
 
 ```bash
-DEVBASE_SOURCE="@@DEVBASE_SOURCE@@"
-python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .
+task dev:setup
 task dev:sync -- --dry-run
 task dev:sync
 task dev:check
 npm ci
 ```
 
-`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` materializes managed DevBase files
-from the local source configured in `.devbase/config.toml`, including docs checks and the selected `ci` GitHub Actions
-workflows; `task dev:check` verifies managed files and drift. The VitePress dependency is pinned exactly in
-`package.json` and `package-lock.json`; content and configuration remain project-owned.
+`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
+previews managed files without writing. `task dev:sync` materializes managed DevBase files, including docs checks and
+the selected `ci` GitHub Actions workflows; `task dev:check` verifies managed files and drift. The VitePress dependency
+is pinned exactly in `package.json` and `package-lock.json`; content and configuration remain project-owned.
 
 ## Commands
 

@@ -23,6 +23,7 @@ def _load_devbase_module():
     spec = importlib.util.spec_from_file_location("devbase_templates_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -320,6 +321,11 @@ def render_template(
 
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
+        if token == "@@CI_SETUP@@":
+            return (
+                "./.github/actions/devbase-setup  # zizmor: ignore[self-repository] "
+                "actionlint 1.7.12 lacks $/ support"
+            )
         if token == "@@HOOK_JOBS@@":
             lines: list[str] = []
             for component in selected:
@@ -428,6 +434,7 @@ class TemplateFilesTests(unittest.TestCase):
 
     def test_templates_use_only_supported_placeholders(self) -> None:
         allowed_exact = {
+            "@@CI_SETUP@@",
             "@@HOOK_JOBS@@",
             "@@PROFILE_CHECK_TASKS@@",
         }
@@ -446,6 +453,9 @@ class TemplateFilesTests(unittest.TestCase):
                         )
                     if CONFIG_PLACEHOLDER_RE.match(token):
                         self.assertEqual(source, TEMPLATES["core.license"]["LICENSE"])
+                    if token == "@@CI_SETUP@@":
+                        self.assertEqual(component, "ci.github")
+                        self.assertTrue(destination.startswith(".github/workflows/devbase-"))
                     if token == "@@HOOK_JOBS@@":
                         self.assertEqual(
                             source, TEMPLATES["core.lefthook"][".devbase/lefthook.yml"]

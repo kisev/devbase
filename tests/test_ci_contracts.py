@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -13,6 +12,8 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+
+from scripts import devbase as DEVBASE
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
@@ -61,17 +62,6 @@ FORBIDDEN_HOOK_WORDS = re.compile(
     r"network|ssh|scp)\b",
     re.IGNORECASE,
 )
-
-
-def _load_devbase_module():
-    spec = importlib.util.spec_from_file_location("devbase_ci_contracts_under_test", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-DEVBASE = _load_devbase_module()
 
 
 def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -666,6 +656,24 @@ class CiContractsTests(unittest.TestCase):
 
     # -- offline sync/check fixture and template consistency ------------
 
+    def test_publication_requires_explicit_boolean_and_survives_normalization(self) -> None:
+        self.assertIs(DEVBASE.load_config(REPO / ".devbase/config.toml")["publish_ci"], True)
+        project = self.make_project("publication", profiles=["core", "ci"])
+        config_path = project / ".devbase/config.toml"
+        for value in (True, False, "true", 1, "other/action@main"):
+            with self.subTest(value=value):
+                config = self.make_config(profiles=["core", "ci"])
+                config["publish_ci"] = value
+                DEVBASE.dump_config(config, config_path)
+                normalized = DEVBASE.load_config(config_path)
+                self.assertEqual(normalized["publish_ci"], value)
+                sync = self.run_cli("sync", project)
+                self.assertEqual(sync.returncode, 0, combined(sync))
+                prefix = "$/" if value is True else "./"
+                for path in (project / ".github/workflows").glob("devbase-*.yml"):
+                    self.assertIn(f"uses: {prefix}.github/actions/devbase-setup", path.read_text())
+                self.assertEqual(self.run_cli("check", project).returncode, 0)
+
     def test_isolated_fixture_sync_check_is_offline_and_matches_task_1_1_sources(self) -> None:
         project = self.make_project("ci-sync", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
@@ -675,7 +683,16 @@ class CiContractsTests(unittest.TestCase):
                 path = project / destination
                 self.assertTrue(path.is_file(), destination)
                 content = path.read_text(encoding="utf-8")
-                self.assertEqual(content, (REPO / source).read_text(encoding="utf-8"))
+                expected = (
+                    (REPO / source)
+                    .read_text(encoding="utf-8")
+                    .replace(
+                        "@@CI_SETUP@@",
+                        "./.github/actions/devbase-setup  # zizmor: ignore[self-repository] "
+                        "actionlint 1.7.12 lacks $/ support",
+                    )
+                )
+                self.assertEqual(content, expected)
                 self.assertTrue(content.startswith(MANAGED_HEADER))
         self.assertFalse((project / ".github/workflows/ci.yml").exists())
 
@@ -734,11 +751,15 @@ class CiContractsTests(unittest.TestCase):
         docs_caller = project / ".github/workflows/docs.yml"
         caller_text = (
             "name: CI\non:\n  pull_request:\n\npermissions:\n  contents: read\n\n"
-            "jobs:\n  fast:\n    uses: ./.github/workflows/devbase-fast.yml\n"
+            "jobs:\n  fast:\n    uses: kisev/devbase/.github/workflows/devbase-fast.yml@"
+            + self._git(self.source, "rev-parse", "HEAD")
+            + "\n"
         )
         docs_text = (
             "name: Docs\non:\n  push:\n\npermissions:\n  contents: read\n\n"
-            "jobs:\n  docs:\n    uses: ./.github/workflows/devbase-docs-site.yml\n"
+            "jobs:\n  docs:\n    uses: kisev/devbase/.github/workflows/devbase-docs-site.yml@"
+            + self._git(self.source, "rev-parse", "HEAD")
+            + "\n"
         )
         caller.write_text(caller_text, encoding="utf-8")
         docs_caller.write_text(docs_text, encoding="utf-8")
@@ -762,6 +783,11 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(self.run_cli("check", project).returncode, 0)
 
     def test_dogfooded_and_bootstrap_gates_map_ci_tasks_in_fast_and_full(self) -> None:
+        root_tasks = (REPO / "taskfile.yml").read_text()
+        for tool in CI_CHECKS:
+            self.assertIn(f"- task dev:check-ci-{tool}", task_block(root_tasks, "fast"))
+        for tier in ("pre-push", "full"):
+            self.assertIn("- task fast", task_block(root_tasks, tier))
         expected_mapping = {
             "ci.actionlint": "dev:check-ci-actionlint",
             "ci.zizmor": "dev:check-ci-zizmor",

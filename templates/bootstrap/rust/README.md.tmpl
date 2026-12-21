@@ -1,30 +1,29 @@
 # @@PROJECT_NAME@@
 
-Rust CLI project bootstrapped with DevBase from the local source:
-
-`@@DEVBASE_SOURCE@@`
+Rust CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from GitHub
+(`https://github.com/kisev/devbase.git`) on the `main` ref by default; replace the ref with a release tag or commit SHA
+to pin it.
 
 Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
 materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-Run the local DevBase source entrypoint once to materialize the managed taskfile and files (the root Taskfile includes
-`.devbase/taskfile.yml` locally):
+Run the setup and sync wrappers to materialize the managed taskfile and files; no local DevBase checkout is required:
 
 ```bash
-DEVBASE_SOURCE="@@DEVBASE_SOURCE@@"
-python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .
+task dev:setup
 task dev:sync -- --dry-run
 task dev:sync
 task dev:check
 task fast
 ```
 
-`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` materializes DevBase-managed files
-for the selected `core`, `ci` and `rust` profiles, including `rustfmt.toml`, `clippy.toml`, `deny.toml`, `LICENSE` and
-`.devbase/` files. `task dev:check` verifies managed files, content fingerprint, the license configuration and gates.
-Never hand-edit managed files; change DevBase or project configuration and re-sync.
+`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
+previews managed files without writing. `task dev:sync` materializes DevBase-managed files for the selected `core`, `ci`
+and `rust` profiles, including `rustfmt.toml`, `clippy.toml`, `deny.toml`, `LICENSE` and `.devbase/` files.
+`task dev:check` verifies managed files, content fingerprint, the license configuration and gates. Never hand-edit
+managed files; change DevBase or project configuration and re-sync.
 
 ## Layout
 
@@ -37,7 +36,8 @@ Never hand-edit managed files; change DevBase or project configuration and re-sy
 - `deny.toml` — managed cargo-deny configuration limited to `[bans]` and `[sources]`; the rendered initial copy is
   byte-identical to the rust stack template so `task dev:sync` records it without conflict.
 - `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
-  project-owned configuration and documentation; the root entrypoints include or extend local managed fragments.
+  project-owned configuration and documentation; the root entrypoints reference remote DevBase Taskfile and lefthook
+  includes, and sync materializes managed files.
 
 ## Verification and gates
 

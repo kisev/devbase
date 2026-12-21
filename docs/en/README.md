@@ -7,22 +7,23 @@ tasks, consult reference for exact contracts, and read explanation for the desig
 
 ## Tutorials
 
-- [Getting started](tutorials/getting-started.md) — adopt DevBase from a local checkout with a runnable component
-  example.
+- [Getting started](tutorials/getting-started.md) — adopt DevBase from remote GitHub Taskfile and lefthook includes
+  with `task dev:setup` and a runnable component example.
 
 ## How-to guides
 
 - [Adopt components](how-to/adopt-components.md) — attach a single component, use presets and exclude components.
 - [Bootstrap a project](how-to/bootstrap-project.md) — render a Python, TypeScript, Rust or Go base starter skeleton
-  offline, sync managed files and run fast checks; separate changes add the optional docs-site and Tauri template
-  trees, and the DevBase skill package is covered separately.
+  offline, run `task dev:setup` to sync managed files and run fast checks; separate changes add the optional docs-site
+  and Tauri template trees, and the DevBase skill package is covered separately.
 - [Configure CI](how-to/configure-ci.md) — select the optional `ci` profile, map mandatory `actionlint`/`zizmor` checks,
   write the project-owned caller, wire security/docs-site workflows and follow the manual release checklist.
 - [Bootstrap a docs site](how-to/bootstrap-docs-site.md) — render the VitePress docs-site template, sync, build and
   configure GitHub Pages.
 - [Choose a license policy](how-to/choose-license-policy.md) — configure MIT copyright holder/year, the license pack,
   policy overrides and per-package exceptions.
-- [Update the base content](how-to/update-base.md) — review and apply changes using the content fingerprint.
+- [Update the base content](how-to/update-base.md) — review and apply remote or local base changes using the content
+  fingerprint.
 - [Manage drift](how-to/manage-drift.md) — handle modified or missing managed files, local-edit and `LICENSE` conflicts.
 - [Measure gates](how-to/measure-gates.md) — measure tier and task durations with `task dev:measure`.
 - [Dogfood DevBase](how-to/dogfood-devbase.md) — DevBase's own component selection and source-vs-materialized files.
@@ -63,8 +64,8 @@ tasks, consult reference for exact contracts, and read explanation for the desig
 
 ## Explanation
 
-- [Architecture](explanation/architecture.md) — components, expanded stack presets, collision validation,
-  materialization, provenance, license pack boundary and offline design.
+- [Architecture](explanation/architecture.md) — remote includes, components, expanded stack presets, collision
+  validation, materialization, provenance, license pack boundary and offline design.
 - [Governance](explanation/governance.md) — meta-spec relationship, adoption, deviations, change order and the `vibe`
   readiness gate.
 - [Planning rules](explanation/planning-rules.md) — owned paths, dependencies, contracts, acceptance tests and vertical

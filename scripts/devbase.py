@@ -369,7 +369,7 @@ def _normalize_config(raw: Any) -> dict[str, Any]:
     exclude_components = _str_list(
         devbase.get("exclude_components", []), "devbase.exclude_components"
     )
-    source = devbase.get("source", ".")
+    source = devbase.get("source", "")
     if not isinstance(source, str):
         raise DevbaseError("devbase.source must be a string")
     extensions = _str_list(devbase.get("extensions", []), "devbase.extensions")
@@ -748,14 +748,20 @@ def resolve_source(project: Path, config: dict[str, Any], devbase_override: str 
     elif env_source:
         source = Path(env_source).expanduser()
     else:
-        source = Path(config["devbase"]["source"]).expanduser()
+        configured = config["devbase"]["source"]
+        if not configured:
+            raise DevbaseError(
+                "DevBase source is not configured; run the remote dev:setup/dev:sync task "
+                "or pass --devbase DIR / set DEVBASE_HOME"
+            )
+        source = Path(configured).expanduser()
         if not source.is_absolute():
             source = project / source
     source = source.resolve()
     if not source.is_dir():
         raise DevbaseError(
             f"DevBase source not found: {source}; base drift and fingerprint verification "
-            "require a local base checkout (offline manifest-only check is not supported)"
+            "require a supplied local base checkout (offline manifest-only check is not supported)"
         )
     return source
 
@@ -825,6 +831,13 @@ def render_template(
 ) -> str:
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
+        if token == "@@CI_SETUP@@":
+            if config.get("publish_ci") is True:
+                return "$/.github/actions/devbase-setup"
+            return (
+                "./.github/actions/devbase-setup  # zizmor: ignore[self-repository] "
+                "actionlint 1.7.12 lacks $/ support"
+            )
         if token == "@@HOOK_JOBS@@":
             lines: list[str] = []
             for component in effective_components:
@@ -1140,8 +1153,17 @@ def git_revision(source: Path) -> str:
 # Sync
 
 
+def _config_fingerprint(config: dict[str, Any]) -> str:
+    return hashlib.sha256(dump_config(config).encode("utf-8")).hexdigest()
+
+
 def cmd_sync(
-    project: Path, devbase_override: str | None, dry_run: bool, resolve: str | None
+    project: Path,
+    devbase_override: str | None,
+    dry_run: bool,
+    resolve: str | None,
+    *,
+    remote: bool = False,
 ) -> int:
     config = load_config(project / CONFIG_REL)
     source = resolve_source(project, config, devbase_override)
@@ -1151,7 +1173,7 @@ def cmd_sync(
     profile_checks = load_profile_checks(source, profiles, config)
     desired = build_desired(project, source, config, profiles, profile_checks)
     fingerprint = base_fingerprint(source, desired, components)
-    pinned_checkout = devbase_override is not None
+    pinned_checkout = devbase_override is not None and not remote
     commit = resolve_source_commit(source)
     revision = git_revision(source)
     new_manifest = build_manifest(
@@ -1164,6 +1186,9 @@ def cmd_sync(
     )
 
     old_manifest = load_manifest(project)
+    if remote or (old_manifest and "config_fingerprint" in old_manifest):
+        new_manifest["config_fingerprint"] = _config_fingerprint(config)
+        new_manifest["check_keys"] = [check.key for check in profile_checks]
     if old_manifest is not None:
         old_schema = old_manifest.get("schema_version")
         if old_schema != 3:
@@ -1193,6 +1218,7 @@ def cmd_sync(
 
     if (
         old_manifest is not None
+        and not remote
         and old_manifest.get("schema_version") == 3
         and old_manifest.get("base_fingerprint") == new_manifest["base_fingerprint"]
         and old_manifest.get("profiles") == new_manifest["profiles"]
@@ -1330,6 +1356,8 @@ def load_gates_file(project: Path) -> dict[str, Any]:
 def validate_gates_data(
     data: dict[str, Any],
     profile_checks: list[ProfileCheck] | None = None,
+    *,
+    check_keys: list[str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     for key in ("required", *TIERS):
@@ -1358,14 +1386,15 @@ def validate_gates_data(
             errors.append(f"required check '{check}' missing from full tier")
 
     if profile_checks is not None:
+        check_keys = [check.key for check in profile_checks]
+    if check_keys is not None:
         mapping_raw = data.get("profile_checks", {})
         if not isinstance(mapping_raw, dict):
             errors.append(
                 "gates: 'profile_checks' must be a table mapping profile check keys to task names"
             )
             mapping_raw = {}
-        for check in profile_checks:
-            key = check.key
+        for key in check_keys:
             if key not in mapping_raw:
                 errors.append(f"profile check '{key}' is not mapped in [profile_checks]")
                 continue
@@ -1397,7 +1426,8 @@ def _load_gate_context(
     return data, profile_checks
 
 
-def cmd_gates(project: Path, devbase_override: str | None = None) -> int:
+def cmd_gates(project: Path, devbase_override: str | None = None, *, remote: bool = False) -> int:
+    del remote
     try:
         data, profile_checks = _load_gate_context(project, devbase_override)
     except DevbaseError as exc:
@@ -1412,7 +1442,8 @@ def cmd_gates(project: Path, devbase_override: str | None = None) -> int:
     return 0
 
 
-def cmd_measure(project: Path, devbase_override: str | None = None) -> int:
+def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: bool = False) -> int:
+    del remote
     try:
         data, profile_checks = _load_gate_context(project, devbase_override)
     except DevbaseError as exc:
@@ -1506,9 +1537,11 @@ def _tool_drift_warnings(project: Path, source: Path) -> list[str]:
     return warnings
 
 
-def cmd_check(project: Path, devbase_override: str | None) -> int:
+def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = False) -> int:
     config = load_config(project / CONFIG_REL)
     source = resolve_source(project, config, devbase_override)
+    if remote:
+        return _check_synced_project(project, config)
     config = validate_config(config, source)
     profiles = canonical_profiles(config, source)
     components = effective_components(config, source)
@@ -1541,6 +1574,11 @@ def cmd_check(project: Path, devbase_override: str | None) -> int:
             issues.append(f"MISSING {MANIFEST_REL}")
     else:
         recorded_files = manifest["files"]
+        if "config_fingerprint" in manifest:
+            if manifest["config_fingerprint"] != _config_fingerprint(config):
+                issues.append(f"OUTDATED {CONFIG_REL}: run task dev:sync")
+            if not gates_path.exists():
+                issues.append(f"MISSING {GATES_REL}")
         recorded_fingerprint = manifest.get("base_fingerprint")
         if recorded_fingerprint != fingerprint:
             issues.append(f"STALE_BASE recorded {recorded_fingerprint} current {fingerprint}")
@@ -1607,6 +1645,133 @@ def cmd_check(project: Path, devbase_override: str | None) -> int:
     return 0
 
 
+def _check_synced_project(project: Path, config: dict[str, Any]) -> int:
+    """Compare consumer inputs and outputs to the last sync, independently of moving main."""
+    manifest = load_manifest(project)
+    if manifest is None:
+        raise DevbaseError(f"MISSING {MANIFEST_REL}")
+    keys = _str_list(manifest.get("check_keys", []), "manifest.check_keys")
+    if manifest["schema_version"] != 3 or "core.sync-check" not in keys:
+        raise DevbaseError(f"OUTDATED {MANIFEST_REL}: run task dev:sync")
+    issues = validate_gates_data(load_gates_file(project), check_keys=keys)
+    if manifest.get("config_fingerprint") != _config_fingerprint(config):
+        issues.append(f"OUTDATED {CONFIG_REL}: run task dev:sync")
+    for destination, entry in manifest["files"].items():
+        path = project / destination
+        if not path.is_file():
+            issues.append(f"MISSING {destination}")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+            issues.append(f"MODIFIED {destination}")
+    for issue in issues:
+        print(issue)
+    if issues:
+        return 1
+    print("OK")
+    return 0
+
+
+def _default_config_text(project: Path) -> str:
+    holder = "Project Owner"
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(project), "config", "--get", "user.name"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            holder = proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    year = time.strftime("%Y")
+    return (
+        "# DevBase project configuration. Project-owned; no local DevBase checkout is required.\n"
+        "[devbase]\n"
+        'profiles = ["core"]\n'
+        "components = []\n"
+        "exclude_components = []\n"
+        "extensions = []\n"
+        "\n"
+        "[license]\n"
+        f"copyright_holder = {json.dumps(holder, ensure_ascii=False)}\n"
+        f"copyright_year = {json.dumps(year)}\n"
+        "\n"
+        "[license.policy]\n"
+        "allow = []\n"
+        "deny = []\n"
+        "\n"
+        "[overrides]\n"
+        "exclude = []\n"
+        "excluded_tools = []\n"
+        "\n"
+        "[overrides.paths]\n"
+    )
+
+
+def _default_gates(checks: list[ProfileCheck]) -> str:
+    lines = [
+        "# Project-owned. Add project checks to the tiers and keep all required tasks in full."
+    ]
+    for tier in ("required", *TIERS):
+        names = [
+            check.task_name
+            for check in checks
+            if tier in ("required", "full")
+            or tier in check.tiers
+            or (tier == "pre-push" and "fast" in check.tiers)
+        ]
+        lines.append(f"{tier} = {json.dumps(names)}")
+    lines.extend(["", "[profile_checks]"])
+    lines.extend(f'"{check.key}" = "{check.task_name}"' for check in checks)
+    return "\n".join(lines) + "\n"
+
+
+def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = False) -> int:
+    config_path = project / CONFIG_REL
+    if not config_path.is_file():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(_default_config_text(project), encoding="utf-8")
+        print(f"CREATE {CONFIG_REL}")
+    gates_path = project / GATES_REL
+    if gates_path.exists():
+        if cmd_gates(project, devbase_override):
+            return 1
+    else:
+        config = load_config(config_path)
+        source = resolve_source(project, config, devbase_override)
+        checks = load_profile_checks(source, canonical_profiles(config, source), config)
+        gates_path.write_text(_default_gates(checks), encoding="utf-8")
+        print(f"CREATE {GATES_REL}")
+    return cmd_sync(project, devbase_override, dry_run=False, resolve=None, remote=remote)
+
+
+def cmd_tier(project: Path, devbase_override: str | None, tier: str) -> int:
+    data, checks = _load_gate_context(project, devbase_override)
+    errors = validate_gates_data(data, checks)
+    if errors:
+        raise DevbaseError("\n".join(errors))
+    for name in data[tier]:
+        if name in TIERS or name.removeprefix("dev:") in TIERS or name.startswith("-"):
+            raise DevbaseError(f"expected a check task name, got {name!r}")
+        result = subprocess.run(["task", "--offline", name], cwd=project, check=False)
+        if result.returncode:
+            return result.returncode
+    return 0
+
+
+def cmd_component_enabled(project: Path, names: list[str]) -> int:
+    config_path = project / CONFIG_REL
+    if not config_path.is_file():
+        return 1
+    try:
+        config = load_config(config_path)
+        config = validate_config(config)
+        effective = set(_compute_effective_components(config))
+    except DevbaseError:
+        return 1
+    return 0 if any(name in effective for name in names) else 1
+
+
 # ---------------------------------------------------------------------------
 # CLI
 
@@ -1617,6 +1782,12 @@ def _add_common_options(parser: argparse.ArgumentParser, suppress: bool = False)
         "--project", metavar="DIR", default=default, help="Project directory (default: cwd)"
     )
     parser.add_argument("--devbase", metavar="DIR", default=default, help="DevBase source checkout")
+    parser.add_argument(
+        "--remote",
+        action="store_true",
+        default=False if not suppress else argparse.SUPPRESS,
+        help="Use temporary/remote base semantics (not pinned CI and floating-ref checks)",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1647,19 +1818,39 @@ def main(argv: list[str] | None = None) -> int:
     gates_parser = subparsers.add_parser("gates", help="Validate gate tiers")
     _add_common_options(gates_parser, suppress=True)
 
+    setup_parser = subparsers.add_parser(
+        "setup", help="Create default project config when missing, then sync managed files"
+    )
+    _add_common_options(setup_parser, suppress=True)
+    for tier in TIERS:
+        _add_common_options(subparsers.add_parser(tier, help=f"Run the {tier} tier"), suppress=True)
+
+    enabled_parser = subparsers.add_parser(
+        "component-enabled", help="Exit 0 when any named component is selected"
+    )
+    _add_common_options(enabled_parser, suppress=True)
+    enabled_parser.add_argument("components", nargs="+", metavar="COMPONENT")
+
     args = parser.parse_args(argv)
     project = Path(args.project if args.project is not None else os.getcwd()).expanduser().resolve()
     devbase = args.devbase
 
     try:
+        remote = bool(getattr(args, "remote", False))
         if args.command == "sync":
-            return cmd_sync(project, devbase, bool(args.dry_run), args.resolve)
+            return cmd_sync(project, devbase, bool(args.dry_run), args.resolve, remote=remote)
         if args.command == "check":
-            return cmd_check(project, devbase)
+            return cmd_check(project, devbase, remote=remote)
         if args.command == "gates":
-            return cmd_gates(project, devbase)
+            return cmd_gates(project, devbase, remote=remote)
         if args.command == "measure":
-            return cmd_measure(project, devbase)
+            return cmd_measure(project, devbase, remote=remote)
+        if args.command == "setup":
+            return cmd_setup(project, devbase, remote=remote)
+        if args.command in TIERS:
+            return cmd_tier(project, devbase, args.command)
+        if args.command == "component-enabled":
+            return cmd_component_enabled(project, list(args.components))
     except DevbaseError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

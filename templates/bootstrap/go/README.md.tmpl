@@ -1,8 +1,8 @@
 # @@PROJECT_NAME@@
 
-Standard-library Go CLI project bootstrapped with DevBase from the local source:
-
-`@@DEVBASE_SOURCE@@`
+Standard-library Go CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from
+GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref by default; replace the ref with a release tag or
+commit SHA to pin it.
 
 The starter uses the standard-library `flag` package for command-line parsing and `testing` for unit tests; it has no
 third-party runtime dependencies.
@@ -12,7 +12,10 @@ materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
+No local DevBase checkout is required:
+
 ```bash
+task dev:setup
 task dev:sync -- --dry-run
 task dev:sync
 task dev:check
@@ -40,7 +43,8 @@ The project pins Go `1.27.5`, `staticcheck` `2026.2.2` and govulncheck `1.11.0`
 - `internal/app/app_test.go` — unit tests using only the standard-library `testing` package (including unknown-flag
   exit code 2).
 - `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
-  project-owned configuration and documentation; the root entrypoints include or extend local managed fragments.
+  project-owned configuration and documentation; the root entrypoints reference remote DevBase Taskfile and lefthook
+  includes, and sync materializes managed files.
 
 ## Verification and gates
 

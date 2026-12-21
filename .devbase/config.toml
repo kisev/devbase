@@ -1,3 +1,5 @@
+publish_ci = true
+
 [devbase]
 profiles = ["core", "ci"]
 components = [

@@ -113,7 +113,10 @@ class SkillPackageTests(unittest.TestCase):
                 urls = set(URL_RE.findall(text))
                 self.assertLessEqual(
                     urls,
-                    {"https://github.com/kisev/devbase.git"},
+                    {
+                        "https://github.com/kisev/devbase.git",
+                        "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                    },
                     f"unexpected network URL in {path}: {urls}",
                 )
 
@@ -249,8 +252,16 @@ class SkillPackageTests(unittest.TestCase):
             "file-scoped",
             "generative",
             "llm/ocr",
-            "no network fetch",
-            "remote include",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "task dev:setup",
+            "flatten: true",
+            "configs: [remote/lefthook.yml]",
+            "no local devbase checkout",
+            "default ref is `main`",
+            "release tags",
+            "full commit sha",
+            "without fetching `base_source`",
             "do not weaken",
         )
         for needle in needles:
@@ -536,6 +547,13 @@ class SkillPackageTests(unittest.TestCase):
                     "ship electron",
                     "when implemented",
                     "[license] spdx",
+                    'source = "../devbase"',
+                    "no remote include",
+                    "there are no remote includes",
+                    "never fetches the network",
+                    "never fetch the network",
+                    "hooks never fetch",
+                    "engine and hooks never fetch",
                 ):
                     self.assertNotIn(forbidden, lowered, f"stale token {forbidden!r} in {path}")
                 self.assertIsNone(

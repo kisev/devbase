@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f",
-  "base_revision": "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390",
+  "base_fingerprint": "a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512",
+  "base_revision": "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c",
   "base_source": {
-    "commit": "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390",
+    "commit": "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -25,7 +25,7 @@
   "files": {
     ".devbase/devbase.py": {
       "profile": "core",
-      "sha256": "984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd",
+      "sha256": "dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455",
       "source": "scripts/devbase.py",
       "tool": "devbase-script"
     },
@@ -61,37 +61,37 @@
     },
     ".github/actions/devbase-setup/action.yml": {
       "profile": "ci",
-      "sha256": "fb9686b8ac1f9b76a87ea71c1ca0de54784f05b7a9048dcfc265865b45fc17fe",
+      "sha256": "631193cefa524fe399ac28ed9e2d3c1193b11adb354b1c39f67439073b743a94",
       "source": "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-docs-site.yml": {
       "profile": "ci",
-      "sha256": "07228e4c0036a983e627f1a0071b8f8b07cac81ff1070eca283735c8c5dda732",
+      "sha256": "40e3634c790a2f8515f28c80f8f3e2864dbf7c61d4b0329f402880cb1a1f6a77",
       "source": "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-fast.yml": {
       "profile": "ci",
-      "sha256": "0403e24b1c97c0ba9cca2bbc9fec97ce39de1440758305e70146af288172045b",
+      "sha256": "b479fa76013cad938a920b1bc6633524db30a920259d99259f8cc3a5b6df5be5",
       "source": "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-full.yml": {
       "profile": "ci",
-      "sha256": "8b6917b2f4fea525b47c2ce52700dce92acea985416f0f40862a51fd93d4ce42",
+      "sha256": "77e5b5adbdff0e0cc9e82c7e78c14a73756c42c21b49ee97513f5561d6141ce2",
       "source": "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-pre-push.yml": {
       "profile": "ci",
-      "sha256": "9503adbfa6fbad699759d9a206e73483a16026e39d86938555dd27dfe0eda701",
+      "sha256": "cb3fef0d87187d21c65ebd11c448f707e11ea4ad7f3bd519b57f41fa29618573",
       "source": "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-security.yml": {
       "profile": "ci",
-      "sha256": "39e51b0eb7f12024a36a98f5cc504edeb0f58c2abdf3bf2cddc11ecba2aaaeb3",
+      "sha256": "fe58d57345bbf89e6f90cc877b52f4224116f76099ba9a161f288cfa9f8218c6",
       "source": "stacks/ci/files/.github/workflows/devbase-security.yml.tmpl",
       "tool": "github-actions"
     },

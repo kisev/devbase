@@ -32,10 +32,12 @@ tasks:
       - task dev:check
 
   fast:
-    desc: Fast inner-loop gate (selected docs/python lint, format, type, sync and hook checks)
+    desc: Fast inner-loop gate (CI, docs, Python, sync and hook checks)
     cmds:
       - task devbase-check
       - task lefthook-validate
+      - task dev:check-ci-actionlint
+      - task dev:check-ci-zizmor
       - task dev:check-docs-ryl-check
       - task dev:check-docs-ryl-format
       - task dev:check-docs-tombi-lint

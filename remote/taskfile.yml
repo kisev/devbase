@@ -1,0 +1,109 @@
+# Include with flatten: true. Task resolves TASKFILE to the URL of this include.
+version: '3'
+
+tasks:
+  dev:setup:
+    desc: Initialize missing project config and gates, then sync managed files
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: &devbase
+      - |
+          set -eu
+          url={{.TASKFILE | shellQuote}}
+          repo=https://github.com/kisev/devbase.git
+          case "$url" in
+            "$repo//remote/taskfile.yml?ref="*) ref="${url#*ref=}" ;;
+            */kisev/devbase/*/remote/taskfile.yml)
+              ref="${url%/remote/taskfile.yml}"
+              ref="${ref##*/}"
+              case "$ref" in
+                *[!0-9a-f]*) echo "Expected a full DevBase SHA" >&2; exit 1 ;;
+              esac
+              [ "${#ref}" = 40 ] || [ "${#ref}" = 64 ] || exit 1 ;;
+            *) echo "Unsupported DevBase include URL or missing ref" >&2; exit 1 ;;
+          esac
+          case "$ref" in
+            '' | -* | *[!a-zA-Z0-9._-]*) echo "Invalid DevBase ref" >&2; exit 1 ;;
+          esac
+          cmd={{.TASK | trimPrefix "dev:" | shellQuote}}
+          set -- {{.CLI_ARGS}}
+          for arg in "$@"; do
+            case "$arg" in
+              --devbase | --devbase=*) python3 .devbase/devbase.py "$cmd" --project . "$@"; exit ;;
+            esac
+          done
+          src="${DEVBASE_SOURCE:-}"
+          if [ -n "$src" ] && [ -n "${CI:-}" ]; then
+            case "$cmd" in
+              check | sync) python3 .devbase/devbase.py "$cmd" --project . --devbase "$src" "$@"; exit ;;
+            esac
+          fi
+          if [ -z "$src" ]; then
+            src="$(mktemp -d "${TMPDIR:-/tmp}/devbase.XXXXXX")"
+            trap 'rm -rf "$src"' EXIT
+            git init -q "$src"
+            git -C "$src" fetch -q --depth 1 "$repo" "$ref"
+            git -C "$src" checkout -q FETCH_HEAD
+          fi
+          if [ -z "${CI:-}" ]; then export DEVBASE_SOURCE="$src"; fi
+          if [ "$cmd" = check ] && [ "$ref" != main ]; then
+            python3 "$src/scripts/devbase.py" check --project . --devbase "$src" "$@"
+          else
+            python3 "$src/scripts/devbase.py" "$cmd" --project . --devbase "$src" --remote "$@"
+          fi
+
+  dev:sync:
+    desc: Sync selected managed files
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:check:
+    desc: Check managed files and gates for drift
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:gates:
+    desc: Validate the project gate mapping
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:measure:
+    desc: Measure verification tiers
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:fast:
+    desc: Run the fast tier from .devbase/gates.toml
+    aliases: [fast]
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:pre-push:
+    desc: Run the pre-push tier from .devbase/gates.toml
+    aliases: [pre-push]
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:full:
+    desc: Run the full merge gate from .devbase/gates.toml
+    aliases: [full]
+    dir: "{{.ROOT_DIR}}"
+    silent: true
+    cmds: *devbase
+
+  dev:check-core-sync-check:
+    desc: Check the project against the selected DevBase ref
+    cmds:
+      - task: dev:check
+
+  dev:check-*:
+    desc: Run a selected component check from the synced Taskfile
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - 'task --taskfile - dev:check-{{index .MATCH 0 | shellQuote}} < .devbase/taskfile.yml'

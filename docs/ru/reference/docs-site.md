@@ -9,7 +9,8 @@
 ## Структура шаблона
 
 Исходники шаблона находятся в `templates/bootstrap/docs-site/` и используют только плейсхолдеры `@@PROJECT_NAME@@`,
-`@@COPYRIGHT_HOLDER@@`, `@@COPYRIGHT_YEAR@@` и `@@DEVBASE_SOURCE@@`:
+`@@COPYRIGHT_HOLDER@@` и `@@COPYRIGHT_YEAR@@` (рендерер также принимает устаревшую подстановку `@@DEVBASE_SOURCE@@`, но
+сгенерированные проекты подключают DevBase через удалённые include и не хранят локальный источник):
 
 - `.gitignore`, `README.md.tmpl`, `package.json.tmpl`, `package-lock.json.tmpl`, `mise.toml.tmpl`, `taskfile.yml.tmpl`
 - `.devbase/config.toml.tmpl` и `.devbase/gates.toml.tmpl`
@@ -76,16 +77,16 @@ npm run docs:build
 npm run docs:llms
 ```
 
-`.devbase/config.toml` выбирает `profiles = ["core", "docs", "ci"]`, `source = "@@DEVBASE_SOURCE@@"` в шаблоне
-(после рендера — настроенный локальный источник), лицензионные `copyright_holder`/`copyright_year` без требования
-дополнительного идентификатора лицензии, списки allow/deny `[license.policy]` и `[overrides]`. `taskfile.yml` включает
-`.devbase/taskfile.yml` с `flatten: true` и определяет `hooks`, `test` (`npm run docs:build`), `devbase-check`,
-`lefthook-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную проверку
-компонентов core, docs и ci в `[profile_checks]` с задачей в `full`; `fast` исключает статическую сборку `test` и
-`core.license-policy`, а `pre-push` и `full` включают обе. `full` остаётся обязательным merge gate. Шаблонный
-`README.md` описывает настройку после первого рендера с обязательной начальной явной локальной синхронизацией из
-исходной копии перед `task dev:sync` и описывает `task fast` как проверку дрейфа DevBase (`task dev:check`), а не как
-sync.
+`.devbase/config.toml` выбирает `profiles = ["core", "docs", "ci"]`, опускает `source` для удалённого подключения,
+записывает лицензионные `copyright_holder`/`copyright_year` без требования дополнительного идентификатора лицензии,
+списки allow/deny `[license.policy]` и `[overrides]`. `taskfile.yml` включает
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`, а `lefthook.yml` использует
+удалённую конфигурацию `remotes` `remote/lefthook.yml`; taskfile определяет `hooks`, `test` (`npm run docs:build`),
+`devbase-check`, `lefthook-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную
+проверку компонентов core, docs и ci в `[profile_checks]` с задачей в `full`; `fast` исключает статическую сборку
+`test` и `core.license-policy`, а `pre-push` и `full` включают обе. `full` остаётся обязательным merge gate. Шаблонный
+`README.md` описывает настройку после первого рендера через `task dev:setup` без локальной копии и описывает
+`task fast` как проверку дрейфа DevBase (`task dev:check`), а не как sync.
 
 ## Контракт workflow GitHub Pages
 
@@ -95,7 +96,8 @@ sync.
   закреплений только по тегу.
 - Управляемый переиспользуемый workflow `.github/workflows/devbase-docs-site.yml` и
   `.github/actions/devbase-setup/action.yml` принадлежат профилю `ci` (компонент `ci.github`) и материализуются
-  локально через `task dev:sync`; не копируйте и не редактируйте их вручную и не загружайте workflow в хуках.
+  локально через `task dev:sync`; не копируйте и не редактируйте их вручную. Задания хуков работают офлайн с локальной
+  конфигурацией и не загружают содержимое workflow.
 - Разрешения задачи вызывателя минимальны:
 
 ```yaml
@@ -105,10 +107,12 @@ permissions:
   id-token: write
 ```
 
-- Верхний уровень управляемого workflow сохраняет `contents: read`; задача сборки использует `contents: read` и
-  `pages: read`; задача публикации работает в окружении `github-pages` с `pages: write` и `id-token: write`. Задача
-  сборки запускает `actions/configure-pages` (экспортирует `VITEPRESS_BASE`), `npm ci --no-audit --no-fund`,
-  `npm run docs:build`, загружает `docs/.vitepress/dist`, а задача публикации возвращает output `page_url`.
+- Верхний уровень управляемого workflow сохраняет `contents: read`.
+- Задача сборки использует `contents: read` и `pages: read`.
+- Задача публикации работает в окружении `github-pages` с `pages: write` и `id-token: write`.
+- Задача сборки запускает `actions/configure-pages` (экспортирует `VITEPRESS_BASE`), `npm ci --no-audit --no-fund` и
+  `npm run docs:build`. Она загружает `docs/.vitepress/dist`.
+- Задача публикации возвращает output `page_url`.
 - В настройках репозитория выберите источником Pages GitHub Actions. Закрепляйте сторонние действия в управляемых
   workflow на неизменяемых полных commit SHA (локальные ссылки `./` на workflow и действия остаются локальными
   путями); потребители могут закреплять переиспользуемые workflow DevBase и composite action по полному commit SHA.
@@ -128,8 +132,9 @@ permissions:
 
 VitePress `1.6.4` и зафиксированный `package-lock.json` остаются permissively licensed и проверяются
 `core.license-policy` — авторитетным офлайн-гейтом лицензий зависимостей. Он запускается только в `pre-push` и
-`full`, никогда в `fast`, без хука `pre-commit`; дублирующий помощник инвентаризации лицензий не поставляется. Хуки и
-DevBase `dev:sync`/`dev:check` работают офлайн и никогда не загружают workflow или конфигурацию. `npm ci` ставит
-пакеты из реестра npm; после него `npm run docs:build`, `npm run docs:preview` и `npm run docs:llms` работают
+`full`, никогда в `fast`, без хука `pre-commit`; дублирующий помощник инвентаризации лицензий не поставляется. Хуки
+работают офлайн с локальной конфигурацией; команды движка работают с переданной копией и сами не загружают
+`base_source`, а удалённые задачи настройки получают выбранный ref явно с управляемыми инструментами кэшами. `npm ci`
+ставит пакеты из реестра npm; после него `npm run docs:build`, `npm run docs:preview` и `npm run docs:llms` работают
 офлайн. Держите `docs:dev` и `docs:preview` локально из-за предупреждений dev-сервера Vite/esbuild и никогда не
 записывайте секреты в документацию, fixtures, конфигурацию или логи. `full` остаётся обязательным merge gate.

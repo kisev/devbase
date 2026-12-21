@@ -44,9 +44,9 @@ to `full`; projects map `<profile>.<id>` check keys to generated tasks under `[p
   `["true", "false"]` with `check-keys = false` at warning level. Formatting uses `[format] quote-style = "preserve"`.
   The `docs.ryl` template is static and does not interpolate `overrides.paths` patterns; use repository ignore files and
   hook globs for exclusions.
-- `tombi.toml` (component `docs.tombi`): includes `**/*.toml`; `files.exclude` is rendered from
-  `overrides.paths.tombi`; formatting uses line width 100, space indentation width 2, LF line endings; lint rules
-  `key-empty = "error"` and ordering rules `"warn"`.
+- `tombi.toml` (component `docs.tombi`) includes `**/*.toml`. `files.exclude` is rendered from
+  `overrides.paths.tombi`. Formatting uses line width 100, space indentation width 2 and LF line endings. Lint rules
+  use `key-empty = "error"` and ordering rules use `"warn"`.
 - `.markdownlint-cli2.jsonc` (component `docs.markdownlint`): auto-detected by `markdownlint-cli2`; the top-level
   `config` object holds `default: true`, `MD013` line length 120 (code blocks, tables and headings exempt),
   `MD024.siblings_only: true`, inline HTML allowed (`MD033: false`) and first-line heading required (`MD041: true`);

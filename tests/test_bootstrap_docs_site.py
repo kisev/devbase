@@ -25,7 +25,6 @@ SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 DIATAXIS_SECTIONS = ("tutorials", "how-to", "reference", "explanation")
 DIATAXIS_PAGES = (
@@ -418,7 +417,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             for changelog_text in (en_changelog, ru_changelog):
                 self.assertIn("## [Unreleased]", changelog_text)
                 self.assertIn("### Added", changelog_text)
-            self.assertIn(f'source = "{LONG_SOURCE}"', rendered_texts[".devbase/config.toml"])
+            self.assertNotIn("source =", rendered_texts[".devbase/config.toml"])
             self.assertIn("Example Organization", rendered_texts["docs/.vitepress/config.ts"])
             self.assertIn('"name": "docs-demo"', rendered_texts["package.json"])
             rendered_agents = rendered_texts["AGENTS.md"]
@@ -989,7 +988,6 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "profiles": ["core", "docs", "ci"],
                     "components": [],
                     "exclude_components": [],
-                    "source": LONG_SOURCE,
                     "extensions": [],
                 },
             )
@@ -1034,10 +1032,12 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 self.assertNotIn(forbidden.lower(), gates_text.lower())
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
-            self.assertNotIn("http://", taskfile)
-            self.assertNotIn("https://", taskfile)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("docs:llms", taskfile)
             self.assertNotIn("core.secrets", taskfile.lower())
             self.assertNotIn("core.vulnerabilities", taskfile.lower())
@@ -1068,8 +1068,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 <= set(re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", taskfile))
             )
 
-    def test_documented_fresh_render_flow_runs_source_sync_then_checks(self) -> None:
-        self.assertIsNotNone(shutil.which("sh"), "sh must be installed for the offline flow")
+    def test_documented_fresh_render_flow_runs_setup_then_checks(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-quickstart-") as tmp:
             root = Path(tmp)
             source = make_fixture_source(root)
@@ -1080,18 +1079,18 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             readme = (project / "README.md").read_text(encoding="utf-8")
             setup = readme.split("## Setup", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
             setup_lines = [line.strip() for line in setup.splitlines() if line.strip()]
-            self.assertEqual(setup_lines[0], f'DEVBASE_SOURCE="{source}"')
-            source_sync_index = setup_lines.index(
-                'python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .'
-            )
+            self.assertEqual(setup_lines[0], "task dev:setup")
+            setup_index = setup_lines.index("task dev:setup")
             dry_run_index = setup_lines.index("task dev:sync -- --dry-run")
             task_sync_index = setup_lines.index("task dev:sync")
             check_index = setup_lines.index("task dev:check")
-            self.assertLess(source_sync_index, dry_run_index)
+            self.assertLess(setup_index, dry_run_index)
             self.assertLess(dry_run_index, task_sync_index)
             self.assertLess(task_sync_index, check_index)
             self.assertIn("npm ci", setup_lines)
+            self.assertIn("https://github.com/kisev/devbase.git", readme)
             self.assertIn("runs the DevBase drift check", readme)
+            self.assertNotIn("DEVBASE_SOURCE", readme)
             self.assertNotIn("task fast runs sync", readme.lower())
 
             gate_checks = (
@@ -1110,8 +1109,20 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             before_sync = set(snapshot_tree(project))
             self.assertIn(".github/workflows/docs.yml", before_sync)
             self.assertNotIn(".github/workflows/devbase-docs-site.yml", before_sync)
-            sync_script = "\n".join([setup_lines[0], setup_lines[source_sync_index]])
-            sync = run_command(["sh", "-c", sync_script], project, offline_env())
+            sync = run_command(
+                [
+                    sys.executable,
+                    str(source / "scripts/devbase.py"),
+                    "setup",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
+                project,
+                offline_env(),
+            )
             self.assertEqual(sync.returncode, 0, combined(sync))
             for relative in (
                 ".devbase/devbase.py",
@@ -1131,14 +1142,32 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             self.assertNotIn(".github/workflows/docs.yml", manifest["files"])
 
             check = run_command(
-                [sys.executable, ".devbase/devbase.py", "check", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "check",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 offline_env(),
             )
             self.assertEqual(check.returncode, 0, combined(check))
             self.assertIn("OK", check.stdout.splitlines())
             gates = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "gates",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 offline_env(),
             )
@@ -1162,6 +1191,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "sync",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 offline_env(),
@@ -1212,6 +1244,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "sync",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 offline_env(),
@@ -1227,6 +1262,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "check",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 offline_env(),
@@ -1240,6 +1278,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "gates",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 offline_env(),

@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 from typing import TypedDict
 
+from scripts import devbase
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 TEMPLATE_ROOT = REPO / "stacks" / "ci" / "files"
@@ -125,15 +127,15 @@ FIXTURE_SOURCE_FILES = {
 }
 
 
-def read_template(destination: str) -> str:
-    return (REPO / DESTINATIONS[destination]).read_text(encoding="utf-8")
+def read_template(destination: str, *, publish: bool = False) -> str:
+    source = DESTINATIONS[destination]
+    return devbase.render_template(
+        (REPO / source).read_text(encoding="utf-8"), source, {"publish_ci": publish}, [], REPO
+    )
 
 
 def all_template_texts() -> dict[str, str]:
-    return {
-        source: (REPO / source).read_text(encoding="utf-8")
-        for source in sorted(DESTINATIONS.values())
-    }
+    return {source: read_template(destination) for destination, source in DESTINATIONS.items()}
 
 
 def top_level_block(text: str, key: str) -> str:
@@ -461,10 +463,22 @@ class TemplatePresenceAndShapeTests(unittest.TestCase):
         self.assertNotIn(".github/workflows/ci.yml", DESTINATIONS)
         self.assertFalse(list(TEMPLATE_ROOT.rglob("ci.yml*")))
 
-    def test_templates_have_no_placeholders(self) -> None:
+    def test_rendered_templates_have_no_placeholders(self) -> None:
         for source, text in all_template_texts().items():
             with self.subTest(source=source):
                 self.assertNotIn("@@", text)
+
+    def test_published_workflows_change_only_the_setup_reference(self) -> None:
+        for destination in WORKFLOW_SOURCES:
+            local = read_template(destination)
+            published = read_template(destination, publish=True)
+            self.assertEqual(published.count("uses: $/.github/actions/devbase-setup\n"), 1)
+            self.assertEqual(
+                published,
+                local.replace(
+                    f"{LOCAL_SETUP_REF}  {LOCAL_REF_COMMENT}", "$/.github/actions/devbase-setup"
+                ),
+            )
 
     def test_workflow_templates_are_workflow_call_only(self) -> None:
         for destination, source in WORKFLOW_SOURCES.items():
@@ -937,6 +951,13 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
         proc = run_command(["bash", "-c", self.resolve_script], cwd=workspace, env=env)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("RUNNER_TEMP and GITHUB_ENV", combined(proc))
+        env_file = self.base / "github-env"
+        for separator in ("\r", "\n"):
+            env.update(RUNNER_TEMP=f"temp{separator}line", GITHUB_ENV=str(env_file))
+            proc = run_command(["bash", "-c", self.resolve_script], cwd=workspace, env=env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("RUNNER_TEMP must be a single line", combined(proc))
+            self.assertFalse(env_file.exists())
 
 
 class BaseSourceSetupGitFixtureTests(unittest.TestCase):
@@ -1127,7 +1148,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
             "Check out pinned public DevBase base commit", workspace, env
         )
         self.assertEqual(checkout.returncode, 0, combined(checkout))
-        return values
+        return self.env_file_values(env_file)
 
     def test_setup_checks_out_exact_commit_into_keyed_cache_and_reuses_it(self) -> None:
         source, project, commit, _manifest = self.make_fixture("clean")
@@ -1144,6 +1165,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{commit}".encode()).hexdigest()
         checkout = runner_temp / "devbase-base" / expected_key
         self.assertEqual(values["DEVBASE_BASE_CHECKOUT"], str(checkout))
+        self.assertEqual(values["DEVBASE_SOURCE"], str(checkout))
         self.assertEqual(self.head(checkout), commit)
         self.assertEqual(
             self._git(checkout, "remote", "get-url", "origin").stdout.strip(),
@@ -1337,6 +1359,10 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
         script = extract_step_run(self.text, "Verify optional security profile prerequisite")
         with tempfile.TemporaryDirectory(prefix="devbase-security-prereq-") as tmp:
             project = Path(tmp)
+            manifest = project / ".devbase/manifest.json"
+            manifest.parent.mkdir()
+            selected = ["security.secrets", "security.vulnerabilities"]
+            manifest.write_text(json.dumps({"components": selected}))
             missing = run_command(["bash", "-c", script], cwd=project, env=offline_env())
             self.assertNotEqual(missing.returncode, 0)
             output = combined(missing)
@@ -1345,7 +1371,6 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             self.assertIn("dev:check-security-vulnerabilities", output)
 
             taskfile = project / ".devbase" / "taskfile.yml"
-            taskfile.parent.mkdir(parents=True)
             taskfile.write_text(
                 "version: '3'\n\ntasks:\n  dev:check-security-secrets:\n    cmds: []\n",
                 encoding="utf-8",
@@ -1364,6 +1389,42 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             )
             present = run_command(["bash", "-c", script], cwd=project, env=offline_env())
             self.assertEqual(present.returncode, 0, combined(present))
+            for component in selected:
+                manifest.write_text(json.dumps({"components": [component]}))
+                excluded = run_command(["bash", "-c", script], cwd=project, env=offline_env())
+                self.assertNotEqual(excluded.returncode, 0)
+                self.assertIn("optional security profile prerequisite", combined(excluded))
+
+    def test_full_provisions_only_selected_vulnerabilities_before_gate(self) -> None:
+        full = read_template(".github/workflows/devbase-full.yml")
+        step = "Provision Trivy database for selected full checks"
+        script = extract_step_run(full, step)
+        self.assertLess(full.index(step), full.index("task full"))
+        with tempfile.TemporaryDirectory(prefix="devbase-full-security-") as tmp:
+            project = Path(tmp)
+            manifest = project / ".devbase/manifest.json"
+            manifest.parent.mkdir()
+            github_env = project / "env"
+            trivy = project / "trivy"
+            trivy.write_text(
+                '#!/bin/sh\nset -eu\n[ "$*" = "fs --download-db-only --cache-dir $TRIVY_CACHE_DIR ." ]\n'
+                'mkdir -p "$TRIVY_CACHE_DIR"\ntouch "$TRIVY_CACHE_DIR/db"\n'
+            )
+            trivy.chmod(0o755)
+            env = offline_env(
+                {"RUNNER_TEMP": tmp, "GITHUB_ENV": str(github_env), "PATH": f"{tmp}:/usr/bin:/bin"}
+            )
+            manifest.write_text(json.dumps({"components": ["security.secrets"]}))
+            skip = run_command(["bash", "-c", script], cwd=project, env=env)
+            self.assertEqual(skip.returncode, 0, combined(skip))
+            self.assertFalse(github_env.exists())
+            manifest.write_text(json.dumps({"components": ["security.vulnerabilities"]}))
+            selected = run_command(["bash", "-c", script], cwd=project, env=env)
+            self.assertEqual(selected.returncode, 0, combined(selected))
+            self.assertEqual(github_env.read_text(), f"TRIVY_CACHE_DIR={tmp}/devbase-trivy\n")
+            trivy.write_text("#!/bin/sh\nexit 1\n")
+            failed = run_command(["bash", "-c", script], cwd=project, env=env)
+            self.assertNotEqual(failed.returncode, 0)
 
     def test_security_trivy_cache_boundary_is_online_then_offline(self) -> None:
         provisioning = extract_step_run(self.text, "Provision Trivy vulnerability database")
@@ -1605,10 +1666,12 @@ class RenderedTemplateValidationTests(unittest.TestCase):
         yq = shutil.which("yq")
         if yq is None:
             self.skipTest("yq is not installed")
-        for source in sorted(DESTINATIONS.values()):
-            with self.subTest(source=source):
+        for source, text in all_template_texts().items():
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "rendered.yml"
+                path.write_text(text)
                 proc = run_command(
-                    [yq, "eval", ".", str(REPO / source)],
+                    [yq, "eval", ".", str(path)],
                     cwd=REPO,
                     env=offline_env(),
                 )
@@ -1619,10 +1682,10 @@ class RenderedTemplateValidationTests(unittest.TestCase):
             project = Path(tmp)
             init = run_command(["git", "init", "-q", "-b", "main"], cwd=project, env=offline_env())
             self.assertEqual(init.returncode, 0, combined(init))
-            for destination, source in DESTINATIONS.items():
+            for destination in DESTINATIONS:
                 path = project / destination
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text((REPO / source).read_text(encoding="utf-8"), encoding="utf-8")
+                path.write_text(read_template(destination), encoding="utf-8")
 
             bin_dir = project.parent / f"{project.name}-fake-bin"
             self.addCleanup(lambda: shutil.rmtree(bin_dir, ignore_errors=True))
@@ -1671,6 +1734,36 @@ class RenderedTemplateValidationTests(unittest.TestCase):
             self.assertIn("not found", combined(missing_tool))
 
     def test_rendered_templates_validate_with_offline_linters_when_installed(self) -> None:
+        for publish in (False, True):
+            with self.subTest(publish=publish):
+                self.check_rendered_linters(publish)
+
+    def test_native_caller_from_docs_lints_without_local_workflows_or_actions(self) -> None:
+        actionlint = find_installed_tool("actionlint")
+        zizmor = find_installed_tool("zizmor")
+        if actionlint is None or zizmor is None:
+            self.skipTest("actionlint or zizmor is not installed")
+        with tempfile.TemporaryDirectory(prefix="devbase-native-caller-") as tmp:
+            project = Path(tmp)
+            init = run_command(["git", "init", "-q"], cwd=project, env=offline_env())
+            self.assertEqual(init.returncode, 0, combined(init))
+            caller = project / ".github/workflows/ci.yml"
+            caller.parent.mkdir(parents=True)
+            for locale in ("en", "ru"):
+                guide = (REPO / f"docs/{locale}/how-to/configure-ci.md").read_text()
+                blocks = re.findall(r"```yaml\n(.*?)```", guide, re.DOTALL)
+                native = [block for block in blocks if "kisev/devbase/" in block]
+                self.assertEqual(len(native), 1)
+                self.assertIn(
+                    "uses: kisev/devbase/.github/workflows/devbase-full.yml@DEVBASE_SHA", native[0]
+                )
+                caller.write_text(native[0].replace("DEVBASE_SHA", "a" * 40))
+                for tool, name in ((actionlint, "actionlint"), (zizmor, "zizmor")):
+                    args = CI_EXPECTED_COMMANDS[name]
+                    check = run_command([tool, *args], cwd=project, env=offline_env())
+                    self.assertEqual(check.returncode, 0, combined(check))
+
+    def check_rendered_linters(self, publish: bool) -> None:
         actionlint = find_installed_tool("actionlint")
         zizmor = find_installed_tool("zizmor")
         if actionlint is None or zizmor is None:
@@ -1679,10 +1772,14 @@ class RenderedTemplateValidationTests(unittest.TestCase):
             project = Path(tmp)
             init = run_command(["git", "init", "-q", "-b", "main"], cwd=project, env=offline_env())
             self.assertEqual(init.returncode, 0, combined(init))
-            for destination, source in DESTINATIONS.items():
+            for destination in DESTINATIONS:
                 path = project / destination
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text((REPO / source).read_text(encoding="utf-8"), encoding="utf-8")
+                path.write_text(read_template(destination, publish=publish), encoding="utf-8")
+            if publish:
+                shutil.copyfile(
+                    REPO / ".github/actionlint.yaml", project / ".github/actionlint.yaml"
+                )
 
             env = offline_env()
             lint = run_command(
@@ -1712,6 +1809,21 @@ class RenderedTemplateValidationTests(unittest.TestCase):
                 shutil.copyfile(REPO / ".ryl.toml", project / ".ryl.toml")
                 ryl_result = run_command([ryl, "check", "."], cwd=project, env=env)
                 self.assertEqual(ryl_result.returncode, 0, combined(ryl_result))
+
+            if publish:
+                fast = project / ".github/workflows/devbase-fast.yml"
+                original = fast.read_text()
+                staged = run_command([actionlint, str(fast)], cwd=project, env=env)
+                self.assertEqual(staged.returncode, 0, combined(staged))
+                fast.write_text(original.replace("actions/devbase-setup", "actions/missing"))
+                unrelated = run_command([actionlint, str(fast)], cwd=project, env=env)
+                self.assertNotEqual(unrelated.returncode, 0)
+                self.assertIn("actions/missing", combined(unrelated))
+                caller = fast.with_name("ci.yml")
+                caller.write_text(original)
+                outside = run_command([actionlint, str(caller)], cwd=project, env=env)
+                self.assertNotEqual(outside.returncode, 0)
+                self.assertIn("actions/devbase-setup", combined(outside))
 
 
 if __name__ == "__main__":

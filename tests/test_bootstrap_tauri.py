@@ -244,7 +244,6 @@ ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
@@ -918,7 +917,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "rust", "typescript"])
             self.assertEqual(config["devbase"]["components"], [])
             self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertEqual(config["devbase"]["source"], LONG_SOURCE)
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["devbase"]["extensions"], [])
             self.assertNotIn("spdx", config_raw.lower())
             self.assertNotIn("spdx", config["license"])
@@ -977,11 +976,13 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertNotIn("vitepress", mise_text.lower())
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
-            self.assertNotIn("http://", taskfile)
-            self.assertNotIn("https://", taskfile)
             self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
             self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
             test_block = task_block(taskfile, "test")
@@ -1179,24 +1180,16 @@ class TauriTemplateRenderTests(unittest.TestCase):
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             quick_lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            self.assertEqual(quick_lines[0], 'DEVBASE_SOURCE="/srv/devbase-checkout"')
-            source_sync = next(
-                index
-                for index, line in enumerate(quick_lines)
-                if line == 'python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .'
-            )
-            dry_run = next(
-                index
-                for index, line in enumerate(quick_lines)
-                if line == "task dev:sync -- --dry-run"
-            )
-            task_sync = next(
-                index for index, line in enumerate(quick_lines) if line == "task dev:sync"
-            )
-            self.assertLess(source_sync, dry_run)
+            self.assertEqual(quick_lines[0], "task dev:setup")
+            setup_index = quick_lines.index("task dev:setup")
+            dry_run = quick_lines.index("task dev:sync -- --dry-run")
+            task_sync = quick_lines.index("task dev:sync")
+            self.assertLess(setup_index, dry_run)
             self.assertLess(dry_run, task_sync)
             self.assertIn("npm ci", quick_lines)
             self.assertIn("npm run tauri -- dev", quick_lines)
+            self.assertNotIn("DEVBASE_SOURCE", readme)
+            self.assertIn("https://github.com/kisev/devbase.git", readme_flat)
 
             self.assertEqual(
                 [line for line in agents.splitlines() if line.startswith("# ")],
@@ -1249,7 +1242,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, combined(proc))
             for relative, root_keys in {
                 "taskfile.yml": ("version", "includes", "tasks"),
-                "lefthook.yml": ("extends",),
+                "lefthook.yml": ("remotes",),
                 ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
             }.items():
                 path = project / relative
@@ -1258,9 +1251,8 @@ class TauriTemplateRenderTests(unittest.TestCase):
 
 
 class TauriFixtureTests(unittest.TestCase):
-    def test_documented_quick_start_initial_source_sync_runs_offline(self) -> None:
+    def test_documented_quick_start_initial_setup_runs_offline(self) -> None:
         self.assertIsNotNone(shutil.which("git"), "git must be installed for the offline fixture")
-        self.assertIsNotNone(shutil.which("sh"), "sh must be installed for the offline fixture")
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1277,15 +1269,21 @@ class TauriFixtureTests(unittest.TestCase):
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            sync_commands = lines[:2]
-            self.assertEqual(sync_commands[0], f'DEVBASE_SOURCE="{source}"')
-            self.assertEqual(
-                sync_commands[1],
-                'python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .',
-            )
+            self.assertEqual(lines[0], "task dev:setup")
+            self.assertEqual(lines[1], "task dev:sync -- --dry-run")
+            self.assertNotIn("DEVBASE_SOURCE", readme)
             caller_before = (project / ".github/workflows/ci.yml").read_bytes()
             proc = run_command(
-                ["sh", "-c", "\n".join(sync_commands)],
+                [
+                    sys.executable,
+                    str(source / "scripts" / "devbase.py"),
+                    "setup",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -1334,6 +1332,9 @@ class TauriFixtureTests(unittest.TestCase):
                     "sync",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 env,
@@ -1493,7 +1494,16 @@ class TauriFixtureTests(unittest.TestCase):
 
             after_sync = snapshot_tree(project)
             repeat = run_command(
-                [sys.executable, ".devbase/devbase.py", "sync", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "sync",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -1502,7 +1512,16 @@ class TauriFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             check = run_command(
-                [sys.executable, ".devbase/devbase.py", "check", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "check",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -1511,7 +1530,17 @@ class TauriFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             dry_run = run_command(
-                [sys.executable, ".devbase/devbase.py", "sync", "--project", ".", "--dry-run"],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "sync",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                    "--dry-run",
+                ],
                 project,
                 env,
             )
@@ -1537,7 +1566,16 @@ class TauriFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             gates = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "gates",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )

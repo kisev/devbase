@@ -1,10 +1,10 @@
 # Project-owned Taskfile for @@PROJECT_NAME@@. Shared DevBase tasks are included
-# locally from .devbase/taskfile.yml; no remote include is fetched.
+# remotely from GitHub on ref main by default; replace the ref with a release tag or commit SHA to pin.
 version: '3'
 
 includes:
   devbase:
-    taskfile: .devbase/taskfile.yml
+    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
     flatten: true
 
 tasks:

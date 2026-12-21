@@ -1,6 +1,7 @@
 # DevBase core agent rules
 
-Project: `@@PROJECT_NAME@@`. Local DevBase source: `@@DEVBASE_SOURCE@@`.
+Project: `@@PROJECT_NAME@@`. DevBase is attached through remote GitHub Taskfile and lefthook includes
+(`https://github.com/kisev/devbase.git`, default ref `main`); no local DevBase checkout is required.
 
 - Use OpenSpec for every behavior change: keep proposal, delta specs, design (for shared behavior), tasks and
   validation in `openspec/`; run `openspec validate --all` before marking work done. Before archive, run the advisory
@@ -22,13 +23,14 @@ Project: `@@PROJECT_NAME@@`. Local DevBase source: `@@DEVBASE_SOURCE@@`.
   licenses are checked offline with `[license.policy]` additions and exceptions kept explicit and reviewable.
   `core.license-policy` runs in `pre-push`/`full` only (never `fast`) with no hook; do not duplicate or weaken it with
   another license mechanism.
-- Materialize managed files only through `task dev:sync`; verify drift, content fingerprint and gates with
-  `task dev:check` and `task dev:sync -- --dry-run`. Do not hand-edit managed files (`.devbase/**`, `LICENSE`,
-  stack-managed config files, managed `.github/workflows/devbase-*.yml` and
+- Materialize managed files only through `task dev:setup` on a fresh project or `task dev:sync`; verify drift, content
+  fingerprint and gates with `task dev:check` and `task dev:sync -- --dry-run`. Do not hand-edit managed files
+  (`.devbase/**`, `LICENSE`, stack-managed config files, managed `.github/workflows/devbase-*.yml` and
   `.github/actions/devbase-setup/action.yml`); update DevBase or project configuration and sync.
 - Keep project-owned files under project ownership: root `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs,
   `CHANGELOG.md`, `changelog/`, `AGENTS.md`, `README.md` and the CI caller `.github/workflows/ci.yml`. Sync never
-  writes project-owned files; shared templates, checks and managed workflows remain in the local DevBase checkout.
+  writes project-owned files; shared templates, checks and managed workflows come from the remote DevBase include or a
+  temporary setup fetch, never a required local checkout.
 - Follow Conventional Commits 1.0.0 for every commit in DevBase and in projects generated or launched via DevBase:
   - Header: `<type>[optional scope]: <description>`.
   - Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.

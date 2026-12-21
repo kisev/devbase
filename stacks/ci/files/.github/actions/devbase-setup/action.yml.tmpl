@@ -82,6 +82,8 @@ runs:
         github_env = os.environ.get("GITHUB_ENV")
         if not runner_temp or not github_env:
             fail("RUNNER_TEMP and GITHUB_ENV must be set by the GitHub Actions runner")
+        if "\r" in runner_temp or "\n" in runner_temp:
+            fail("RUNNER_TEMP must be a single line")
         cache_key = hashlib.sha256(f"{url}\n{commit}".encode("utf-8")).hexdigest()
         checkout = Path(runner_temp) / "devbase-base" / cache_key
         with open(github_env, "a", encoding="utf-8") as env_file:
@@ -116,6 +118,16 @@ runs:
           exit 1
         fi
         echo "Verified DevBase base checkout at $commit"
+        python3 - "$checkout" <<'PY'
+        import os
+        import sys
+
+        checkout = sys.argv[1]
+        if "\r" in checkout or "\n" in checkout:
+            raise SystemExit("Verified checkout path must be a single line")
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+            env_file.write(f"DEVBASE_SOURCE={checkout}\n")
+        PY
     - name: Check managed DevBase files
       shell: bash
       run: |

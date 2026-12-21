@@ -145,7 +145,6 @@ ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
 SECRET_PATTERNS = [
@@ -604,7 +603,7 @@ class RustTemplateRenderTests(unittest.TestCase):
             self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "rust"])
             self.assertEqual(config["devbase"]["components"], [])
             self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertEqual(config["devbase"]["source"], LONG_SOURCE)
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["devbase"]["extensions"], [])
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
@@ -650,11 +649,13 @@ class RustTemplateRenderTests(unittest.TestCase):
             self.assertEqual(raw_mise["tools"], EXPECTED_TOOLS)
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
-            self.assertNotIn("http://", taskfile)
-            self.assertNotIn("https://", taskfile)
             self.assertIn("cargo nextest run", task_block(taskfile, "test"))
             self.assertEqual(
                 task_calls(task_block(taskfile, "fast")),
@@ -730,7 +731,9 @@ class RustTemplateRenderTests(unittest.TestCase):
 
             for needle in (
                 "sample-project",
-                LONG_SOURCE,
+                "https://github.com/kisev/devbase.git",
+                "task dev:setup",
+                "no local DevBase checkout is required",
                 "Copyright (c) 2026 Sample Holder",
                 "clap",
                 "4.6.10",
@@ -849,7 +852,7 @@ class RustTemplateRenderTests(unittest.TestCase):
             )
             for path, root_keys in (
                 (project / "taskfile.yml", ("version", "includes", "tasks")),
-                (project / "lefthook.yml", ("extends",)),
+                (project / "lefthook.yml", ("remotes",)),
                 (
                     project / ".github/workflows/ci.yml",
                     ("name", "on", "permissions", "jobs"),
@@ -891,6 +894,9 @@ class RustFixtureTests(unittest.TestCase):
                     "sync",
                     "--project",
                     str(project),
+                    "--devbase",
+                    str(source),
+                    "--remote",
                 ],
                 project,
                 env,
@@ -998,7 +1004,16 @@ class RustFixtureTests(unittest.TestCase):
             after_sync = snapshot_tree(project)
 
             repeat = run_command(
-                [sys.executable, ".devbase/devbase.py", "sync", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "sync",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -1007,7 +1022,16 @@ class RustFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             check = run_command(
-                [sys.executable, ".devbase/devbase.py", "check", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "check",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -1016,7 +1040,17 @@ class RustFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             dry_run = run_command(
-                [sys.executable, ".devbase/devbase.py", "sync", "--project", ".", "--dry-run"],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "sync",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                    "--dry-run",
+                ],
                 project,
                 env,
             )
@@ -1042,7 +1076,16 @@ class RustFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             gates = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                [
+                    sys.executable,
+                    ".devbase/devbase.py",
+                    "gates",
+                    "--project",
+                    ".",
+                    "--devbase",
+                    str(source),
+                    "--remote",
+                ],
                 project,
                 env,
             )

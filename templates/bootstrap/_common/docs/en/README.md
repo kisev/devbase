@@ -4,9 +4,8 @@
 
 This project is bootstrapped with DevBase.
 
-Local DevBase source:
-
-`@@DEVBASE_SOURCE@@`
+DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
+default; replace the ref with a release tag or commit SHA to pin it.
 
 Replace the starter notes below as the project documentation grows.
 
@@ -14,8 +13,8 @@ Replace the starter notes below as the project documentation grows.
 
 - Project-owned files such as `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs and
   `.github/workflows/ci.yml` stay under project ownership.
-- Run `task dev:sync` to materialize managed DevBase files, `task dev:check` to verify drift and `task full` as the
-  mandatory merge gate.
+- Run `task dev:setup` on a fresh project, `task dev:sync` to materialize managed DevBase files, `task dev:check` to
+  verify drift and `task full` as the mandatory merge gate. No local DevBase checkout is required.
 
 ## Commit convention
 

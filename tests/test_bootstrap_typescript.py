@@ -163,7 +163,6 @@ SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 SECRET_PATTERNS = [
@@ -558,7 +557,7 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "typescript"])
         self.assertEqual(config["devbase"]["components"], [])
         self.assertEqual(config["devbase"]["exclude_components"], [])
-        self.assertEqual(config["devbase"]["source"], str(REPO))
+        self.assertNotIn("source", config["devbase"])
         self.assertEqual(config["devbase"]["extensions"], [])
         self.assertNotIn("spdx", config["license"])
         self.assertNotIn("spdx", config_raw.lower())
@@ -607,11 +606,13 @@ class TypeScriptRenderTests(unittest.TestCase):
     def test_taskfile_wrappers_preserve_tiers_without_stale_checks(self) -> None:
         project = render_typescript(self.root / "project")
         taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+        self.assertIn(
+            "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+            taskfile,
+        )
         self.assertIn("flatten: true", taskfile)
+        self.assertNotIn(".devbase/taskfile.yml", taskfile)
         self.assertNotIn("remotes:", taskfile)
-        self.assertNotIn("http://", taskfile)
-        self.assertNotIn("https://", taskfile)
         self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
         self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
         self.assertIn("npm test", task_block(taskfile, "test"))
@@ -756,8 +757,11 @@ class TypeScriptRenderTests(unittest.TestCase):
             "parseArgs",
             "Commander",
             "[profile_checks]",
+            "task dev:setup",
             "task dev:sync",
             "task full",
+            "No local DevBase checkout is required",
+            "https://github.com/kisev/devbase.git",
             "Conventional Commits 1.0.0",
         ):
             with self.subTest(readme_needle=needle):
@@ -828,7 +832,7 @@ class TypeScriptRenderTests(unittest.TestCase):
         project = render_typescript(self.root / "project")
         for relative, root_keys in {
             "taskfile.yml": ("version", "includes", "tasks"),
-            "lefthook.yml": ("extends",),
+            "lefthook.yml": ("remotes",),
             ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
         }.items():
             path = project / relative
@@ -842,11 +846,10 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
         project: Path,
         *args: str,
     ) -> subprocess.CompletedProcess[str]:
-        return run_command(
-            [sys.executable, str(DEVBASE_SCRIPT), *args, "--project", str(project)],
-            project,
-            offline_env(),
-        )
+        command = [sys.executable, str(DEVBASE_SCRIPT), *args, "--project", str(project)]
+        if "--devbase" not in args:
+            command.extend(["--devbase", str(REPO), "--remote"])
+        return run_command(command, project, offline_env())
 
     def test_isolated_offline_sync_check_and_gates_fixture(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-ts-sync-") as tmp:

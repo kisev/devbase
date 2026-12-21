@@ -9,7 +9,9 @@ configuration and package files while DevBase sync manages selected profile arti
 ## Template layout
 
 Template source lives under `templates/bootstrap/docs-site/` and uses only `@@PROJECT_NAME@@`,
-`@@COPYRIGHT_HOLDER@@`, `@@COPYRIGHT_YEAR@@` and `@@DEVBASE_SOURCE@@` placeholders:
+`@@COPYRIGHT_HOLDER@@` and `@@COPYRIGHT_YEAR@@` placeholders (the renderer also accepts the legacy
+`@@DEVBASE_SOURCE@@` substitution, but generated projects attach DevBase through remote includes and store no local
+checkout source):
 
 - `.gitignore`, `README.md.tmpl`, `package.json.tmpl`, `package-lock.json.tmpl`, `mise.toml.tmpl`, `taskfile.yml.tmpl`
 - `.devbase/config.toml.tmpl` and `.devbase/gates.toml.tmpl`
@@ -74,15 +76,16 @@ npm run docs:build
 npm run docs:llms
 ```
 
-`.devbase/config.toml` selects `profiles = ["core", "docs", "ci"]`, `source = "@@DEVBASE_SOURCE@@"` in the template
-(rendered to the configured local source), license `copyright_holder`/`copyright_year` without any extra license
-identifier requirement, `[license.policy]` allow/deny lists and `[overrides]`. `taskfile.yml` includes
-`.devbase/taskfile.yml` with `flatten: true` and defines `hooks`, `test` (`npm run docs:build`), `devbase-check`,
-`lefthook-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs and ci
-component check under `[profile_checks]` to a task in `full`; `fast` excludes the static `test` build and
+`.devbase/config.toml` selects `profiles = ["core", "docs", "ci"]`, omits `source` for remote adoption, records license
+`copyright_holder`/`copyright_year` without any extra license identifier requirement, `[license.policy]` allow/deny
+lists and `[overrides]`. `taskfile.yml` includes
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, and `lefthook.yml` uses the
+remote `remotes` config `remote/lefthook.yml`; the taskfile defines `hooks`, `test` (`npm run docs:build`),
+`devbase-check`, `lefthook-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs
+and ci component check under `[profile_checks]` to a task in `full`; `fast` excludes the static `test` build and
 `core.license-policy`, while `pre-push` and `full` include both. `full` remains the mandatory merge gate. The template
-`README.md` documents the fresh-render setup with the required initial explicit local source sync before
-`task dev:sync` and describes `task fast` as the DevBase drift check (`task dev:check`), not as sync.
+`README.md` documents fresh-render setup with `task dev:setup` and no local checkout, and describes `task fast` as the
+DevBase drift check (`task dev:check`), not as sync.
 
 ## GitHub Pages workflow contract
 
@@ -92,7 +95,8 @@ component check under `[profile_checks]` to a task in `full`; `fast` excludes th
   pin.
 - The managed reusable workflow `.github/workflows/devbase-docs-site.yml` and
   `.github/actions/devbase-setup/action.yml` are owned by the `ci` profile (`ci.github` component) and materialized
-  locally by `task dev:sync`; never copy or hand-edit them and never fetch workflow content in hooks.
+  locally by `task dev:sync`; never copy or hand-edit them. Hook jobs run offline against local config and do not
+  fetch workflow content.
 - Caller job permissions are least privilege:
 
 ```yaml
@@ -102,10 +106,12 @@ permissions:
   id-token: write
 ```
 
-- The managed workflow top level keeps `contents: read`; its build job uses `contents: read` and `pages: read`; its
-  deploy job runs in the `github-pages` environment with `pages: write` and `id-token: write`. The build job runs
-  `actions/configure-pages` (exporting `VITEPRESS_BASE`), `npm ci --no-audit --no-fund`, `npm run docs:build`, uploads
-  `docs/.vitepress/dist` and the deploy job exposes the `page_url` output.
+- The managed workflow top level keeps `contents: read`.
+- Its build job uses `contents: read` and `pages: read`.
+- Its deploy job runs in the `github-pages` environment with `pages: write` and `id-token: write`.
+- The build job runs `actions/configure-pages` (exporting `VITEPRESS_BASE`), `npm ci --no-audit --no-fund` and
+  `npm run docs:build`. It uploads `docs/.vitepress/dist`.
+- The deploy job exposes the `page_url` output.
 - Set the repository Pages source to GitHub Actions. Pin third-party actions in managed workflows to immutable full
   commit SHAs (local `./` workflow and action references remain local path references); consumers may pin DevBase
   reusable workflows and the composite action by full commit SHA. Do not weaken required checks or replace managed
@@ -125,8 +131,9 @@ deployment and does not replace any check.
 
 VitePress `1.6.4` and the committed `package-lock.json` remain permissively licensed and are checked by
 `core.license-policy`, the authoritative offline dependency license gate. It runs in `pre-push` and `full` only, never
-`fast`, with no `pre-commit` hook; no duplicate license inventory helper is shipped. Hooks and DevBase
-`dev:sync`/`dev:check` are offline and never fetch workflows or configuration. `npm ci` installs from the npm registry;
-after it, `npm run docs:build`, `npm run docs:preview` and `npm run docs:llms` work offline. Keep `docs:dev` and
-`docs:preview` local due to the Vite/esbuild development-server advisories and never write secrets into docs, fixtures,
-config or logs. `full` remains the mandatory merge gate.
+`fast`, with no `pre-commit` hook; no duplicate license inventory helper is shipped. Hooks run offline against local
+config; engine commands operate on a supplied checkout without fetching `base_source` themselves, while remote setup
+tasks obtain the selected ref explicitly with tool-managed caches. `npm ci` installs from the npm registry; after it,
+`npm run docs:build`, `npm run docs:preview` and `npm run docs:llms` work offline. Keep `docs:dev` and `docs:preview`
+local due to the Vite/esbuild development-server advisories and never write secrets into docs, fixtures, config or logs.
+`full` remains the mandatory merge gate.

@@ -2,22 +2,22 @@
 
 **Language:** English | [Русский](../../ru/how-to/configure-ci.md)
 
-Use the optional `ci` profile to lint GitHub Actions workflows offline, audit them with zizmor and materialize managed
-reusable workflows plus the pinned base-source setup action. Sync writes only managed destinations; the project-owned
-caller `.github/workflows/ci.yml` and its triggers remain yours.
+On GitHub.com, call DevBase workflows directly from your project-owned `.github/workflows/ci.yml`.
+You control triggers and permissions. You can also keep local copies for GitHub Enterprise Server.
 
 ## 1. Select the profile or components
 
-Add the `ci` profile to `.devbase/config.toml`, or attach `ci.actionlint`, `ci.zizmor` and `ci.github` individually with
-`components` and remove unneeded ones with `exclude_components`. Excluding `ci.github` keeps the local lint/audit checks
-and hooks and removes only the managed workflows and action:
+For native reuse, set `profiles = ["core", "ci"]` and `exclude_components = ["ci.github"]` under `[devbase]`
+in `.devbase/config.toml`. This keeps `ci.actionlint`, `ci.zizmor` and their hooks. If migrating, switch all
+callers before syncing because sync removes the managed workflows and setup action.
+
+For **local copies**, use this configuration instead:
 
 ```toml
 [devbase]
 profiles = ["core", "ci"]
 components = []
 exclude_components = []
-source = "../devbase"
 extensions = []
 
 [license]
@@ -108,19 +108,50 @@ mise exec -- actionlint --version
 mise exec -- zizmor --version
 ```
 
-## 3. Sync and add your caller
+## 3. Add your caller and sync
 
-Run the initial sync from the supplied local checkout, then review and apply the managed files through Taskfile:
+Add the remote Taskfile include
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and the remote lefthook `remotes`
+config to the project, then run the initial setup. `task dev:setup` fetches the selected ref temporarily and syncs
+without a local DevBase checkout, symlink or `source` path; default ref is `main`, release tags become normal after a
+release, and a full commit SHA is optional for the Taskfile. For a new project run `task dev:setup` first.
+
+### GitHub.com
+
+GitHub accepts `kisev/devbase/.github/workflows/devbase-full.yml@main`, release tags and full SHAs.
+With `ci.zizmor`, `unpinned-uses` requires a full SHA for external workflows. Replace `DEVBASE_SHA` below
+with a reviewed DevBase commit that publishes native workflows. You can use the synced `base_source.commit`
+from `.devbase/manifest.json` if it already includes this support. Use a literal SHA in `uses:`.
+
+```yaml
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    uses: kisev/devbase/.github/workflows/devbase-full.yml@DEVBASE_SHA
+```
+
+Save this caller as `.github/workflows/ci.yml`. Use the same repository and ref for any other DevBase jobs.
+Review the planned changes, then sync and verify:
 
 ```bash
-python3 ../devbase/scripts/devbase.py sync --project .
 task dev:sync -- --dry-run
 task dev:sync
 task dev:check
 task fast
 ```
 
-`task dev:sync` materializes the five managed workflows `.github/workflows/devbase-fast.yml`,
+### Local copies
+
+With `ci.github` selected, `task dev:sync` materializes the five managed workflows `.github/workflows/devbase-fast.yml`,
 `devbase-pre-push.yml`, `devbase-full.yml`, `devbase-security.yml`, `devbase-docs-site.yml` and
 `.github/actions/devbase-setup/action.yml`. These are managed outputs; never hand-edit them. `.github/workflows/ci.yml`
 is project-owned, is never created or modified by sync, and owns the triggers. A minimal caller that wires the local
@@ -154,7 +185,9 @@ workflows are `workflow_call` only, use least-privilege permissions, concurrency
 `https://github.com/kisev/devbase.git` and full 40/64-character lowercase commit, checks out that exact commit into a
 cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes `--devbase <checkout>` to `dev:check` and
 `dev:sync`. Pinned CI sync is a clean no-op (`No changes`) or fails closed before writes on commit/fingerprint mismatch
-or drift; the engine and hooks never fetch the base source.
+or drift. Remote setup tasks acquire the selected ref explicitly; the engine operates on a supplied checkout without
+fetching `base_source` itself, and hooks run offline against local config with lefthook's tool-managed remote config
+cache.
 
 ## 4. Wire optional security and docs-site workflows
 

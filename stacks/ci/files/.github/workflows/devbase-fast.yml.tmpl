@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup DevBase
-        uses: ./.github/actions/devbase-setup  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+        uses: @@CI_SETUP@@
       - name: Run fast gate
         shell: bash
         run: |

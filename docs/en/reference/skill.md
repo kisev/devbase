@@ -34,11 +34,18 @@ The skill documents the current foundation contract:
 - Additive profiles and first-class components: `profiles`, `components` and non-mandatory `exclude_components`,
   `core` always applies, `core.sync` and `core.taskfile` are mandatory, unselected components materialize nothing,
   and the catalog is centralized in `scripts/devbase.py` with no declarative manifests.
-- The offline standard-library engine `scripts/devbase.py` provides explicit reviewed `task dev:sync` and read-only
-  `task dev:check`. Manifest `schema_version = 3` records selected components, pinned public HTTPS `base_source`
+- Remote adoption: the root `taskfile.yml` includes
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, the root `lefthook.yml`
+  uses `remotes` on `https://github.com/kisev/devbase.git` with `ref: main` and `configs: [remote/lefthook.yml]`, and
+  `task dev:setup` fetches the selected ref temporarily and syncs the project. No local DevBase checkout, symlink or
+  `source` path is required; the default ref is `main`, release tags become normal after a release, and a full commit
+  SHA is optional. `DEVBASE_SOURCE` is only an optional test/offline/DevBase-development override.
+- The standard-library engine `scripts/devbase.py` provides explicit reviewed `task dev:setup`/`task dev:sync` and
+  read-only `task dev:check`. Manifest `schema_version = 3` records selected components, public HTTPS `base_source`
   (`url = "https://github.com/kisev/devbase.git"` and exact full commit), content-based `base_fingerprint` and
   diagnostic `base_revision`. Legacy v1/v2 manifests are outdated, unknown versions fail closed, drift reports
-  `STALE_BASE`, pinned CI sync is a clean no-op, and engine and hooks never fetch the network.
+  `STALE_BASE`; under remote semantics a newer upstream `main` commit does not fail the check by itself, pinned CI sync
+  is a clean no-op, and the engine operates on a supplied checkout without fetching `base_source` itself.
 - The standalone `packs/licenses/` pack owns the offline standard-library `license_policy.py`, canonical
   `license-policy.toml` and `LICENSE.tmpl`; core stays license-agnostic with generic config placeholders.
   `core.license` is MIT holder/year without a separate `spdx` field, and `core.license-policy` runs
@@ -48,8 +55,9 @@ The skill documents the current foundation contract:
   unchanged.
 - Permissive-only tool admission requires explicit backends and baseline evidence. `full` is the mandatory merge gate;
   `fast`, `pre-push` and `full` map every selected component check under `[profile_checks]` into `full`, and gates
-  must not be weakened. Hooks are deterministic, file-scoped and offline with no network fetch, remote include or
-  generative LLM/OCR review.
+  must not be weakened. Remote lefthook jobs are deterministic, file-scoped, check selected components and skip
+  unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and contain
+  no generative LLM/OCR review.
 - OpenSpec planning rules in `templates/planning-rules/` declare owned paths, dependencies, contracts, acceptance
   tests, serialization points and vertical slices. The advisory `openspec-verify-change` (`opsx verify`) runs before
   archive, fixes CRITICAL findings and is not a required gate or CI step; `task full` and `openspec validate --all`
@@ -135,15 +143,16 @@ gate, tool pin or new required gate, does not rewrite history, and leaves sync n
 ## Operator permissions and safety boundaries
 
 The skill guides agents and contains no instruction to mutate anything autonomously. Ask the operator for explicit
-permission before running any mutating command, including `task dev:sync`, conflict resolution or overwrite flows such
-as `task dev:sync -- --resolve overwrite`, `scripts/bootstrap.py render` or `--force`, `npx skills` installation, git
-commit, push or tag, or OpenSpec archive.
+permission before running any mutating command, including `task dev:setup`, `task dev:sync`, conflict resolution or
+overwrite flows such as `task dev:sync -- --resolve overwrite`, `scripts/bootstrap.py render` or `--force`, `npx skills`
+installation, git commit, push or tag, or OpenSpec archive.
 
 - Do not modify consuming repositories such as `vibe`, `gitlaw`, `skills` or others from DevBase.
 - Do not write secrets, credentials or private keys into files, fixtures, examples, logs or commits; keep secrets only
   in environment variables and never print them.
-- Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add network
-  fetches or generative LLM/OCR review to hooks or offline tests.
+- Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add hook-time
+  base fetches or generative LLM/OCR review to hooks or offline tests; hooks run offline against local config and
+  tests stay network-free.
 - Keep tests, fixtures and verification offline, deterministic and free of secrets; inspect the current repository
   state instead of assuming planned optional artifacts exist.
 

@@ -1,4 +1,7 @@
-# Project-owned lefthook entrypoint for @@PROJECT_NAME@@. Shared jobs live in
-# the locally synced fragment; no remote include is fetched at hook time.
-extends:
-  - .devbase/lefthook.yml
+# Project-owned lefthook entrypoint for @@PROJECT_NAME@@. Shared jobs are loaded
+# remotely from GitHub on ref main by default; replace the ref with a release tag or commit SHA to pin.
+remotes:
+  - git_url: https://github.com/kisev/devbase.git
+    ref: main
+    configs:
+      - remote/lefthook.yml

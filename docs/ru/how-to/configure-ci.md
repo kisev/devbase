@@ -2,23 +2,22 @@
 
 **Язык:** [English](../../en/how-to/configure-ci.md) | Русский
 
-Используйте необязательный профиль `ci`, чтобы офлайн проверять workflow GitHub Actions, аудировать их через zizmor и
-материализовать управляемые переиспользуемые workflow с закреплённым setup action для base source. Sync записывает
-только управляемые назначения; принадлежащий проекту вызыватель `.github/workflows/ci.yml` и его триггеры остаются
-вашими.
+На GitHub.com вызывайте workflow DevBase напрямую из проектного `.github/workflows/ci.yml`.
+Проект определяет триггеры и права. Для GitHub Enterprise Server можно сохранить локальные копии.
 
 ## 1. Выберите профиль или компоненты
 
-Добавьте профиль `ci` в `.devbase/config.toml` или подключайте `ci.actionlint`, `ci.zizmor` и `ci.github` по отдельности
-через `components` и удаляйте ненужные через `exclude_components`. Исключение `ci.github` сохраняет локальные проверки и
-хуки lint/аудита и удаляет только управляемые workflow и action:
+Для прямого вызова задайте `profiles = ["core", "ci"]` и `exclude_components = ["ci.github"]` в секции `[devbase]`
+файла `.devbase/config.toml`. Сохранятся `ci.actionlint`, `ci.zizmor` и их хуки. При миграции сначала обновите
+все вызовы: синхронизация удалит управляемые workflow и setup action.
+
+Для **локальных копий** используйте такую конфигурацию:
 
 ```toml
 [devbase]
 profiles = ["core", "ci"]
 components = []
 exclude_components = []
-source = "../devbase"
 extensions = []
 
 [license]
@@ -109,20 +108,51 @@ mise exec -- actionlint --version
 mise exec -- zizmor --version
 ```
 
-## 3. Синхронизируйте и добавьте вызывателя
+## 3. Добавьте вызов и синхронизируйте проект
 
-Выполните начальный sync из переданной локальной копии, затем просмотрите и примените управляемые файлы через
-Taskfile:
+Добавьте удалённый include Taskfile
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) и удалённую конфигурацию
+`remotes` lefthook в проект, затем выполните начальную настройку. `task dev:setup` временно загружает выбранный ref и
+синхронизирует проект без локальной копии DevBase, символической ссылки или пути `source`; ref по умолчанию — `main`,
+после релиза можно использовать теги. Полный commit SHA для Taskfile необязателен. В новом проекте сначала
+выполните `task dev:setup`.
+
+### GitHub.com
+
+GitHub принимает `kisev/devbase/.github/workflows/devbase-full.yml@main`, теги релизов и полные SHA.
+При включённом `ci.zizmor` правило `unpinned-uses` требует полный SHA для внешних workflow. Замените `DEVBASE_SHA`
+ниже на проверенный SHA коммита DevBase, в котором уже есть поддержка прямых вызовов. Если синхронизированная
+версия её поддерживает, можно взять `base_source.commit` из `.devbase/manifest.json`. Впишите SHA прямо в `uses:`.
+
+```yaml
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    uses: kisev/devbase/.github/workflows/devbase-full.yml@DEVBASE_SHA
+```
+
+Сохраните пример в `.github/workflows/ci.yml`. Для других заданий DevBase используйте тот же репозиторий и ref.
+Проверьте план изменений, синхронизируйте файлы и запустите проверки:
 
 ```bash
-python3 ../devbase/scripts/devbase.py sync --project .
 task dev:sync -- --dry-run
 task dev:sync
 task dev:check
 task fast
 ```
 
-`task dev:sync` материализует пять управляемых workflow `.github/workflows/devbase-fast.yml`,
+### Локальные копии
+
+Если выбран `ci.github`, `task dev:sync` создаёт пять управляемых workflow `.github/workflows/devbase-fast.yml`,
 `devbase-pre-push.yml`, `devbase-full.yml`, `devbase-security.yml`, `devbase-docs-site.yml` и
 `.github/actions/devbase-setup/action.yml`. Это управляемые файлы; никогда не редактируйте их вручную.
 `.github/workflows/ci.yml` принадлежит проекту, никогда не создаётся и не изменяется sync и владеет триггерами.
@@ -156,7 +186,9 @@ jobs:
 `https://github.com/kisev/devbase.git` и полный 40/64-символьный commit в нижнем регистре, делает checkout точно этого
 commit в каталог `cache/temp` с ключом из URL и commit, проверяет `HEAD` и передаёт `--devbase <checkout>`
 в `dev:check` и `dev:sync`. Закреплённый CI sync — чистый no-op (`No changes`) либо падает fail-closed до записи при
-несовпадении commit/отпечатка или дрейфе; движок и хуки никогда не загружают base source.
+несовпадении commit/отпечатка или дрейфе. Удалённые задачи настройки получают выбранный ref явно; движок работает с
+переданной копией и сам не загружает `base_source`, а хуки работают офлайн с локальной конфигурацией и управляемым
+инструментом кэшем удалённой конфигурации lefthook.
 
 ## 4. Подключите необязательные security и docs-site workflow
 

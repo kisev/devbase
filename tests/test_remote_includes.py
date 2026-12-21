@@ -1,0 +1,273 @@
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "devbase.py"
+REMOTE_TASKFILE = ROOT / "remote" / "taskfile.yml"
+REMOTE_LEFTHOOK = ROOT / "remote" / "lefthook.yml"
+
+
+def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None):
+    merged_env = os.environ.copy()
+    merged_env.pop("DEVBASE_HOME", None)
+    if env:
+        merged_env.update(env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+        env=merged_env,
+        check=False,
+    )
+
+
+class RemoteIncludesTests(unittest.TestCase):
+    def test_remote_taskfile_exposes_setup_and_component_tasks(self):
+        text = REMOTE_TASKFILE.read_text(encoding="utf-8")
+        for task in (
+            "dev:setup:",
+            "dev:sync:",
+            "dev:check:",
+            "dev:gates:",
+            "dev:measure:",
+            "dev:check-core-sync-check:",
+            "dev:check-*:",
+            "< .devbase/taskfile.yml",
+        ):
+            self.assertIn(task, text)
+        self.assertIn("{{.TASKFILE | shellQuote}}", text)
+        self.assertNotIn("DEVBASE_REF", text)
+        self.assertIn("DEVBASE_SOURCE", text)
+        self.assertEqual(text.count('git -C "$src" fetch'), 1)
+        self.assertIn("--remote", text)
+        self.assertIn("{{.ROOT_DIR}}", text)
+        self.assertNotIn('source = "../devbase"', text)
+
+    def test_remote_lefthook_guards_component_jobs(self):
+        text = REMOTE_LEFTHOOK.read_text(encoding="utf-8")
+        self.assertIn("pre-commit:", text)
+        self.assertIn("component-enabled core.lefthook", text)
+        self.assertIn("component-enabled docs.markdownlint", text)
+        self.assertIn("component-enabled docs.mdformat", text)
+        self.assertIn("component-enabled python.ruff", text)
+        self.assertIn("component-enabled node.oxlint typescript.oxlint", text)
+        self.assertIn("if [ -f .devbase/devbase.py ]", text)
+        self.assertNotIn("remotes:", text)
+
+    def test_setup_creates_config_and_syncs_without_local_checkout(self):
+        with tempfile.TemporaryDirectory(prefix="devbase-remote-setup-") as raw:
+            project = Path(raw) / "project"
+            project.mkdir()
+            proc = run_cli("setup", "--project", str(project), "--devbase", str(ROOT), "--remote")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
+            self.assertNotIn("source", config["devbase"])
+            self.assertEqual(config["devbase"]["profiles"], ["core"])
+            manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["schema_version"], 3)
+            self.assertEqual(manifest["base_source"]["url"], "https://github.com/kisev/devbase.git")
+            self.assertTrue((project / ".devbase/devbase.py").is_file())
+            self.assertTrue((project / ".devbase/taskfile.yml").is_file())
+            self.assertFalse((project / "devbase").exists())
+
+            check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.assertIn("OK", check.stdout)
+
+            enabled = run_cli("component-enabled", "--project", str(project), "core.lefthook")
+            self.assertEqual(enabled.returncode, 0)
+            disabled = run_cli("component-enabled", "--project", str(project), "docs.mdformat")
+            self.assertEqual(disabled.returncode, 1)
+
+    def test_remote_check_ignores_upstream_only_changes(self):
+        with tempfile.TemporaryDirectory(prefix="devbase-remote-float-") as raw:
+            project = Path(raw) / "project"
+            project.mkdir()
+            proc = run_cli("setup", "--project", str(project), "--devbase", str(ROOT), "--remote")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            manifest_path = project / ".devbase/manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["base_fingerprint"] = "0" * 64
+            for entry in manifest["files"].values():
+                entry["source"] = "stale/source"
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.assertIn("OK", check.stdout)
+
+            managed = project / ".devbase/devbase.py"
+            managed.write_text(
+                managed.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8"
+            )
+            drift = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
+            self.assertNotEqual(drift.returncode, 0)
+            self.assertIn("MODIFIED .devbase/devbase.py", drift.stdout)
+
+
+class GitConsumerTests(unittest.TestCase):
+    """Use native includes with an isolated Git transport and tool caches."""
+
+    def run_tool(self, *args, fail=False, cwd=None):
+        if args[0] == "task" and getattr(self, "loopback", False):
+            args = ("task", "--insecure", *args[1:])
+        result = subprocess.run(
+            args, cwd=cwd or self.project, env=self.env, text=True, capture_output=True, timeout=30
+        )
+        self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
+        return result.stdout.strip()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.base = root / "upstream"
+        self.project = root / "consumer"
+        self.project.mkdir()
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(root),
+            "XDG_CACHE_HOME": str(root / "cache"),
+            "TMPDIR": str(root),
+            "GIT_ALLOW_PROTOCOL": "file",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{self.base.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://github.com/kisev/devbase.git",
+            "GIT_AUTHOR_NAME": "Fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.org",
+            "GIT_COMMITTER_NAME": "Fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.org",
+        }
+        self.run_tool("git", "init", "-qb", "main")
+        for directory in ("remote", "scripts", "templates", "stacks", "packs", "core"):
+            shutil.copytree(
+                ROOT / directory,
+                self.base / directory,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
+        self.run_tool("git", "init", "-qb", "main", cwd=self.base)
+        self.run_tool("git", "add", ".", cwd=self.base)
+        self.run_tool("git", "commit", "-qm", "test: create fixture", cwd=self.base)
+        self.sha = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+        self.run_tool("git", "tag", "1.0.0", cwd=self.base)
+        with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
+            out.write("\nNew upstream revision\n")
+        self.run_tool("git", "commit", "-qam", "test: advance main", cwd=self.base)
+        self.main = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+
+    def include(self, ref="main", extra="", raw=None):
+        snippets = (ROOT / "README.md").read_text().split("```yaml\n")
+        taskfile, hooks = [snippet.split("```")[0] for snippet in snippets[1:3]]
+        if raw:
+            taskfile = taskfile.replace(
+                "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main", raw
+            )
+            hooks = "extends: [.devbase/lefthook.yml]\n"
+        (self.project / "taskfile.yml").write_text(
+            taskfile.replace("ref=main", f"ref={ref}") + extra
+        )
+        (self.project / "lefthook.yml").write_text(hooks.replace("ref: main", f"ref: {ref}"))
+        self.run_tool("task", "-y", "dev:setup")
+        self.run_tool("lefthook", "install")
+        self.assertTrue((self.project / ".git/hooks/pre-commit").is_file())
+        self.assertFalse(list(self.project.parent.glob("devbase.*")))
+        self.run_tool("task", "dev:gates")
+        return json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
+            "commit"
+        ]
+
+    def test_readme(self):
+        self.assertEqual(self.include(), self.main)
+        for tier in ("fast", "pre-push", "full"):
+            self.run_tool("task", tier)
+        (self.project / "sample.py").write_text("x=1  \n")
+        self.run_tool("git", "add", "sample.py")
+        self.run_tool("lefthook", "run", "pre-commit", fail=True)
+        (self.project / "sample.py").write_text("x=1\n")
+        self.run_tool("git", "add", "sample.py")
+        self.run_tool("lefthook", "run", "pre-commit")
+        self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
+        self.assertEqual(self.run_tool("task", "dev:sync"), "No changes")
+        self.run_tool("task", "dev:check")
+        del self.env["CI"], self.env["DEVBASE_SOURCE"]
+        with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
+            out.write("\nNext license revision\n")
+        self.run_tool("git", "commit", "-qam", "test: update license", cwd=self.base)
+        self.run_tool("task", "dev:check")
+        self.assertNotIn("Next license revision", (self.project / "LICENSE").read_text())
+        config = self.project / ".devbase/config.toml"
+        config.write_text(config.read_text().replace("Project Owner", "New Owner"))
+        self.assertIn(
+            "OUTDATED .devbase/config.toml", self.run_tool("task", "dev:check", fail=True)
+        )
+        self.run_tool("task", "full", fail=True)
+        self.run_tool("task", "dev:sync")
+        self.assertIn("New Owner", (self.project / "LICENSE").read_text())
+        self.assertIn("Next license revision", (self.project / "LICENSE").read_text())
+
+    def test_existing(self):
+        config = self.project / ".devbase/config.toml"
+        config.parent.mkdir()
+        config.write_text(
+            '[devbase]\ncomponents = ["python.ruff"]\n[license]\ncopyright_holder = "Example"\ncopyright_year = "2026"\n'
+        )
+        extra = "tasks:\n  fast:\n    cmds: [echo mine]\n  test:\n    cmds: [echo tested]\n"
+        self.assertEqual(self.include("1.0.0", extra), self.sha)
+        gates = self.project / ".devbase/gates.toml"
+        gates.write_text(gates.read_text().replace("full = [", 'full = ["test", '))
+        before = gates.read_bytes()
+        self.run_tool("task", "dev:setup")
+        self.assertEqual(gates.read_bytes(), before)
+        self.assertEqual(self.run_tool("task", "fast"), "mine")
+        self.assertIn("tested", self.run_tool("task", "full"))
+        (self.project / "sample.py").write_text("x=1\n")
+        self.run_tool("git", "add", "sample.py")
+        self.run_tool("lefthook", "run", "pre-commit", fail=True)
+        self.run_tool("task", "dev:fast", fail=True)
+        self.run_tool("task", "dev:sync", "--", "--devbase", self.base, fail=True)
+        self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
+        for task in ("dev:sync", "dev:check"):
+            self.run_tool("task", task, fail=True)
+        self.assertEqual(
+            json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
+                "commit"
+            ],
+            self.sha,
+        )
+
+    def test_sha(self):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+
+            def do_GET(self):
+                self.do_HEAD()
+                self.wfile.write(REMOTE_TASKFILE.read_bytes())
+
+        with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                self.loopback = True
+                raw = f"http://127.0.0.1:{server.server_port}/kisev/devbase/{self.sha}/remote/taskfile.yml"
+                self.assertEqual(self.include(raw=raw), self.sha)
+                self.run_tool("task", "dev:check")
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    unittest.main()

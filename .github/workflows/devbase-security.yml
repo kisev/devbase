@@ -23,32 +23,36 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup DevBase
-        uses: ./.github/actions/devbase-setup  # zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support
+        uses: $/.github/actions/devbase-setup
       - name: Verify optional security profile prerequisite
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import json
           import re
           import sys
           from pathlib import Path
 
-          required_tasks = (
-              "dev:check-security-secrets",
-              "dev:check-security-vulnerabilities",
-          )
+          required_tasks = {
+              "dev:check-security-secrets": "security.secrets",
+              "dev:check-security-vulnerabilities": "security.vulnerabilities",
+          }
+          components = json.loads(Path(".devbase/manifest.json").read_text())["components"]
+          if not isinstance(components, list):
+              raise SystemExit("Invalid DevBase manifest components")
           taskfile = Path(".devbase/taskfile.yml")
           text = taskfile.read_text(encoding="utf-8") if taskfile.is_file() else ""
           missing = [
               name
-              for name in required_tasks
-              if re.search(rf"(?m)^  {re.escape(name)}:\s*$", text) is None
+              for name, component in required_tasks.items()
+              if component not in components or re.search(rf"(?m)^  {re.escape(name)}:\s*$", text) is None
           ]
           if missing:
               print(
                   "error: optional security profile prerequisite is missing: "
                   + ", ".join(missing)
-                  + " were not found in .devbase/taskfile.yml; "
+                  + " require selected components and generated tasks in .devbase/taskfile.yml; "
                   + "select the optional security profile and run task dev:sync",
                   file=sys.stderr,
               )

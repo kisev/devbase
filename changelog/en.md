@@ -36,6 +36,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- GitHub.com callers can reuse the published workflows without local copies. Setup follows the called revision
+  and exports the verified project base. The full gate provisions Trivy when vulnerability checks are selected.
+- Remote setup initializes missing gates and preserves existing tasks. The include selects the fetched ref.
+  Floating checks detect local configuration changes even when `main` advances.
 - Documentation is organized by Diátaxis in English and Russian with language-switch links, shared fenced blocks and
   offline docs tests.
 - DevBase dogfoods its component selection with root configuration and `LICENSE` materialized as managed files recorded

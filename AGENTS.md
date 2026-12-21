@@ -5,6 +5,23 @@ Instructions for agents working in the DevBase repository.
 - Write OpenSpec artifacts, code, comments and commit messages in **English**. Talk to the operator in Russian.
 - **No secrets** in files, fixtures, examples, logs or commits. Secrets belong only in environment variables and must
   never be printed into chat.
+- Consumers adopt DevBase through remote GitHub includes: root `taskfile.yml` includes
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, root `lefthook.yml` uses
+  `remotes` (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs: [remote/lefthook.yml]`), and
+  `task dev:setup` obtains the selected ref temporarily and syncs the project. The default ref is `main`; release tags
+  become normal after a release, and a full commit SHA is optional. No local DevBase checkout, symlink or `source` path
+  is required; `.devbase/config.toml` `source` is optional (local self-hosted DevBase uses `source = "."`), and
+  `DEVBASE_SOURCE` is an optional test/offline/DevBase-development override and the verified checkout in CI.
+  Task reads the include URL. Use a matching release tag for both Git includes. For SHA pins use
+  `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and after setup
+  `extends: [.devbase/lefthook.yml]`. Setup creates missing gate mappings. Project tasks override the `fast`,
+  `pre-push` and `full` aliases. The `dev:check-*` wildcard delegates to the synced Taskfile for selected checks.
+  Floating checks verify `config_fingerprint`, `check_keys` and managed files. Remote tasks fetch the selected ref
+  temporarily and pass `--remote`; floating `main` checks still detect modified/missing managed files without failing
+  solely because upstream advanced, explicit `dev:sync` applies updates, and pinned CI sync stays a clean no-op or
+  fails closed. The engine operates on a supplied checkout without fetching `base_source` itself; hooks are
+  deterministic, file-scoped and offline against local config with tool-managed remote include caches and skip
+  unselected components.
 - **OpenSpec is required**: every behavior change goes through `openspec/changes/<name>/` with delta specs, design
   (for shared behavior), tasks and `openspec validate --all` passing. Read `openspec/config.yaml` and the change
   artifacts before editing. Before archiving or declaring a change ready, agents SHOULD run the advisory
@@ -16,12 +33,14 @@ Instructions for agents working in the DevBase repository.
   or archive a change without an explicit operator command.
 - Do **not** commit, archive a change, push or rewrite history without an explicit operator command.
 - Follow **Conventional Commits 1.0.0** for every subsequent commit in DevBase and in projects generated or run via
-  DevBase: `<type>[optional scope]: <description>` with type `feat`, `fix`, `docs`, `style`, `refactor`, `perf`,
-  `test`, `build`, `ci`, `chore` or `revert`; concise imperative English description; optional body/footer; `!` and/or
-  `BREAKING CHANGE:` footer for breaking changes; no secrets. Existing history is never rewritten. Consuming projects
-  inherit the rule by copying `templates/planning-rules/commits.md` and generated projects through composed agent
-  instructions. This is a documented convention, not a new required gate, hook or tool; commits remain
-  explicit-operator-command only.
+  DevBase: `<type>[optional scope]: <description>`.
+  - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+  - Use a concise imperative English description with optional body/footer.
+  - Mark breaking changes with `!` and/or a `BREAKING CHANGE:` footer.
+  - Include no secrets. Existing history is never rewritten.
+- Consuming projects inherit the commit rule by copying `templates/planning-rules/commits.md`. Generated projects inherit
+  it through composed agent instructions. This is a documented convention, not a new required gate, hook or tool.
+  Commits remain explicit-operator-command only.
 - Maintain a **multilingual changelog** in DevBase and in projects generated or run via DevBase: top-level
   `changelog/en.md` and `changelog/ru.md` with language-switch links, plus root `CHANGELOG.md` as a language chooser
   linking both (like `docs/README.md`); new locales add `changelog/<locale>.md` with language-switch links and a chooser
@@ -61,6 +80,12 @@ Instructions for agents working in the DevBase repository.
   requires a pre-populated module cache and local database via `-db` or mirror; an unreachable database is a failure).
   Full per-stack checks, tiers, hooks, pins, backends, licenses and guidance live in `docs/en/reference/stacks.md` and
   `docs/ru/reference/stacks.md`.
+- GitHub.com consumers can exclude `ci.github` and call the published workflows directly. GitHub supports
+  `main` and tags, while `ci.zizmor` requires a full commit SHA for external `uses:`. Only DevBase sets top-level
+  `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup` at the called revision.
+  Keep `.github/actionlint.yaml` scoped to the five published workflows and the exact unsupported syntax.
+  Consumers retain local `./` setup by default. In CI, `DEVBASE_SOURCE` binds check and sync to the verified
+  manifest checkout. Provision the Trivy cache in each job that needs it and check effective security components.
 - Optional `ci` profile: `ci` is an additive preset over `ci.actionlint`, `ci.zizmor` and `ci.github` registered in the
   centralized catalog in `scripts/devbase.py` (no declarative `profile.toml`/component fragments); components are
   individually selectable/excludable and unselected ones materialize nothing. `stacks/ci/checks.toml` declares mandatory
@@ -89,7 +114,8 @@ Instructions for agents working in the DevBase repository.
   out exactly that commit into a cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes
   `--devbase <checkout>` to `dev:check`/`dev:sync`; missing/legacy/malformed provenance fails closed, pinned CI sync
   prints exactly `No changes` or fails closed before writes on commit/fingerprint mismatch or drift, setup never
-  auto-syncs, and the engine/hooks never fetch. `devbase-security.yml` consumes the separate optional security profile's
+  auto-syncs, remote setup tasks acquire the selected ref explicitly, and hooks run offline with tool-managed remote
+  include caches. `devbase-security.yml` consumes the separate optional security profile's
   generated tasks `dev:check-security-secrets` (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy
   `0.77.0`), fails closed when they/the profile are absent, provisions `.cache/trivy`/`TRIVY_CACHE_DIR` online in a
   separate step then scans offline, prints no secret values, and never replaces/duplicates `core.license-policy`.
@@ -174,8 +200,9 @@ Instructions for agents working in the DevBase repository.
 - Do not modify `vibe`, `gitlaw`, `skills` or other consuming repositories from here; DevBase is the template source.
   Their adoption and deviations belong in their own OpenSpec changes. `vibe` adoption is a separate change gated by
   the readiness gate in `docs/en/explanation/governance.md` and `docs/ru/explanation/governance.md`.
-- Keep `scripts/devbase.py` Python standard-library only; hooks and sync must work offline against a local checkout.
-  The license pack CLI `packs/licenses/license_policy.py` is likewise standard-library only and offline.
+- Keep `scripts/devbase.py` Python standard-library only; the engine operates offline on a supplied checkout (remote
+  tasks acquire the selected ref explicitly), and hooks work offline against local config. The license pack CLI
+  `packs/licenses/license_policy.py` is likewise standard-library only and offline.
 - Documentation is localized under `docs/en/` and `docs/ru/` using the Diátaxis structure (`tutorials/`, `how-to/`,
   `reference/`, `explanation/`), with a language-switch link between every page and its counterpart. New locales use
   `docs/<locale>/` with the same structure. Keep runnable examples in sync between locales; OpenSpec artifacts, code,
@@ -190,9 +217,12 @@ Instructions for agents working in the DevBase repository.
   and the skill adds no profile, component, sync destination, tool pin or commit hook.
 - Update docs/examples when behavior changes; keep English/Russian pages, indexes, language-switch links and fenced
   blocks in sync (including `docs/en/reference/skill.md`, `docs/ru/reference/skill.md`, `docs/en/reference/stacks.md`
-  and `docs/ru/reference/stacks.md`), and prove documented examples and fixtures with offline tests without network use
-  or secrets. Offline stack fixtures never invoke `govulncheck` or depend on network tools.
-- Verify before marking tasks done: relevant unit tests, `task fast`, `task pre-push`, and `task full` for merge-ready
-  work; `task hooks` installs DevBase's local lefthook hooks; `openspec validate --all` validates specs. As an advisory
-  pre-archive review, run `openspec-verify-change` (`opsx verify`) and fix CRITICAL findings; it complements and never
-  replaces the required checks or explicit operator approval.
+  and `docs/ru/reference/stacks.md`), document remote includes, the `dev:setup` task and the no-local-checkout
+  requirement consistently, and prove documented examples and fixtures with offline tests without network use or
+  secrets. Offline stack fixtures never invoke `govulncheck` or depend on network tools.
+- Verify before marking tasks done: relevant unit tests, `task fast`, `task pre-push` and `task full` for merge-ready
+  work.
+- `task hooks` installs DevBase's local lefthook hooks. `openspec validate --all` validates specs.
+- As an advisory pre-archive review, run `openspec-verify-change` (`opsx verify`) and fix CRITICAL findings. It
+  complements and never replaces the required checks or explicit operator approval. Verify does not replace tests,
+  `task fast`, `task pre-push`, `task full` or `openspec validate --all`.

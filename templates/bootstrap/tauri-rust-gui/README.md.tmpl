@@ -1,7 +1,8 @@
 # @@PROJECT_NAME@@
 
-Tauri 2 Rust desktop GUI starter with a minimal TypeScript + Vite frontend, bootstrapped with DevBase from the local
-source `@@DEVBASE_SOURCE@@`.
+Tauri 2 Rust desktop GUI starter with a minimal TypeScript + Vite frontend, bootstrapped with DevBase. The root
+Taskfile includes shared DevBase tasks remotely from GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref
+by default; replace the ref with a release tag or commit SHA to pin it.
 
 Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
 materialized as `LICENSE` by the `core.license` component.
@@ -23,12 +24,10 @@ materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-Run the local DevBase source entrypoint once to materialize the managed taskfile and files (the root Taskfile includes
-`.devbase/taskfile.yml` locally), then verify and sync with the Taskfile wrappers:
+Run the setup and sync wrappers to materialize the managed taskfile and files; no local DevBase checkout is required:
 
 ```bash
-DEVBASE_SOURCE="@@DEVBASE_SOURCE@@"
-python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .
+task dev:setup
 task dev:sync -- --dry-run
 task dev:sync
 npm ci
@@ -36,12 +35,13 @@ task dev:check
 npm run tauri -- dev
 ```
 
-`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` and `task dev:check` use the
-materialized taskfile: sync materializes DevBase-managed files for the selected `core`, `ci`, `rust` and `typescript`
-profiles from the local DevBase checkout without network access, including root `.devbase/` fragments, `LICENSE`,
-`.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`, `.oxlintrc.json`, `.oxfmtrc.json`,
-`.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml`; check verifies managed files and
-drift. Never hand-edit managed files; change DevBase or project configuration and re-sync.
+`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
+previews managed files without writing. `task dev:sync` and `task dev:check` obtain the configured DevBase ref
+temporarily and materialize DevBase-managed files for the selected `core`, `ci`, `rust` and `typescript` profiles,
+including root `.devbase/` fragments, `LICENSE`, `.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`,
+`.oxlintrc.json`, `.oxfmtrc.json`, `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml`;
+check verifies managed files and drift. Never hand-edit managed files; change DevBase or project configuration and
+re-sync.
 
 ## Tauri 2 development, build and signing
 

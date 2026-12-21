@@ -173,7 +173,6 @@ ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 SECRET_PATTERNS = [
     ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
@@ -463,7 +462,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
                 assert_no_secrets(self, path, text)
 
             config = tomllib.loads(read(first / ".devbase/config.toml"))
-            self.assertEqual(config["devbase"]["source"], str(ROOT))
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["license"]["copyright_holder"], HOLDER)
             self.assertEqual(config["license"]["copyright_year"], YEAR)
             self.assertIn(PROJECT_NAME, read(first / "pyproject.toml"))
@@ -478,7 +477,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
             self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "python"])
             self.assertEqual(config["devbase"]["components"], [])
             self.assertEqual(config["devbase"]["exclude_components"], ["python.pytest"])
-            self.assertEqual(config["devbase"]["source"], str(ROOT))
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["devbase"]["extensions"], [])
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], HOLDER)
@@ -515,9 +514,13 @@ class PythonTemplateRenderTests(unittest.TestCase):
                 self.assertIn(mapped, gates["full"])
 
             taskfile = read(project / "taskfile.yml")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
-            for forbidden in ("remotes:", "http://", "https://", "commitlint", "commit-msg"):
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
+            for forbidden in ("remotes:", "commitlint", "commit-msg"):
                 self.assertNotIn(forbidden, taskfile.lower())
             self.assertIn(
                 "python3 -m unittest discover -s tests -v",
@@ -759,7 +762,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
             self.render_python(project)
             for relative, root_keys in {
                 "taskfile.yml": ("version", "includes", "tasks"),
-                "lefthook.yml": ("extends",),
+                "lefthook.yml": ("remotes",),
                 ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
             }.items():
                 with self.subTest(yaml=relative):
@@ -793,18 +796,17 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
     def devbase_cli(
         self, command: str, project: Path, *extra: str
     ) -> subprocess.CompletedProcess[str]:
-        return run_command(
-            [
-                sys.executable,
-                str(DEVBASE),
-                command,
-                "--project",
-                str(project),
-                *extra,
-            ],
-            project,
-            offline_env(),
-        )
+        args = [
+            sys.executable,
+            str(DEVBASE),
+            command,
+            "--project",
+            str(project),
+            *extra,
+        ]
+        if "--devbase" not in extra:
+            args.extend(["--devbase", str(ROOT), "--remote"])
+        return run_command(args, project, offline_env())
 
     def test_isolated_sync_check_gates_fixture_is_idempotent_and_offline(self) -> None:
         self.assertTrue(BOOTSTRAP.is_file())
@@ -817,9 +819,9 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
             self.render_python(project)
             initial = snapshot_tree(project)
             self.assertEqual(set(initial), RENDERED_DESTINATIONS)
-            self.assertEqual(
-                tomllib.loads(read(project / ".devbase/config.toml"))["devbase"]["source"],
-                str(ROOT),
+            self.assertNotIn(
+                "source",
+                tomllib.loads(read(project / ".devbase/config.toml"))["devbase"],
             )
 
             sync = self.devbase_cli("sync", project)

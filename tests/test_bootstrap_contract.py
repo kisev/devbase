@@ -807,7 +807,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertEqual(config["devbase"]["profiles"], ["core", "ci"])
             self.assertEqual(config["devbase"]["components"], [])
             self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertEqual(config["devbase"]["source"], LONG_SOURCE)
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["devbase"]["extensions"], [])
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
@@ -849,6 +849,11 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 (COMMON / ".devbase/config.toml.tmpl").read_text(encoding="utf-8")
             )
             self.assertEqual(raw_config["devbase"]["profiles"], ["core", "ci"])
+            self.assertNotIn("source", raw_config["devbase"])
+            self.assertNotIn(
+                "source =",
+                (COMMON / ".devbase/config.toml.tmpl").read_text(encoding="utf-8"),
+            )
             raw_gates = tomllib.loads(
                 (COMMON / ".devbase/gates.toml.tmpl").read_text(encoding="utf-8")
             )
@@ -859,11 +864,13 @@ class CommonSkeletonContractTests(unittest.TestCase):
             root = Path(tmp)
             project = self._render_common(root)
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
-            self.assertNotIn("http://", taskfile)
-            self.assertNotIn("https://", taskfile)
             self.assertNotIn("core.secrets", taskfile)
             self.assertNotIn("core.vulnerabilities", taskfile)
             self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
@@ -895,11 +902,13 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 self.assertNotIn(commit_gate, taskfile.lower())
 
             lefthook = (project / "lefthook.yml").read_text(encoding="utf-8")
-            self.assertIn("extends:", lefthook)
-            self.assertIn("- .devbase/lefthook.yml", lefthook)
-            self.assertNotIn("remotes:", lefthook)
-            self.assertNotIn("http://", lefthook)
-            self.assertNotIn("https://", lefthook)
+            self.assertIn("remotes:", lefthook)
+            self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
+            self.assertIn("ref: main", lefthook)
+            self.assertIn("configs:", lefthook)
+            self.assertIn("- remote/lefthook.yml", lefthook)
+            self.assertNotIn("extends:", lefthook)
+            self.assertNotIn(".devbase/lefthook.yml", lefthook)
             self.assertNotIn("commit-msg", lefthook)
             self.assertNotIn("commitlint", lefthook.lower())
 
@@ -950,7 +959,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     tomllib.loads((COMMON / raw).read_text(encoding="utf-8"))
             yaml_paths = {
                 project / "taskfile.yml": ("version", "includes", "tasks"),
-                project / "lefthook.yml": ("extends",),
+                project / "lefthook.yml": ("remotes",),
                 project / ".github/workflows/ci.yml": (
                     "name",
                     "on",
@@ -963,7 +972,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     assert_yaml_structure(self, path, root_keys)
             raw_yaml = {
                 COMMON / "taskfile.yml.tmpl": ("version", "includes", "tasks"),
-                COMMON / "lefthook.yml.tmpl": ("extends",),
+                COMMON / "lefthook.yml.tmpl": ("remotes",),
                 COMMON / ".github/workflows/ci.yml.tmpl": (
                     "name",
                     "on",
@@ -987,8 +996,10 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertIn("(../en/README.md)", ru)
             self.assertIn("sample-project", en)
             self.assertIn("sample-project", ru)
-            self.assertIn(LONG_SOURCE, en)
-            self.assertIn(LONG_SOURCE, ru)
+            for doc in (en, ru):
+                self.assertIn("https://github.com/kisev/devbase.git", doc)
+                self.assertIn("task dev:setup", doc)
+                self.assertIn("dev:sync", doc)
             for path, text in ((en_path, en), (ru_path, ru)):
                 for line in text.splitlines():
                     self.assertLessEqual(len(line), 120, f"long rendered line in {path}: {line}")
@@ -1061,8 +1072,13 @@ class CommonSkeletonContractTests(unittest.TestCase):
             "core.license-policy",
             "pre-push",
             "never `fast`",
+            "task dev:setup",
             "task dev:sync",
             "task dev:check",
+            "remote github",
+            "https://github.com/kisev/devbase.git",
+            "no local devbase checkout is required",
+            "temporary setup fetch",
             "project-owned",
             ".github/workflows/ci.yml",
             "multilingual changelog",
@@ -1087,6 +1103,9 @@ class CommonSkeletonContractTests(unittest.TestCase):
         self.assertIn("not a new required gate", flat_core)
         self.assertIn("explicit operator command", flat_core)
         self.assertIn("CHANGELOG.md", core)
+        self.assertNotIn("@@DEVBASE_SOURCE@@", core)
+        self.assertNotIn("local devbase source", flat_core)
+        self.assertNotIn("remain in the local devbase checkout", flat_core)
         for token in re.findall(r"@@[^@\r\n]*@@", core):
             self.assertIn(
                 token,
@@ -1094,7 +1113,6 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     "@@PROJECT_NAME@@",
                     "@@COPYRIGHT_HOLDER@@",
                     "@@COPYRIGHT_YEAR@@",
-                    "@@DEVBASE_SOURCE@@",
                 },
             )
 
@@ -1109,6 +1127,9 @@ class CommonSkeletonContractTests(unittest.TestCase):
             assert_commit_rule(self, agents, project / "AGENTS.md")
             flat_agents = re.sub(r"\s+", " ", agents).lower()
             for needle in (
+                "task dev:setup",
+                "https://github.com/kisev/devbase.git",
+                "no local devbase checkout is required",
                 "multilingual changelog",
                 "changelog/en.md",
                 "changelog/ru.md",
@@ -1120,6 +1141,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 "new required gate",
             ):
                 self.assertIn(needle, flat_agents, f"rendered AGENTS.md missing {needle!r}")
+            self.assertNotIn("@@DEVBASE_SOURCE@@", agents)
+            self.assertNotIn("local devbase source", flat_agents)
 
             source = root / "custom-source"
             make_actual_common_source(
@@ -1233,7 +1256,6 @@ class BootstrapSafetyScanTests(unittest.TestCase):
             "@@PROJECT_NAME@@",
             "@@COPYRIGHT_HOLDER@@",
             "@@COPYRIGHT_YEAR@@",
-            "@@DEVBASE_SOURCE@@",
         }
         paths = sorted(path for path in COMMON.rglob("*") if path.is_file())
         paths.append(CORE_AGENT)

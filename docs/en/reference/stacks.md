@@ -19,7 +19,6 @@ hooks:
 profiles = ["core", "typescript"]
 components = []
 exclude_components = ["typescript.vitest"]
-source = "../devbase"
 extensions = []
 ```
 

@@ -27,9 +27,11 @@ directory; external
 `shellcheck` and `pyflakes` integrations are explicitly disabled. The `actionlint` and `zizmor` tools are required while
 their components are selected and cannot be excluded through `overrides.excluded_tools`.
 
-Hook snippets are deterministic, file-scoped and offline; they pass only staged files and contain no remote include,
-network command or generative LLM/OCR review. `ghalint` is optional guidance only: it is not primary, shipped, pinned,
-generated as a task or invoked by a workflow job, and it never replaces or supplements `actionlint` or `zizmor`.
+Hook snippets are deterministic, file-scoped and offline; they pass only staged files and contain no network command or
+generative LLM/OCR review. Consumers reach shared jobs through the remote lefthook config (`configs: [remote/lefthook.yml]`
+on `https://github.com/kisev/devbase.git`), whose jobs check selected components before running and skip unselected
+tools. `ghalint` is optional guidance only: it is not primary, shipped, pinned, generated as a task or invoked by a
+workflow job, and it never replaces or supplements `actionlint` or `zizmor`.
 
 ## Pins, backends and licenses
 
@@ -44,6 +46,19 @@ permissive allow tier. No `bun`, VitePress or `ghalint` core pin exists.
 `[profile_tools]` maps `ci = ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"]`. Consuming projects mirror the exact
 keys and versions in their project-owned `mise.toml`; clean installation and binary starts are recorded in the baseline
 evidence alongside the offline CI fixtures.
+
+## Native GitHub.com workflows
+
+A project can call `kisev/devbase/.github/workflows/devbase-full.yml@main` directly. All five workflows accept
+the same ref forms. GitHub supports branches and tags, while the selected `ci.zizmor` check requires a full
+commit SHA for external `uses:` references. Set `exclude_components = ["ci.github"]` to keep the CI checks
+without copying workflows or setup into the project.
+
+DevBase alone sets top-level `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup`.
+GitHub.com resolves this [self-repository reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses)
+at the running workflow commit. Checkout still targets the caller. DevBase's `.github/actionlint.yaml` handles
+only actionlint 1.7.12's missing-ref diagnostic for this exact path in the five published workflows.
+Local copies use the workspace action, including on GitHub Enterprise Server.
 
 ## Managed workflows and caller boundary
 
@@ -68,7 +83,7 @@ action references use `./.github/actions/devbase-setup` with the
 
 `.github/workflows/ci.yml` is project-owned and never a template or managed destination: sync never creates, writes or
 removes it, and excluding `ci.github` leaves the caller untouched. The caller owns project triggers such as
-`pull_request`, `push` to `main` and `workflow_dispatch` and calls the local managed reusable workflows. Managed
+`pull_request`, `push` to `main` and `workflow_dispatch` and can call remote or local workflows. Managed
 `devbase-*.yml` workflows and the `devbase-setup` composite action are materialized outputs and must never be
 hand-edited; change the DevBase template and run the explicit `task dev:sync` update flow instead. Consumers may pin
 DevBase reusable workflows and the composite action by full commit SHA; consumer SHA pinning remains supported and must
@@ -78,8 +93,12 @@ weaken required gates.
 ## Base-source setup contract
 
 The composite action `.github/actions/devbase-setup/action.yml` installs mise and the selected toolchain through pinned
-`jdx/mise-action` and then checks out the pinned public DevBase base commit. It is the only CI step that fetches the base
-source; the standard-library engine and all hooks stay offline.
+`jdx/mise-action` and then checks out the pinned public DevBase base commit. In CI it is the only step that fetches the
+base source; locally, the remote Taskfile include
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire the
+selected ref temporarily (default `main`; release tags become normal after a release, and a full commit SHA is
+optional). The standard-library engine operates on a supplied checkout without fetching `base_source` itself, and hooks
+run offline against local config with lefthook's tool-managed remote config cache.
 
 1. It reads `.devbase/manifest.json` with standard-library Python, requires manifest `schema_version = 3` and a `base_source`
    object, validates that `base_source.url` is exactly the canonical public HTTPS URL
@@ -103,16 +122,18 @@ source; the standard-library engine and all hooks stay offline.
    auto-updates provenance and prints no secret values; only mise tool installation may use the automatic local GitHub
    token.
 
-An offline manifest-only check without the supplied base checkout remains rejected because it cannot recompute the
-fingerprint. Network access for base-source checkout happens only in this setup step, with optional Trivy database
-provisioning in the security workflow as the other explicit online boundary.
+After verifying `HEAD`, setup exports `DEVBASE_SOURCE` for subsequent remote tasks. In CI they reuse the verified
+checkout for strict checks even if the workflow ref changes. A manifest alone cannot verify the fingerprint.
+Task and lefthook may download their remote includes separately.
 
 ## Security workflow boundary
 
 `devbase-security.yml` consumes the optional security profile's generated tasks `dev:check-security-secrets`
 (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy `0.77.0`) from the separate security pack. It first
-checks for both tasks in `.devbase/taskfile.yml` and fails closed with a clear prerequisite message when the optional
-security profile is not selected or the tasks are absent; it never silently skips the stage or reports a false green.
+checks for both `security.secrets` and `security.vulnerabilities` in the verified manifest and both tasks in
+`.devbase/taskfile.yml`. Any missing prerequisite fails the job before provisioning. Each full job with
+`security.vulnerabilities` selected provisions its own database under `$RUNNER_TEMP/devbase-trivy` and exports
+`TRIVY_CACHE_DIR` before running the complete gate and measurements.
 
 The workflow restores `.cache/trivy` with `actions/cache`, provisions the vulnerability database online in a separate
 explicit step with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` where `TRIVY_CACHE_DIR` is
@@ -140,12 +161,14 @@ sync.
 ## Release and tag policy
 
 - Publish immutable full `major.minor.patch` tags only after a green `full` gate run on the exact commit.
-- Move the `major.minor` tag on each patch release; `main` is the latest development state; release tags have no `v`
+- Move the `major.minor` tag on each patch release. `main` is the latest development state. Release tags have no `v`
   prefix.
-- Consumers may pin DevBase reusable workflows and the composite action by full commit SHA; consumer SHA pinning remains
-  supported and must not weaken required CI gates.
+- The remote include default ref is `main`. Release tags become the normal released form after a release. A full
+  commit SHA is optional.
+- Consumers may pin DevBase reusable workflows and the composite action by full commit SHA. Consumer SHA pinning
+  remains supported and must not weaken required CI gates.
 - Releases follow a manual checklist by default. No automatic tag, release or publishing workflow is shipped unless an
-  explicit later change approves it; managed workflows contain no release/tag trigger or tag/publish command.
+  explicit later change approves it. Managed workflows contain no release/tag trigger or tag/publish command.
 
 See [Configure CI](../how-to/configure-ci.md), [Components](components.md), [Gates](gates.md),
 [Toolchain](toolchain.md) and [Manifest](manifest.md).

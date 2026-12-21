@@ -2,27 +2,26 @@
 
 **Language:** English | [Русский](../../ru/reference/baseline.md)
 
-Recorded on 2026-12-20 for the current DevBase tree. The foundation changes
+Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 (`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` and
 `openspec/changes/archive/2026-12-19-base-source`) and the nine optional-pack changes (`stack-expansion`, `ci-pack`,
 `security-pack`, `bootstrap`, `docs-site`, `tauri-rust-gui`, `devbase-skill`, `conventional-commits` and
-`multilingual-changelog`) are archived under `openspec/changes/archive/2026-12-20-*`; `openspec/changes/` has no
-active changes.
-`openspec/specs/` contains fourteen specs (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
-`licenses`, `planning-rules`, `profiles`, `security`, `skill`, `stacks`, `sync`, `tauri`);
-`openspec validate --all` reports `Totals: 14 passed, 0 failed (14 items)` with 0 warnings. Archiving was performed by
-explicit operator command; no commit or push was performed by this verification work, and commit or push require
-explicit operator approval. All required gates remain intact and `full` remains the mandatory merge gate.
+`multilingual-changelog`) are archived. The latest archives are
+`openspec/changes/archive/2026-12-21-remote-includes/` and `openspec/changes/archive/2026-12-21-native-ci-reuse/`.
+`openspec/specs/` contains fifteen specs (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
+`licenses`, `planning-rules`, `profiles`, `remote-includes`, `security`, `skill`, `stacks`, `sync`, `tauri`).
+After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
+`full` remains the mandatory merge gate.
 
 ## Environment, provenance and component selection
 
-- Repository git revision (diagnostic only): `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`.
+- Repository git revision (diagnostic only): `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`.
   `.devbase/manifest.json` uses `schema_version = 3` with `base_source` `url = "https://github.com/kisev/devbase.git"`
-  and full `commit = "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390"`, content-based
-  `base_fingerprint` `d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f` and diagnostic `base_revision`
-  `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`. The manifest `base_source` commit matches
+  and full `commit = "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c"`, content-based
+  `base_fingerprint` `a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512` and diagnostic `base_revision`
+  `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`. The manifest `base_source` commit matches
   `base_revision`; `task dev:sync` and `task dev:sync -- --dry-run` report `No changes`.
-- `.devbase/devbase.py` SHA-256 is `984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd`, identical to
+- `.devbase/devbase.py` SHA-256 is `dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455`, identical to
   `scripts/devbase.py`; `task dev:check` prints `OK` and `python3 .devbase/devbase.py gates --project .` prints `ok`.
 - DevBase dogfoods `profiles = ["core", "ci"]` with explicit components `docs.ryl`, `docs.tombi`,
   `docs.markdownlint`, `docs.mdformat`, `python.ruff` and `python.ty`, and local `source = "."`. Effective selected
@@ -69,8 +68,10 @@ explicit operator approval. All required gates remain intact and `full` remains 
 ### YAML migration pilot
 
 The `docs.ryl` component migrates YAML linting and formatting from `.yamllint.yml` to `.ryl.toml`. `ryl check .`
-exited `0` with the existing line-length warning on `.devbase/taskfile.yml` (`78:121`, `192 > 120 characters`), and
-`ryl format --check .` reported `38 files already formatted` with exit `0`.
+exited `0` with non-fatal line-length warnings in `remote/lefthook.yml` (`79:121`, `122 > 120 characters`),
+`remote/taskfile.yml` (`29:121`, `48:121`, `67:121`, `86:121`, `105:121`, `171:121`, `273:121`, `279:121`, `285:121`)
+and `.devbase/taskfile.yml` (`78:121`, `192 > 120 characters`), and `ryl format --check .` reported
+`40 files already formatted` with exit `0`.
 
 ## Clean toolchain install and binary starts
 
@@ -137,51 +138,68 @@ keeps them aligned and covers selected-binary startup.
   `"core.license-policy" = "dev:check-core-license-policy"`, `"ci.actionlint" = "dev:check-ci-actionlint"` and
   `"ci.zizmor" = "dev:check-ci-zizmor"`. No `license-policy` or security hook job exists in `.devbase/lefthook.yml`.
 
-## Final verification commands, exit codes and durations
+## Integration after review
 
-Run sequentially from the repository root on the final tree; all commands below exited `0` unless noted. Durations are
+`mise exec -- python3 scripts/devbase.py sync --project .` upgraded the engine for `@@CI_SETUP@@`.
+`mise exec -- task dev:sync` then printed `No changes`. Both exited `0`. Python 3.12.14 under mise
+discovered 360 tests after fixing dynamic imports. `python3 -m unittest tests.test_remote_includes -v`
+passed 7 tests in 18.437 s using local Git and loopback HTTP. No hosted Actions run was performed.
+
+| Command | Exit | Wall time | Result |
+| --- | --- | --- | --- |
+| `mise exec -- task fast` | 0 | 13392 ms | Includes actionlint and zizmor |
+| `mise exec -- task pre-push` | 0 | 176283 ms | `Ran 360 tests in 161.701s`, `OK` |
+| `mise exec -- task full` | 0 | 177132 ms | `Ran 360 tests in 162.293s`, `OK` |
+
+Both longer tiers ran `python3 -m unittest discover -s tests -p 'test_*.py' -v` and `openspec validate --all`.
+The first pre-push attempt exposed a missing `@@CI_SETUP@@` case in the test renderer. The table records the
+successful rerun after fixing it. External GitHub.com workflow calls require a full SHA with `ci.zizmor`.
+
+## Verification commands before review
+
+Run sequentially from the repository root before review. All commands below exited `0` unless noted. Durations are
 wall-clock milliseconds on this host and are intended for comparison.
 
 | Check | Command | Exit | Duration |
 | --- | --- | --- | --- |
-| sync dry-run | `task dev:sync -- --dry-run` | 0 | 217 ms |
-| DevBase check | `task dev:check` | 0 | 254 ms |
-| Gate validation | `python3 .devbase/devbase.py gates --project .` | 0 | 127 ms |
-| License policy | `task dev:check-core-license-policy` | 0 | 223 ms |
-| lefthook | `lefthook validate` | 0 | 12 ms |
-| CI actionlint task | `task dev:check-ci-actionlint` | 0 | 85 ms |
-| CI zizmor task | `task dev:check-ci-zizmor` | 0 | 380 ms |
-| actionlint direct | `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 42 ms |
-| zizmor direct | `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 327 ms |
+| sync dry-run | `task dev:sync -- --dry-run` | 0 | 201 ms |
+| DevBase check | `task dev:check` | 0 | 240 ms |
+| Gate validation | `python3 .devbase/devbase.py gates --project .` | 0 | 242 ms |
+| License policy | `task dev:check-core-license-policy` | 0 | 256 ms |
+| lefthook | `lefthook validate` | 0 | 17 ms |
+| CI actionlint task | `task dev:check-ci-actionlint` | 0 | 94 ms |
+| CI zizmor task | `task dev:check-ci-zizmor` | 0 | 386 ms |
+| actionlint direct | `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 43 ms |
+| zizmor direct | `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 337 ms |
 | YAML lint | `ryl check .` | 0 | 59 ms |
-| YAML format | `ryl format --check .` | 0 | 53 ms |
-| TOML lint | `tombi lint --offline .` | 0 | 303 ms |
-| TOML format | `tombi format --check --offline .` | 0 | 285 ms |
-| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 2735 ms |
-| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | 0 | 3674 ms |
-| Docs mdformat task | `task dev:check-docs-mdformat` | 0 | 4354 ms |
-| Python lint | `ruff check .` | 0 | 19 ms |
-| Python format | `ruff format --check .` | 0 | 27 ms |
-| Python types | `ty check .` | 0 | 128 ms |
-| OpenSpec | `openspec validate --all` | 0 | 788 ms |
-| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 115685 ms |
-| Fast tier | `task fast` | 0 | 8280 ms |
-| Pre-push tier | `task pre-push` | 0 | 127070 ms |
-| Full tier | `task full` | 0 | 109034 ms |
-| Measure | `task dev:measure` | 0 | 221285 ms |
+| YAML format | `ryl format --check .` | 0 | 60 ms |
+| TOML lint | `tombi lint --offline .` | 0 | 307 ms |
+| TOML format | `tombi format --check --offline .` | 0 | 316 ms |
+| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 2970 ms |
+| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | 0 | 4351 ms |
+| Docs mdformat task | `task dev:check-docs-mdformat` | 0 | 4482 ms |
+| Python lint | `ruff check .` | 0 | 34 ms |
+| Python format | `ruff format --check .` | 0 | 34 ms |
+| Python types | `ty check .` | 0 | 360 ms |
+| OpenSpec | `openspec validate --all` | 0 | 446 ms |
+| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 108777 ms |
+| Fast tier | `task fast` | 0 | 7934 ms |
+| Pre-push tier | `task pre-push` | 0 | 111412 ms |
+| Full tier | `task full` | 0 | 110796 ms |
+| Measure | `task dev:measure` | 0 | 231613 ms |
 
 Key outputs: `task dev:sync -- --dry-run` printed `No changes`; `task dev:check` and direct check printed `OK`;
 `gates --project .` printed `ok`; `task dev:check-core-license-policy` printed `OK no dependency manifests found`;
 `lefthook validate` printed `all good`; `actionlint` and `zizmor` printed no findings (`zizmor`
 `No findings to report. Good job! (5 ignored, 2 suppressed)`); `markdownlint-cli2` reported `0 issues in 0 files`;
-`mdformat --check` exited `0` with no findings; `ryl format` reported `38 files already formatted`; `tombi`
+`mdformat --check` exited `0` with no findings; `ryl format` reported `40 files already formatted`; `tombi`
 reported `28 files linted successfully` / `28 files did not need formatting`; `ruff format --check` reported
-`203 files already formatted`; `ty check .` reported `All checks passed!`; the full unit suite reported
-`Ran 349 tests in 115.446s` and `OK`; `openspec validate --all` reported
-`Totals: 14 passed, 0 failed (14 items)` for fourteen specs and no active changes with 0 warnings.
+`216 files already formatted`; `ty check .` reported `All checks passed!`; the full unit suite reported
+`Ran 353 tests in 108.538s` and `OK`; `openspec validate --all` reported
+`Totals: 15 passed, 0 failed (15 items)` for fourteen specs and the active `remote-includes` change with 0 warnings.
 
-`task dev:measure` reported machine-readable tier totals for the passing run: `fast` 7453 ms (13 tasks, all
-exit `0`), `pre-push` 106402 ms (16 tasks, all exit `0`) and `full` 107293 ms (16 tasks, all exit `0`).
+`task dev:measure` reported machine-readable tier totals for the passing run: `fast` 8298 ms (13 tasks, all
+exit `0`), `pre-push` 113056 ms (16 tasks, all exit `0`) and `full` 110876 ms (16 tasks, all exit `0`).
 
 ## Optional-pack verification evidence
 
@@ -365,6 +383,29 @@ exit `0`), `pre-push` 106402 ms (16 tasks, all exit `0`) and `full` 107293 ms (1
   fingerprint/commit/drift fail-closed pinned sync, explicit local sync, self-hosted `source = "."`, offline
   manifest-only rejection, CI setup checkout and no-fetch hooks. `tests/test_docs_examples.py` remains green
   including baseline, localized links, language switches, identical fenced blocks and no-secret checks.
+
+## Remote includes change evidence
+
+- Archived change `openspec/changes/archive/2026-12-21-remote-includes/` implements remote GitHub adoption through
+  `remote/taskfile.yml` and `remote/lefthook.yml`; consumer root `taskfile.yml` includes
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true` and root
+  `lefthook.yml` uses `remotes` (`git_url: https://github.com/kisev/devbase.git`, `ref: main`,
+  `configs: [remote/lefthook.yml]`). `task dev:setup`, `dev:sync`, `dev:check`, `dev:gates` and `dev:measure`
+  resolve the selected ref (`main` default, release tags or full commit SHA), fetch it into a temporary directory
+  unless optional `DEVBASE_SOURCE` is set, pass `--devbase <checkout>` with `--remote`, and leave no project-owned
+  DevBase checkout behind. Remote lefthook jobs check selected effective components via
+  `python3 .devbase/devbase.py component-enabled ...` and skip unselected components including `core.lefthook`;
+  hooks stay offline with tool-managed remote include caches. Floating `main` checks still report modified or
+  missing managed files and do not fail solely because upstream advanced; explicit `task dev:sync` updates managed
+  content and provenance. No local DevBase checkout, symlink or `source` path is required, and no new tool pin or
+  consuming-repository change was added.
+- Before review, `python3 -m unittest tests.test_remote_includes -v` exited `0`, `Ran 4 tests in 0.858s`,
+  `OK` (1005 ms). It covers remote taskfile task entries, default `main` ref, `DEVBASE_SOURCE`, `--remote` and
+  `USER_WORKING_DIR`, remote lefthook component guards, setup/config/sync/check/component-enabled without a local
+  checkout, and floating-main check behavior with modified-file drift detection.
+- Docs and skill snippet coverage for the remote adoption flow remains in `tests/test_docs_examples.py`
+  (34 tests) and `tests/test_devbase_skill.py` (12 tests); the full suite and required gates are recorded in the
+  final verification table above.
 
 ## Advisory OpenSpec verify closeout
 

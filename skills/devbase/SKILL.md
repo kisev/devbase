@@ -7,7 +7,9 @@ description: Guide for adopting, syncing, checking, and extending DevBase projec
 
 DevBase is a thin shared development baseline for consuming repositories. It provides a centralized component catalog,
 configuration templates, deterministic hooks, an offline standard-library sync/check engine, a task and gate
-contract, and OpenSpec planning rules. It is not an orchestrator and does not replace Paperclip or gitlaw.
+contract, and OpenSpec planning rules. Consumers attach it through remote GitHub Taskfile and lefthook includes and
+run `task dev:setup`; no local DevBase checkout, symlink or `source` path is required. It is not an orchestrator and
+does not replace Paperclip or gitlaw.
 
 The package is tracked in the DevBase repository under `skills/devbase/SKILL.md`. Operators and agents in consuming
 repositories discover or install it with `npx skills` only as an explicit operator-approved action from DevBase.
@@ -34,18 +36,27 @@ exist, and never create artifacts that belong to another reviewed change.
    DevBase goes through `openspec/changes/<name>/` with delta specs, design for shared behavior, tasks and passing
    `openspec validate --all`.
 2. Inspect `.devbase/config.toml`, `.devbase/manifest.json`, `.devbase/gates.toml`, the root `taskfile.yml` and
-   `lefthook.yml`, and the current catalog in `scripts/devbase.py`. Components are first-class units and profiles are
-   presets over the centralized catalog: core always applies, `profiles` is additive, `components` attaches
-   individual components, and non-mandatory `exclude_components` removes selected ones. `core.sync` and
-   `core.taskfile` are mandatory; unselected components materialize no files, tasks or hooks.
+   `lefthook.yml`, and the current catalog in `scripts/devbase.py`. Consumers use remote GitHub includes: root
+   `taskfile.yml` includes `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`,
+   root `lefthook.yml` uses `remotes` on `https://github.com/kisev/devbase.git` with `ref: main` and
+   `configs: [remote/lefthook.yml]`, and `task dev:setup` fetches the selected ref temporarily and syncs. The default
+   ref is `main`; release tags become normal after a release, and a full commit SHA is optional. `.devbase/config.toml`
+   omits `source` for remote adoption (local self-hosted DevBase uses `source = "."`), and `DEVBASE_SOURCE` is only an
+   optional test/offline/DevBase-development override. Components are first-class units and profiles are presets over
+   the centralized catalog: core always applies, `profiles` is additive, `components` attaches individual components,
+   and non-mandatory `exclude_components` removes selected ones. `core.sync` and `core.taskfile` are mandatory;
+   unselected components materialize no files, tasks or hooks.
 3. Plan changes with `templates/planning-rules/`: every task declares owned paths, dependencies, contracts,
    acceptance tests, serialization points and verification; tasks are vertical independently mergeable slices with
    disjoint parallel write sets and one owner or sequencing for shared and generated files. A small local fix may use
    the minimal record.
-4. After explicit operator permission, use the offline local sync and check flows. `task dev:sync` is the explicit
-   reviewed update flow that writes only selected managed files and provenance; `task dev:check` writes nothing and
-   fails closed on drift, stale content or outdated provenance (`STALE_BASE`). The engine and hooks never fetch the
-   base source or configuration over the network.
+4. After explicit operator permission, run `task dev:setup` on a fresh project or use the sync and check flows.
+   `task dev:sync` is the explicit reviewed update flow that writes only selected managed files and provenance;
+   `task dev:check` writes nothing and fails closed on drift, stale content or outdated provenance (`STALE_BASE`).
+   Remote tasks fetch the selected ref temporarily and pass `--remote`, so a newer upstream `main` commit does not fail
+   check by itself while modified or missing managed files still fail closed. The engine operates on a supplied checkout
+   without fetching `base_source` itself; hooks run offline against local config with lefthook's tool-managed remote
+   include cache.
 5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
    check declared by a selected component in `stacks/<profile>/checks.toml` is generated as
    `dev:check-<profile>-<id>`, mapped under `[profile_checks]` in `.devbase/gates.toml`, and its mapped task must
@@ -57,9 +68,20 @@ exist, and never create artifacts that belong to another reviewed change.
 
 ## Current foundation summary
 
+- Setup seeds missing `.devbase/gates.toml` from selected checks. Preserve existing mappings and project tasks.
+  Task aliases provide `fast`, `pre-push` and `full` unless the project defines them. Use `dev:full` to run the
+  mapped tier directly. Change `main` in both includes for tags. For a SHA use the raw GitHub URL for
+  `remote/taskfile.yml` at that commit as described in the repository README and after setup use
+  `extends: [.devbase/lefthook.yml]`. Git includes in Task 3.55 and Lefthook 2.3.3 need branches or tags.
+
+- **Remote adoption:** add the remote Taskfile include and lefthook `remotes` config, then run `task dev:setup`; no
+  local DevBase checkout, symlink or `source` path is required. The default ref is `main`, release tags become normal
+  after a release, and a full commit SHA is optional. Task and lefthook caches are tool-managed and never committed.
 - **Config and selection:** `.devbase/config.toml` supports `profiles`, `components`, `exclude_components`,
-  `source`, `extensions`, `[license] copyright_holder`/`copyright_year`, `[license.policy] allow`/`deny`/exceptions
-  and `[overrides]`. Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`,
+  optional `source`, `extensions`, `[license] copyright_holder`/`copyright_year`,
+  `[license.policy] allow`/`deny`/exceptions and `[overrides]`. Remote adoption omits `source`; local self-hosted
+  DevBase uses `source = "."`; `--devbase`/`DEVBASE_HOME`/`DEVBASE_SOURCE` are overrides, not required project
+  configuration. Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`,
   `ci`, `security`); catalog metadata lives only in `scripts/devbase.py`, checks live in
   `stacks/<profile>/checks.toml`, and hooks live in
   `templates/hooks/<component>.yml`. There are no per-profile metadata files; the catalog is centralized.
@@ -80,12 +102,16 @@ exist, and never create artifacts that belong to another reviewed change.
 - **Tool admission:** every new or retained tool pin needs an explicit backend, a verified permissive/allow-tier
   license and recorded clean-install and binary start baseline evidence; unit tests alone do not prove readiness.
   Non-permissive tools are rejected.
-- **Hooks and safety:** hooks are deterministic, file-scoped and offline against local config. No network fetch,
-  remote include or generative LLM/OCR review runs in `pre-commit` or `pre-push`. No secrets belong in files,
-  fixtures, examples, logs or commits; secrets stay only in environment variables. Tests and fixtures run offline
-  without secrets.
+- **Hooks and safety:** remote lefthook jobs are deterministic, file-scoped, check selected components and skip
+  unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and no
+  generative LLM/OCR review runs in `pre-commit` or `pre-push`. No secrets belong in files, fixtures, examples, logs or
+  commits; secrets stay only in environment variables. Tests and fixtures run offline without secrets.
 
 ## Optional packs summary
+
+For GitHub.com callers, exclude `ci.github` when using published workflows directly. GitHub accepts `main` and
+tags, while `ci.zizmor` requires a full SHA for external `uses:`. Keep `publish_ci` unset in consumers.
+The published setup exports the verified `DEVBASE_SOURCE` for strict CI checks and sync.
 
 Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
 expansion (Python `uv`/pytest, TypeScript on Node LTS `22.24.0` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go
@@ -146,17 +172,18 @@ multilingual changelog:
 ## Safety and operator boundaries
 
 This skill guides agents; it contains no instruction to mutate anything autonomously. Ask the operator for explicit
-permission before running any mutating command, including `task dev:sync`, conflict resolution or overwrite flows
-such as `task dev:sync -- --resolve overwrite`, bootstrap `render` or `--force`, `npx skills` installation, git
-`commit`, `push` or `tag`, or OpenSpec archive. Any command shown here or in the references is an operator-approved
-workflow action, not an automatic agent action.
+permission before running any mutating command, including `task dev:setup`, `task dev:sync`, conflict resolution or
+overwrite flows such as `task dev:sync -- --resolve overwrite`, bootstrap `render` or `--force`, `npx skills`
+installation, git `commit`, `push` or `tag`, or OpenSpec archive. Any command shown here or in the references is an
+operator-approved workflow action, not an automatic agent action.
 
 - Do not modify consuming repositories such as `vibe`, `gitlaw`, `skills` or others from DevBase; DevBase is the
   template source and their adoption belongs in their own OpenSpec changes.
 - Do not write secrets, credentials or private keys into files, fixtures, examples, logs or commits; use environment
   variables only and never print secret values.
-- Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add network
-  fetches or generative LLM/OCR review to hooks or offline tests.
+- Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add hook-time
+  base fetches or generative LLM/OCR review to hooks or offline tests; hooks stay offline against local config and
+  tests stay network-free.
 - Do not modify `AGENTS.md`, docs, root `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml`
   or `mise.toml` through sync; they remain project-owned.
 - Do not present planned or optional-pack files as existing; inspect the repository and follow the owning OpenSpec

@@ -1,0 +1,9 @@
+# actionlint 1.7.12 does not recognize GitHub.com's self-repository action syntax.
+paths:
+  .github/workflows/devbase-fast.yml: &published
+    ignore:
+      - '^specifying action "\$/\.github/actions/devbase-setup" in invalid format because ref is missing\.'
+  .github/workflows/devbase-pre-push.yml: *published
+  .github/workflows/devbase-full.yml: *published
+  .github/workflows/devbase-security.yml: *published
+  .github/workflows/devbase-docs-site.yml: *published

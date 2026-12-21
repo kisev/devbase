@@ -2,28 +2,27 @@
 
 **Язык:** [English](../../en/reference/baseline.md) | Русский
 
-Записано 2026-12-20 для текущего дерева DevBase. Изменения foundation
+Записано 2026-12-21 для текущего дерева DevBase. Изменения foundation
 (`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` и
 `openspec/changes/archive/2026-12-19-base-source`) и девять optional-паков (`stack-expansion`, `ci-pack`,
 `security-pack`, `bootstrap`, `docs-site`, `tauri-rust-gui`, `devbase-skill`, `conventional-commits` и
-`multilingual-changelog`) заархивированы в `openspec/changes/archive/2026-12-20-*`; в `openspec/changes/` нет
-активных изменений.
-`openspec/specs/` содержит четырнадцать спек (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
-`licenses`, `planning-rules`, `profiles`, `security`, `skill`, `stacks`, `sync`, `tauri`);
-`openspec validate --all` сообщает `Totals: 14 passed, 0 failed (14 items)` с 0 предупреждений. Архивация выполнена
-по явной команде оператора; коммит и push в рамках этой проверочной работы не выполнялись и требуют явного
-разрешения оператора. Все обязательные гейты сохранены, а `full` остаётся обязательным гейтом merge.
+`multilingual-changelog`) заархивированы. Последние архивы:
+`openspec/changes/archive/2026-12-21-remote-includes/` и `openspec/changes/archive/2026-12-21-native-ci-reuse/`.
+`openspec/specs/` содержит пятнадцать спек (`bootstrap`, `changelog`, `ci`, `docs-site`, `gates`, `governance`,
+`licenses`, `planning-rules`, `profiles`, `remote-includes`, `security`, `skill`, `stacks`, `sync`, `tauri`).
+После архивации `openspec validate --all` сообщает `Totals: 15 passed, 0 failed (15 items)`.
+`full` остаётся обязательным гейтом merge.
 
 ## Окружение, происхождение и выбор компонентов
 
-- Ревизия git репозитория (только диагностика): `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`.
+- Ревизия git репозитория (только диагностика): `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`.
   `.devbase/manifest.json` использует `schema_version = 3` с `base_source`
   `url = "https://github.com/kisev/devbase.git"`
-  и полным `commit = "1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390"`, контентным
-  `base_fingerprint` `d0b3d552b4c6bdbbaafeb6ee3b5ba51649d1ecf04b9c81aa6a6a514c8613083f` и диагностическим
-  `base_revision` `1e3c85d506f0f19937254deed7b26284257988cc546207989ad980e88124f390`. Коммит `base_source` в
+  и полным `commit = "575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c"`, контентным
+  `base_fingerprint` `a8424b3a3f69cfed5e969da7ea5ca299ddbc90f5d24a93dca47e1b7289de6512` и диагностическим
+  `base_revision` `575138d5045fbbad4feb4ab87d7a582223f67217376bae614099b5ad64b4279c`. Коммит `base_source` в
   манифесте совпадает с `base_revision`; `task dev:sync` и `task dev:sync -- --dry-run` сообщают `No changes`.
-- SHA-256 файла `.devbase/devbase.py` — `984a94e31c229d4fb2215740bc3d08cd5ac12ba9e86b06ada865dd9152c555fd`, совпадает
+- SHA-256 файла `.devbase/devbase.py` — `dcd9c14a74c00f28357f4dafe38c3231361b3dddea493554072d12b609522455`, совпадает
   с `scripts/devbase.py`; `task dev:check` печатает `OK`, а `python3 .devbase/devbase.py gates --project .` печатает
   `ok`.
 - DevBase догфудит `profiles = ["core", "ci"]` с явными компонентами `docs.ryl`, `docs.tombi`,
@@ -71,8 +70,10 @@
 ### Пилот миграции YAML
 
 Компонент `docs.ryl` переносит линтинг и форматирование YAML с `.yamllint.yml` на `.ryl.toml`. `ryl check .`
-завершился с кодом `0` с прежним предупреждением о длине строки в `.devbase/taskfile.yml` (`78:121`,
-`192 > 120 characters`), а `ryl format --check .` сообщил `38 files already formatted` с кодом выхода `0`.
+завершился с кодом `0` с нефатальными предупреждениями о длине строки в `remote/lefthook.yml` (`79:121`,
+`122 > 120 characters`), `remote/taskfile.yml` (`29:121`, `48:121`, `67:121`, `86:121`, `105:121`, `171:121`,
+`273:121`, `279:121`, `285:121`) и `.devbase/taskfile.yml` (`78:121`, `192 > 120 characters`), а
+`ryl format --check .` сообщил `40 files already formatted` с кодом выхода `0`.
 
 ## Чистая установка инструментов и запуск бинарников
 
@@ -140,53 +141,70 @@ env MISE_DATA_DIR="$PWD/data" MISE_CACHE_DIR="$PWD/cache" \
   `"core.license-policy" = "dev:check-core-license-policy"`, `"ci.actionlint" = "dev:check-ci-actionlint"` и
   `"ci.zizmor" = "dev:check-ci-zizmor"`. В `.devbase/lefthook.yml` нет задач-хуков `license-policy` или security.
 
-## Выполненные команды итоговой проверки, коды выхода и длительности
+## Интеграция после ревью
 
-Запускались последовательно из корня репозитория на итоговом дереве; все команды ниже завершились с кодом `0`, если
+`mise exec -- python3 scripts/devbase.py sync --project .` обновил движок для `@@CI_SETUP@@`.
+`mise exec -- task dev:sync` затем вывел `No changes`. Обе команды завершились с кодом `0`. Python 3.12.14
+под mise обнаружил 360 тестов после исправления динамических импортов. `python3 -m unittest tests.test_remote_includes -v`
+прошёл 7 тестов за 18,437 с с локальным Git и HTTP через loopback. На GitHub Actions запусков не было.
+
+| Команда | Код | Длительность | Результат |
+| --- | --- | --- | --- |
+| `mise exec -- task fast` | 0 | 13392 ms | Включает actionlint и zizmor |
+| `mise exec -- task pre-push` | 0 | 176283 ms | `Ran 360 tests in 161.701s`, `OK` |
+| `mise exec -- task full` | 0 | 177132 ms | `Ran 360 tests in 162.293s`, `OK` |
+
+Оба старших гейта выполнили `python3 -m unittest discover -s tests -p 'test_*.py' -v` и `openspec validate --all`.
+Первый запуск pre-push выявил отсутствие `@@CI_SETUP@@` в тестовом рендерере. Таблица отражает успешный запуск
+после исправления. При включённом `ci.zizmor` внешние вызовы workflow GitHub.com требуют полного SHA.
+
+## Команды проверки до ревью
+
+Запускались последовательно из корня репозитория до ревью. Все команды ниже завершились с кодом `0`, если
 не указано иное. Длительности — миллисекунды реального времени на этом хосте для сравнения.
 
 | Проверка | Команда | Выход | Длительность |
 | --- | --- | --- | --- |
-| sync dry-run | `task dev:sync -- --dry-run` | 0 | 217 ms |
-| DevBase check | `task dev:check` | 0 | 254 ms |
-| Валидация гейтов | `python3 .devbase/devbase.py gates --project .` | 0 | 127 ms |
-| License policy | `task dev:check-core-license-policy` | 0 | 223 ms |
-| lefthook | `lefthook validate` | 0 | 12 ms |
-| CI actionlint task | `task dev:check-ci-actionlint` | 0 | 85 ms |
-| CI zizmor task | `task dev:check-ci-zizmor` | 0 | 380 ms |
-| actionlint напрямую | `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 42 ms |
-| zizmor напрямую | `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 327 ms |
+| sync dry-run | `task dev:sync -- --dry-run` | 0 | 201 ms |
+| DevBase check | `task dev:check` | 0 | 240 ms |
+| Валидация гейтов | `python3 .devbase/devbase.py gates --project .` | 0 | 242 ms |
+| License policy | `task dev:check-core-license-policy` | 0 | 256 ms |
+| lefthook | `lefthook validate` | 0 | 17 ms |
+| CI actionlint task | `task dev:check-ci-actionlint` | 0 | 94 ms |
+| CI zizmor task | `task dev:check-ci-zizmor` | 0 | 386 ms |
+| actionlint напрямую | `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 43 ms |
+| zizmor напрямую | `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 337 ms |
 | YAML lint | `ryl check .` | 0 | 59 ms |
-| YAML format | `ryl format --check .` | 0 | 53 ms |
-| TOML lint | `tombi lint --offline .` | 0 | 303 ms |
-| TOML format | `tombi format --check --offline .` | 0 | 285 ms |
-| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 2735 ms |
-| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | 0 | 3674 ms |
-| Docs mdformat task | `task dev:check-docs-mdformat` | 0 | 4354 ms |
-| Python lint | `ruff check .` | 0 | 19 ms |
-| Python format | `ruff format --check .` | 0 | 27 ms |
-| Python types | `ty check .` | 0 | 128 ms |
-| OpenSpec | `openspec validate --all` | 0 | 788 ms |
-| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 115685 ms |
-| Fast tier | `task fast` | 0 | 8280 ms |
-| Pre-push tier | `task pre-push` | 0 | 127070 ms |
-| Full tier | `task full` | 0 | 109034 ms |
-| Measure | `task dev:measure` | 0 | 221285 ms |
+| YAML format | `ryl format --check .` | 0 | 60 ms |
+| TOML lint | `tombi lint --offline .` | 0 | 307 ms |
+| TOML format | `tombi format --check --offline .` | 0 | 316 ms |
+| Markdown lint | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | 0 | 2970 ms |
+| Markdown format | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | 0 | 4351 ms |
+| Docs mdformat task | `task dev:check-docs-mdformat` | 0 | 4482 ms |
+| Python lint | `ruff check .` | 0 | 34 ms |
+| Python format | `ruff format --check .` | 0 | 34 ms |
+| Python types | `ty check .` | 0 | 360 ms |
+| OpenSpec | `openspec validate --all` | 0 | 446 ms |
+| Unit tests | `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 108777 ms |
+| Fast tier | `task fast` | 0 | 7934 ms |
+| Pre-push tier | `task pre-push` | 0 | 111412 ms |
+| Full tier | `task full` | 0 | 110796 ms |
+| Measure | `task dev:measure` | 0 | 231613 ms |
 
 Ключевые выводы: `task dev:sync -- --dry-run` напечатал `No changes`; `task dev:check` и прямой check напечатали
 `OK`; `gates --project .` напечатал `ok`; `task dev:check-core-license-policy` напечатал
 `OK no dependency manifests found`; `lefthook validate` напечатал `all good`; `actionlint` и `zizmor` не сообщили
 замечаний (`zizmor` `No findings to report. Good job! (5 ignored, 2 suppressed)`); `markdownlint-cli2` сообщил
 `0 issues in 0 files`;
-`mdformat --check` завершился с кодом `0` без замечаний; `ryl format` сообщил `38 files already formatted`; `tombi`
+`mdformat --check` завершился с кодом `0` без замечаний; `ryl format` сообщил `40 files already formatted`; `tombi`
 сообщил `28 files linted successfully` / `28 files did not need formatting`; `ruff format --check` сообщил
-`203 files already formatted`; `ty check .` сообщил `All checks passed!`; полный unit-набор сообщил
-`Ran 349 tests in 115.446s` и `OK`; `openspec validate --all` сообщил
-`Totals: 14 passed, 0 failed (14 items)` для четырнадцати спек
-и отсутствия активных изменений с 0 предупреждений.
+`216 files already formatted`; `ty check .` сообщил `All checks passed!`; полный unit-набор сообщил
+`Ran 353 tests in 108.538s` и `OK`; `openspec validate --all` сообщил
+`Totals: 15 passed, 0 failed (15 items)` для четырнадцати спек
+и активного изменения `remote-includes` с 0 предупреждений.
 
-`task dev:measure` сообщил машиночитаемые итоги уровней для проходящего запуска: `fast` 7453 ms (13 задач,
-все exit `0`), `pre-push` 106402 ms (16 задач, все exit `0`) и `full` 107293 ms (16 задач, все exit
+`task dev:measure` сообщил машиночитаемые итоги уровней для проходящего запуска: `fast` 8298 ms (13 задач,
+все exit `0`), `pre-push` 113056 ms (16 задач, все exit `0`) и `full` 110876 ms (16 задач, все exit
 `0`).
 
 ## Свидетельства проверки необязательных паков
@@ -388,6 +406,31 @@ env MISE_DATA_DIR="$PWD/data" MISE_CACHE_DIR="$PWD/cache" \
   `source = "."`, отклонение офлайн manifest-only, checkout CI setup и хуки без fetch. `tests/test_docs_examples.py`
   остаётся зелёным, включая baseline, локализованные ссылки, переключение языков, идентичные fenced-блоки и
   проверки отсутствия секретов.
+
+## Свидетельства изменения remote includes
+
+- Архивное изменение `openspec/changes/archive/2026-12-21-remote-includes/` реализует подключение через GitHub:
+  `remote/taskfile.yml` и `remote/lefthook.yml`; корневой `taskfile.yml` потребителя подключает
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`, а корневой
+  `lefthook.yml` использует `remotes` (`git_url: https://github.com/kisev/devbase.git`, `ref: main`,
+  `configs: [remote/lefthook.yml]`). `task dev:setup`, `dev:sync`, `dev:check`, `dev:gates` и `dev:measure`
+  разрешают выбранный ref (`main` по умолчанию, теги релизов или полный commit SHA), загружают его во временный
+  каталог, если не задан необязательный `DEVBASE_SOURCE`, передают `--devbase <checkout>` с `--remote` и не
+  оставляют принадлежащую проекту копию DevBase. Удалённые задачи lefthook проверяют выбранные эффективные
+  компоненты через `python3 .devbase/devbase.py component-enabled ...` и пропускают невыбранные компоненты,
+  включая `core.lefthook`; хуки остаются офлайн с управляемыми инструментом кэшами удалённых include. Проверки
+  плавающего `main` по-прежнему сообщают об изменённых или отсутствующих управляемых файлах и не падают только
+  из-за продвижения upstream; явный `task dev:sync` обновляет управляемое содержимое и происхождение. Локальная
+  копия DevBase, symlink или путь `source` не требуются; новые пины инструментов и изменения потребляющих
+  репозиториев не добавлены.
+- До ревью целевой набор `python3 -m unittest tests.test_remote_includes -v` завершился с кодом `0`,
+  `Ran 4 tests in 0.858s`, `OK` (1005 ms). Он покрывает задачи удалённого taskfile, ref `main` по умолчанию,
+  `DEVBASE_SOURCE`, `--remote` и `USER_WORKING_DIR`, проверки компонентов в удалённом lefthook,
+  setup/config/sync/check/component-enabled без локальной копии и поведение проверки плавающего `main` с
+  обнаружением изменённых файлов.
+- Покрытие фрагментов документации и skill для удалённого подключения остаётся в `tests/test_docs_examples.py`
+  (34 теста) и `tests/test_devbase_skill.py` (12 тестов); полный набор и обязательные гейты записаны в таблице
+  итоговой проверки выше.
 
 ## Закрытие рекомендательной проверки OpenSpec verify
 

@@ -88,21 +88,28 @@ network calls. The license pack sources, policy table and selected license sourc
 
 ## Base source and provenance
 
+Consumers attach DevBase through remote GitHub includes: root `taskfile.yml` includes
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, root `lefthook.yml` uses
+`remotes` pointing at `https://github.com/kisev/devbase.git` (`ref: main`, `configs: [remote/lefthook.yml]`), and
+`task dev:setup` fetches the selected ref temporarily and syncs. No local DevBase checkout, symlink or `source` path is
+required; the default ref is `main`, release tags become normal after a release, and a full commit SHA is optional.
+
 `task dev:sync` writes `.devbase/manifest.json` with `schema_version = 3` and a pinned `base_source` object alongside
 the content-based `base_fingerprint` and diagnostic `base_revision`. For this project the canonical public source is
 `base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-char lowercase commit SHA>" }`:
 `url` is public HTTPS with no credentials or tokens, and `commit` is the exact full 40-character lowercase commit SHA
 (64-character for SHA-256 repositories) of the supplied checkout. Tags or branches may be resolved to a full commit at
 sync time (for example `git rev-parse <tag>^{commit}`), but only the resolved commit is stored; moving refs are never
-stored. The engine and
-hooks never fetch `base_source` or configuration over the network.
+stored. The engine operates on the supplied checkout and does not fetch `base_source` itself; hooks run offline against
+local config with lefthook's tool-managed remote config cache.
 
-Before reporting `check` or `sync` results, the engine resolves the supplied local base checkout (`source` or
-`--devbase DIR`), validates the source commit, recomputes `base_fingerprint` from the selected base inputs and compares
+Before reporting `check` or `sync` results, the engine resolves the supplied base checkout (`source`, `--devbase DIR` or
+`DEVBASE_HOME`), validates the source commit, recomputes `base_fingerprint` from the selected base inputs and compares
 it with the manifest. A fingerprint mismatch fails closed with the recorded and current fingerprints before writing
 files or reporting `OK`; `dev:check` writes nothing, and `dev:sync` does not write until the explicit update flow
-resolves the change. An offline manifest-only check without the base checkout is rejected because it cannot detect base
-drift or recompute the fingerprint.
+resolves the change. Remote `--remote` checks treat a newer upstream `main` commit as normal while still reporting
+modified or missing managed files fail-closed. An offline manifest-only check without the base checkout is rejected
+because it cannot detect base drift or recompute the fingerprint.
 
 Legacy `schema_version = 2` manifests without `base_source` are read as outdated for schema/base source and require an
 explicit `task dev:sync` to upgrade; `dev:check` reports the outdated manifest and never silently rewrites it. Older or
@@ -110,13 +117,13 @@ unknown manifest schema versions fail closed with a clear error naming the manif
 
 Local self-hosted DevBase keeps `source = "."`; the local checkout supplies both files and the exact commit recorded in
 `base_source`, while uncommitted local content is represented by `base_fingerprint` and `base_source.commit` remains the
-exact HEAD. A commit that changes only `HEAD` with unchanged content does not produce `STALE_BASE`. The future optional
-CI pack (not shipped by core in this change) consumes the CI setup contract: with no token it validates the public
-HTTPS URL and full commit, checks out the exact `base_source.commit` (never a branch or moving tag) into a cache/temp
-directory keyed by URL and commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. CI sync is permitted
-only when the recomputed fingerprint matches the manifest; a mismatch fails closed and requires the explicit reviewed
-update flow (local sync or a dedicated update pull request), never auto-sync. `core.sync` still owns only the synced
-`.devbase/devbase.py` engine artifact; no CI workflow files are part of this change.
+exact HEAD. A commit that changes only `HEAD` with unchanged content does not produce `STALE_BASE`. The optional `ci`
+profile's `devbase-setup` composite action consumes the CI setup contract: with no token it validates the public HTTPS URL
+and full commit, checks out the exact `base_source.commit` (never a branch or moving tag) into a cache/temp directory
+keyed by URL and commit, and passes `--devbase <checkout>` to `dev:check` and `dev:sync`. CI sync is permitted only when
+the recomputed fingerprint matches the manifest; a mismatch fails closed and requires the explicit reviewed update flow
+(local sync or a dedicated update pull request), never auto-sync. `core.sync` owns only the synced `.devbase/devbase.py`
+engine artifact; CI workflow files belong to the optional `ci` profile.
 
 ## Knobs and defaults
 
@@ -128,13 +135,14 @@ update flow (local sync or a dedicated update pull request), never auto-sync. `c
   `dir: "{{.ROOT_DIR}}"`; each invokes
   `python3 .devbase/devbase.py <subcommand> --project "{{.ROOT_DIR}}" {{.CLI_ARGS}}`. The template ends with a blank
   line and `@@PROFILE_CHECK_TASKS@@` on its own line at column 0 so the renderer can append generated
-  `dev:check-<profile>-<id>` tasks for the selected components only. The Taskfile has no includes and does not fetch
-  anything. The template header and `desc` text are fixed; project-specific tasks stay in the project-owned root
-  `taskfile.yml` and include this fragment with `flatten: true`.
+  `dev:check-<profile>-<id>` tasks for the selected components only. The managed fragment itself has no includes and
+  does not fetch anything; consumers include the remote GitHub Taskfile entrypoint from their project-owned root
+  `taskfile.yml` with `flatten: true` and may also include this fragment locally.
 - `.devbase/lefthook.yml` (component `core.lefthook`): runs `gitleaks protect --staged --redact --no-banner` (secret
   scan), then `git diff --cached --check` (whitespace), then the selected component hook snippets
   (`templates/hooks/<component-id>.yml`) in canonical profile/component order. Each snippet line is indented by four
-  spaces under `pre-commit.jobs`. Unselected component snippets are omitted.
+  spaces under `pre-commit.jobs`. Unselected component snippets are omitted. Consumers use the remote `remote/lefthook.yml`
+  config through root `lefthook.yml` `remotes`; its jobs check selected components and skip unselected tools.
 - `LICENSE` (component `core.license`): renders the canonical MIT text from `packs/licenses/LICENSE.tmpl` with generic
   `@@CONFIG:<path>@@` placeholders resolved from `.devbase/config.toml` (`[license] copyright_holder` and
   `copyright_year`). No `spdx` field is required or validated by core, and missing license config does not trigger

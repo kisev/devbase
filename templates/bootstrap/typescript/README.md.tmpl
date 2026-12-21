@@ -7,16 +7,20 @@ Vitest for tests. DevBase materializes the managed Oxc configuration (`.oxlintrc
 
 ## Setup
 
+The root Taskfile and lefthook configuration reference DevBase remotely from GitHub
+(`https://github.com/kisev/devbase.git`, `main` ref by default; replace the ref with a release tag or commit SHA to
+pin). No local DevBase checkout is required.
+
 ```bash
-task dev:sync
+task dev:setup
 npm install
 ```
 
 The template pins exact permissive devDependency versions in `package.json` and the matching toolchain pins in
 `mise.toml`. `npm install` installs them and generates `package-lock.json`; commit that lockfile before running the
 license policy check. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
-`task dev:sync` also materializes `.devbase/taskfile.yml`, `.devbase/lefthook.yml`, the managed `.github/` workflows and
-the managed Oxc config files from the local DevBase checkout, with no network access.
+`task dev:setup` and `task dev:sync` fetch the selected DevBase ref temporarily and materialize `.devbase/taskfile.yml`,
+`.devbase/lefthook.yml`, the managed `.github/` workflows and the managed Oxc config files.
 
 ## Commands
 

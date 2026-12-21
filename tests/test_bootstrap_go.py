@@ -25,7 +25,6 @@ ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
-    "@@DEVBASE_SOURCE@@",
 }
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
 SECRET_PATTERNS = [
@@ -510,7 +509,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
             self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "go"])
             self.assertEqual(config["devbase"]["components"], [])
             self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertEqual(config["devbase"]["source"], LONG_SOURCE)
+            self.assertNotIn("source", config["devbase"])
             self.assertEqual(config["devbase"]["extensions"], [])
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], "Example Organization")
@@ -559,11 +558,13 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 self.assertEqual(canonical["tools"][tool], version, f"canonical pin drift: {tool}")
 
             taskfile = read(first / "taskfile.yml")
-            self.assertIn("taskfile: .devbase/taskfile.yml", taskfile)
+            self.assertIn(
+                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                taskfile,
+            )
             self.assertIn("flatten: true", taskfile)
+            self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
-            self.assertNotIn("http://", taskfile)
-            self.assertNotIn("https://", taskfile)
             self.assertIn("go test ./...", task_block(taskfile, "test"))
             fast_calls = task_calls(task_block(taskfile, "fast"))
             self.assertEqual(
@@ -612,7 +613,9 @@ class BootstrapGoTemplateTests(unittest.TestCase):
             readme_lower = re.sub(r"\s+", " ", readme.lower())
             for needle in (
                 "demo-app",
-                LONG_SOURCE,
+                "https://github.com/kisev/devbase.git",
+                "task dev:setup",
+                "no local devbase checkout is required",
                 "example organization",
                 "1.27.5",
                 "2026.2.2",
@@ -682,7 +685,8 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 doc_path = first / "docs" / locale / "README.md"
                 doc = read(doc_path)
                 self.assertIn("demo-app", doc)
-                self.assertIn(LONG_SOURCE, doc)
+                self.assertIn("https://github.com/kisev/devbase.git", doc)
+                self.assertIn("task dev:setup", doc)
                 assert_commit_rule(self, doc, doc_path)
             self.assertIn("(../ru/README.md)", read(first / "docs/en/README.md"))
             self.assertIn("(../en/README.md)", read(first / "docs/ru/README.md"))
@@ -758,7 +762,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                     tomllib.loads(read(project / relative))
             for path, root_keys in (
                 (project / "taskfile.yml", ("version", "includes", "tasks")),
-                (project / "lefthook.yml", ("extends",)),
+                (project / "lefthook.yml", ("remotes",)),
                 (
                     project / ".github/workflows/ci.yml",
                     ("name", "on", "permissions", "jobs"),
@@ -809,7 +813,17 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             env["PATH"] = f"{sentinel_bin}{os.pathsep}{env.get('PATH', '')}"
 
             dry_run = run_command(
-                [sys.executable, str(DEVBASE), "sync", "--project", str(project), "--dry-run"],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "sync",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                    "--dry-run",
+                ],
                 project,
                 env,
             )
@@ -828,7 +842,16 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 self.assertEqual(read(project / relative), before[relative])
 
             sync = run_command(
-                [sys.executable, str(DEVBASE), "sync", "--project", str(project)],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "sync",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -894,7 +917,16 @@ class BootstrapGoFixtureTests(unittest.TestCase):
 
             after_sync = snapshot_tree(project)
             repeat = run_command(
-                [sys.executable, str(DEVBASE), "sync", "--project", str(project)],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "sync",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -903,7 +935,17 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             dry_noop = run_command(
-                [sys.executable, str(DEVBASE), "sync", "--project", str(project), "--dry-run"],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "sync",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                    "--dry-run",
+                ],
                 project,
                 env,
             )
@@ -929,7 +971,16 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             check = run_command(
-                [sys.executable, str(DEVBASE), "check", "--project", str(project)],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "check",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                ],
                 project,
                 env,
             )
@@ -938,7 +989,16 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             self.assertEqual(snapshot_tree(project), after_sync)
 
             gates = run_command(
-                [sys.executable, str(DEVBASE), "gates", "--project", str(project)],
+                [
+                    sys.executable,
+                    str(DEVBASE),
+                    "gates",
+                    "--project",
+                    str(project),
+                    "--devbase",
+                    str(ROOT),
+                    "--remote",
+                ],
                 project,
                 env,
             )
