@@ -26,6 +26,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- Setup explains why a [shared hook migration](../docs/en/how-to/update-base.md) stopped and rejects
+  linked inputs in either worktree. The DevBase skill now guides updates of existing consumers.
 - DevBase's `dev:fast`, `dev:pre-push` and `dev:full` follow the public task order.
   [Tier measurement](../docs/en/reference/gates.md) runs 16 tasks instead of 45.
 - New Tauri 2 projects use supported Vite 7.3.8 with Vitest 5.1.2. The generated npm lock passes the
@@ -43,6 +45,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Read-only pre-commit jobs now check staged content during partial commits and report
+  missing working files before Lefthook filters them out.
 - Each required lock must contribute external dependencies. License checks now verify the BSD grant for
   colorama 0.4.6 and distinguish malformed uv wheel records, absent pins and missing cached files.
 - Setup installs configured `commit-msg` and `pre-push` hooks alongside `pre-commit`.

@@ -13,6 +13,24 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Staged inputs and shared hook migration on 2026-12-22
+
+On `d3c67ea` with both changes, `task dev:sync` updated only the manifest and
+`task dev:sync -- --dry-run` reported `No changes`. Both exited 0.
+`unshare -Urn python3 -B -m unittest -v tests.test_runtime_hooks tests.test_tombi_uv tests.test_project_tombi tests.test_devbase_skill`
+passed 38 tests in 28.457 s (exit 0). The expanded `stage_fixed` test also passed
+separately in 0.964 s and in both gates.
+
+Six alternating pairs of `git hook run pre-commit` in small disposable offline
+projects staged one nested `pyproject.toml`. Median wall times for matching and
+partially staged files were 370.5 and 379.5 ms by default, 407.5 and 414 ms with
+`tombi_uv` (all exits 0). Setup was excluded. Partial checks copy project files,
+so these measurements do not predict large checkout costs.
+
+One serial run, all exits 0: `task fast` 6.078 s, `task pre-push` 155.717 s,
+`task full` 158.487 s and `openspec validate --all` 0.553 s (34 items).
+The two test runs passed 465 tests each in 148.501 and 150.578 s.
+
 ## Optional Tombi uv schema on 2026-12-22
 
 On `66ad231` plus the change, `task dev:sync` updated the manifest and

@@ -121,6 +121,30 @@ class SkillPackageTests(unittest.TestCase):
                     f"unexpected network URL in {path}: {urls}",
                 )
 
+    def test_existing_consumer_update(self) -> None:
+        text = SKILL_PATH.read_text(encoding="utf-8")
+        section = text.split("## Update an existing consumer\n")[1].split("\n## ")[0]
+        workflow = " ".join(section.split())
+        steps = [
+            "base_source.commit",
+            "git worktree list --porcelain",
+            "independent clone",
+            "task dev:sync -- --dry-run",
+            "run `task dev:sync`",
+            "DEVBASE_HOOK_MIGRATION=preview",
+            "all owners' approval",
+            "DEVBASE_HOOK_MIGRATION=approve",
+            "task --offline dev:hook-check",
+            "both partial staging directions",
+            "each required final gate once",
+            "centralized fixes",
+            "agent costs",
+            "retries",
+            "line counts",
+        ]
+        positions = [workflow.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
     def test_foundation_content_needles(self) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()

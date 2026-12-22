@@ -80,7 +80,7 @@ class RuntimeHooks(unittest.TestCase):
 
     def test_install_protects_project_paths(self) -> None:
         self.hook.write_text("project")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "approval cannot replace"):
             self.install()
         self.assertEqual(self.hook.read_text(), "project")
         self.assertFalse(self.launcher.exists())
@@ -96,7 +96,7 @@ class RuntimeHooks(unittest.TestCase):
         self.launcher.parents[2].unlink()
         checkout = self.launcher.parents[1] / ".git"
         checkout.mkdir(parents=True)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "existing Lefthook checkout.*independent clone"):
             self.install()
         self.assertFalse(self.launcher.exists())
         self.assertFalse(self.hook.exists())
@@ -199,6 +199,23 @@ class RuntimeHooks(unittest.TestCase):
         for path in paths:
             shutil.copy2(legacy / ".git/hooks" / path.name, path)
         originals = [p.read_bytes() for p in paths]
+        for mode in ("preview", "approve"):
+            for path, original in zip(paths, originals, strict=True):
+                with self.subTest(mode=mode, hook=path.name):
+                    changed = original.replace(b"call_lefthook()", b"# owner edit\ncall_lefthook()")
+                    self.assertNotEqual(original, changed)
+                    path.write_bytes(changed)
+                    before = [(p.read_bytes(), p.stat().st_mode) for p in paths]
+                    with (
+                        patch.dict(os.environ, DEVBASE_HOOK_MIGRATION=mode),
+                        self.assertRaisesRegex(ValueError, "approval cannot replace") as err,
+                    ):
+                        self.install()
+                    self.assertIn(str(path), str(err.exception))
+                    self.assertNotIn("owner edit", str(err.exception))
+                    self.assertEqual(before, [(p.read_bytes(), p.stat().st_mode) for p in paths])
+                    self.assertFalse(list(self.hook.parent.glob("devbase-previous-*")))
+                    path.write_bytes(original)
         self.assertIn("preview", self.setup_task(fail=True))
         self.call("task", "--offline", "dev:hook-check", fail=True)
         with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="preview"):
@@ -207,6 +224,15 @@ class RuntimeHooks(unittest.TestCase):
         self.assertEqual(originals, [p.read_bytes() for p in paths])
         with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="approve"):
             sibling = linked / "taskfile.yml"
+            sibling.unlink()
+            for current in (self.project, linked):
+                with self.assertRaisesRegex(ValueError, "missing, linked.*independent clone"):
+                    devbase_hooks.run("install", current, ROOT, "main", "")
+            sibling.symlink_to(self.project / sibling.name)
+            for current in (self.project, linked):
+                with self.assertRaisesRegex(ValueError, "missing, linked.*independent clone"):
+                    devbase_hooks.run("install", current, ROOT, "main", "")
+            sibling.unlink()
             sibling.write_text("version: '3'\n")
             self.assertIn(str(sibling), self.setup_task(fail=True))
             sibling.write_bytes((self.project / sibling.name).read_bytes())
@@ -319,8 +345,9 @@ class RuntimeHooks(unittest.TestCase):
 
     def test_bound_git_index_and_cold_task_cache(self) -> None:
         self.setup_consumer()
+        self.entry.write_text(self.entry.read_text().replace(">> calls", '>> "$HOME/calls"'))
         (self.project / "lefthook-local.yml").write_text(
-            "pre-commit:\n  jobs:\n    - name: personal\n      run: echo local >> local-calls\n"
+            'pre-commit:\n  jobs:\n    - name: personal\n      run: echo local >> "$HOME/local-calls"\n'
         )
         git = self.project / ".git"
         os.environ.update(
@@ -341,8 +368,8 @@ class RuntimeHooks(unittest.TestCase):
             self.assertIn("Do not exclude", self.call(*hook, fail=True))
         self.call("git", "add", path.name)
         self.call(*hook)
-        self.assertEqual((self.project / "calls").read_text(), "project\nproject\n")
-        self.assertEqual((self.project / "local-calls").read_text(), "local\nlocal\n")
+        self.assertEqual((self.home / "calls").read_text(), "project\nproject\n")
+        self.assertEqual((self.home / "local-calls").read_text(), "local\nlocal\n")
         config = self.project / ".devbase/config.toml"
         original = config.read_bytes()
         config.write_text("[invalid")
@@ -350,6 +377,104 @@ class RuntimeHooks(unittest.TestCase):
         config.write_bytes(original)
         os.environ["TASK_REMOTE_CACHE_DIR"] = str(self.home / "cold")
         self.call(*hook, fail=True)
+
+    def test_missing_destinations_and_deletions(self) -> None:
+        self.setup_consumer("docs.ryl")
+        for name in ("removed.yml", "old.yml"):
+            (self.project / name).write_text("value: true\n")
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed files")
+        self.call("git", "rm", "removed.yml")
+        self.call("git", "mv", "old.yml", "new name.yml")
+        hook = ("git", "hook", "run", "pre-commit")
+        self.call(*hook)
+        (self.project / "new name.yml").unlink()
+        for name in ("second.yml", "present.yml"):
+            (self.project / name).write_text("value: true\n")
+            self.call("git", "add", name)
+        (self.project / "second.yml").unlink()
+        for command in (hook, ("task", "--offline", "dev:staged")):
+            output = self.call(*command, fail=True)
+            for name in ("new name.yml", "second.yml"):
+                self.assertIn(f"Missing staged working copy: {name}", output)
+            self.assertNotIn("removed.yml", output)
+
+    def test_split_project_and_yaml_on_linked_index(self) -> None:
+        self.setup_consumer("docs.ryl")
+        self.entry.write_text(
+            ENTRY + "    - name: check-script\n      glob: '*.txt'\n"
+            "      run: test -x {staged_files} && grep -qx good {staged_files}\n"
+        )
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed worktree")
+        linked = self.home / "other worktree"
+        self.call("git", "worktree", "add", "-qb", "other", str(linked))
+        index = self.home / "active"
+        default = Path(
+            self.call(
+                "git", "rev-parse", "--path-format=absolute", "--git-path", "index", cwd=linked
+            ).strip()
+        )
+        shutil.copyfile(default, index)
+        original = default.read_bytes()
+        os.environ["GIT_INDEX_FILE"] = str(index)
+        for name, good, bad in (
+            ("two words.txt", "good\n", "bad\n"),
+            ("sample.yml", "value: true\n", "value: [\n"),
+        ):
+            path = linked / name
+            for invalid in (True, False):
+                path.write_text(bad if invalid else good)
+                path.chmod(0o755)
+                self.call("git", "add", name, cwd=linked)
+                before = index.read_bytes()
+                path.write_text(good if invalid else bad)
+                path.chmod(0o644)
+                self.call("git", "hook", "run", "pre-commit", cwd=linked, fail=invalid)
+                self.assertEqual(index.read_bytes(), before)
+                self.assertEqual(default.read_bytes(), original)
+                self.assertEqual(path.read_text(), good if invalid else bad)
+                self.assertFalse(os.access(path, os.X_OK))
+            self.call("git", "rm", "-f", name, cwd=linked)
+
+    def test_native_stage_fixed(self) -> None:
+        self.setup_consumer()
+        self.entry.write_text(
+            ENTRY + "    - name: fix\n      glob: '*.txt'\n      stage_fixed: true\n"
+            "      run: sed -i s/bad/good/ {staged_files}\n"
+        )
+        path = self.project / "sample.txt"
+        seed = "start\n1\n2\n3\n4\n5\nend\n"
+        path.write_text(seed)
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed project")
+        path.write_text(seed.replace("start", "bad"))
+        self.call("git", "add", path.name)
+        path.write_text(path.read_text().replace("end", "local"))
+        self.call("git", "hook", "run", "pre-commit")
+        fixed = seed.replace("start", "good")
+        self.assertEqual(self.call("git", "show", ":sample.txt"), fixed)
+        self.assertEqual(path.read_text(), fixed.replace("end", "local"))
+
+    def test_split_tombi_before_first_commit(self) -> None:
+        self.setup_consumer("docs.tombi")
+        path = self.project / "nested/two words.toml"
+        path.parent.mkdir()
+        good = "answer = 42\n"
+        for bad in ("answer=42\n", "answer = [\n"):
+            for invalid in (True, False):
+                path.write_text(bad if invalid else good)
+                self.call("git", "add", str(path))
+                path.write_text(good if invalid else bad)
+                for command in (
+                    ("git", "hook", "run", "pre-commit"),
+                    ("task", "--offline", "dev:staged"),
+                ):
+                    self.call(*command, fail=invalid)
+                    self.assertEqual(path.read_text(), good if invalid else bad)
+                    self.assertEqual(
+                        self.call("git", "show", ":nested/two words.toml"), bad if invalid else good
+                    )
 
     def test_locked_tombi_jobs_after_main_advances(self) -> None:
         self.setup_consumer("docs.tombi")

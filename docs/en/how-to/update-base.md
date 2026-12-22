@@ -60,6 +60,19 @@ Unexpected files, links or modified bytes block execution. Use setup to recover 
 
 ## Migrate shared Git hooks
 
+Before any shared setup, inspect `git worktree list --porcelain`, `git rev-parse --git-common-dir`
+and `git rev-parse --git-path hooks`. Rehearse updates in an independent clone if any tree is
+unprepared. A linked checkout shares hooks even when its branch or Task cache differs.
+
+- `Unrecognized or unsafe Git hook`: preserve the file and mode. Approval cannot override this
+  refusal. Ask the owner to review the full template against an independently generated copy
+  in a disposable repository. A matching version, reported digest or command suffix is insufficient.
+  Keep custom jobs under project ownership. Never remove a hook to make setup pass.
+- `Incompatible shared worktree`: a required file differs, is missing or is linked on either side.
+  Coordinate an update with every owner or stay in independent clones.
+- `Refusing existing Lefthook checkout`: leave the shared cache intact for owner review.
+  Resolving one conflict can reveal another. A successful rehearsal does not clear a live conflict.
+
 After reviewed sync, check `git worktree list` and `git rev-parse --git-path hooks`. Stop other
 Git operations. Align `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and the manifest in all
 linked worktrees. Run this preview in each worktree to warm its Task cache and inspect each action:

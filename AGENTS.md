@@ -97,7 +97,9 @@ Instructions for agents working in the DevBase repository.
   root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
   the file, including on forced sync. Omit empty overrides to preserve fingerprints.
   Use Tombi's native `[[overrides]]` for separate lint and format exclusions. Keep both Lefthook matchers
-  working at root and nested paths in locked jobs. Tombi reads staged paths from the working tree.
+  working at root and nested paths in locked jobs. Preserve native relative paths with active-index
+  bytes for staged readers including Tombi and project jobs. Reject missing staged destinations before
+  filtering. Keep tree checks on working copies and explicit project stage fixing under Lefthook.
 - `overrides.tombi_uv` opts exact `pyproject.toml` paths into one extra offline batch after ordinary
   `docs.tombi` lint. Keep native exclusions, staged scope and default invocation counts. Review the
   original schema, internal references, MIT notices and runtime hashes with each uv pin change.

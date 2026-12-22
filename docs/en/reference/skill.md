@@ -32,7 +32,7 @@ skills/devbase/references/optional-packs.md
 The skill documents the current foundation contract:
 
 - For `docs.tombi`, review [exact `overrides.tombi_uv` paths](stacks.md) before sync.
-  The extra offline batch covers `tool.uv` on selected working copies. Keep ordinary lint
+  The offline `tool.uv` batch reads staged bytes in hooks and working files in tree checks. Keep ordinary lint
   and format for the project's rules and other schemas.
 - Additive profiles and first-class components: `profiles`, `components` and non-mandatory `exclude_components`,
   `core` always applies, `core.sync` and `core.taskfile` are mandatory, unselected components materialize nothing,
@@ -102,6 +102,14 @@ Settled optional packs are documented as planned or shipped according to the cur
 
 Inspect the repository before acting: do not assume planned optional-pack files exist and do not create artifacts that
 belong to another reviewed change.
+
+## Updating existing consumers
+
+The skill's **Update an existing consumer** section connects source and revision review,
+[shared hook migration](../how-to/update-base.md), sync, setup and focused regression checks.
+Run each required final gate once on frozen inputs. Report centralized fixes by revision and
+remaining project work separately. Record agent time, calls, retries and manual intervention.
+Separate cold acquisition from warm checks. Avoid estimating effort from line counts.
 
 ## Conventional Commits 1.0.0
 

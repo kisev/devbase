@@ -72,12 +72,50 @@ exist, and never create artifacts that belong to another reviewed change.
    Review alone requires no rerun. Reserve `dev:measure` for timing investigations. Its compact prefix
    observations include diagnostic work after `first_failure` and cannot certify a merge gate.
 
+## Update an existing consumer
+
+Use this sequence in the consumer's own approved change. Obtain explicit permission before mutations,
+including setup previews. Never update a consumer from the DevBase checkout.
+
+1. **Record the baseline.** Capture project HEAD and local changes, tool versions, selected components,
+   gates and project-only jobs. Compare the manifest's `base_source.url` and full `base_source.commit`
+   to the trusted upstream and the intended revision. Resolve moving refs independently. Review both
+   executable includes at that revision, their matching refs and checksums before Task loads them.
+   Record the old and target commits separately. Stop on unreviewed bytes or a moving target.
+2. **Check shared state.** Inspect `git worktree list --porcelain`, `git rev-parse --git-common-dir`,
+   `git rev-parse --git-path hooks`, local overrides and existing Lefthook checkouts. Compare
+   `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and `.devbase/manifest.json` byte for byte
+   across linked trees. Stop on missing, linked or differing inputs, unknown hooks or old checkouts.
+   Preserve them for owner review. Rehearse in an independent clone with no shared Git directory.
+3. **Review and sync.** Serialize Task calls. Compare `task dev:sync -- --dry-run` with the intended
+   component changes. Preserve project jobs and local edits. After approval run `task dev:sync`,
+   inspect the diff, manifest commit, fingerprints and runtime digest, then repeat the preview for
+   `No changes`. Recheck every sibling before setup. A fresh clone restoring the recorded revision
+   uses `task dev:setup` alone. Setup does not select an update.
+4. **Install safely.** Only on compatible trees, run `DEVBASE_HOOK_MIGRATION=preview task dev:setup`
+   in each. Preview can populate caches. For reviewed stock migration, stop Git activity and obtain
+   all owners' approval before `DEVBASE_HOOK_MIGRATION=approve task dev:setup` once. Retain the backup.
+   Otherwise use ordinary `task dev:setup` for missing or current wrappers. Verify each tree with
+   `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline dev:gates`.
+5. **Reproduce targeted regressions.** Compare old and new results on identical inputs. In disposable
+   clones test both partial staging directions, alternate indexes, project jobs, hook arguments, stdin
+   and a failing push job with aligned HEAD. Check selected schema exclusions, per-lock license evidence
+   and CI revision binding where applicable. Keep project coverage until parity is proven. Distinguish
+   upstream defects from missing evidence and real policy denials. Stop rollout on regressions.
+6. **Accept and report.** Freeze inputs, run each required final gate once in project order, and record
+   failures and skipped work. Follow workflow step 6 for baseline and Verify. Do not add a duplicate
+   full suite or `dev:measure` for reporting. List centralized fixes by DevBase revision, remaining
+   project work, blockers and owners. Report agent costs using elapsed time, command counts, retries,
+   manual interventions and measured token usage if available. Separate cold acquisition, warm checks
+   and final gates. Mark unavailable measurements explicitly. Avoid line counts as a cost proxy.
+
 ## Current foundation summary
 
 - With `docs.tombi`, use `overrides.tombi_uv` only for explicitly selected project-relative
   `pyproject.toml` files. Review lint exclusions and conflicting schema or Tombi directives.
   Keep both ordinary checks. The extra offline batch validates `tool.uv` against the pinned uv
-  schema on working copies, restricted to staged paths in hooks. Other schemas still use ordinary lint.
+  schema on working files in tree checks and active-index bytes in staged jobs.
+  Restore missing staged destinations or stage their deletion. Other schemas still use ordinary lint.
 - Review changed `remote/taskfile.yml` bytes before updating any pinned checksum. Serialize Task 3.55.0 calls
   sharing an include cache. Project hooks must isolate Git bindings before Task loads includes and
   preserve the original staged index for shared checks.

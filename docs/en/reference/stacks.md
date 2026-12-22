@@ -22,6 +22,19 @@ exclude_components = ["typescript.vitest"]
 extensions = []
 ```
 
+## Staged inputs
+
+The installed pre-commit hook and `task --offline dev:staged` check the active Git index,
+including on the first commit. A missing staged destination stops the run before file
+filters apply. Restore its working copy or stage the deletion. Renames require only the
+destination. Tree checks still read working files.
+
+Read-only jobs run in place when staged files match. For partial edits DevBase copies
+the project into a temporary directory, links ignored dependencies and supplies the
+indexed bytes and executable modes at the same relative paths. This includes project
+jobs in the installed hook. Write persistent job logs outside the checkout. Explicit
+`stage_fixed` projects retain Lefthook's native stash and re-stage behavior.
+
 ## Keep your Tombi rules
 
 Use a DevBase revision that supports `project_owned_configs`. Commit a regular `tombi.toml` at the project
@@ -73,7 +86,7 @@ lint.enabled = false
 
 Run `task dev:check-docs-tombi-lint` and `task dev:check-docs-tombi-format` to check the tree.
 The synced and remote pre-commit jobs use the same rules for staged paths, including nested files with
-`glob_matcher: doublestar`. Tombi reads working copies, so unstaged edits to a staged path can affect the result.
+`glob_matcher: doublestar`. Tombi opens the staged files at their project-relative paths.
 Neither check rewrites files.
 
 ### Check tool.uv with a pinned schema
@@ -100,7 +113,7 @@ with `task dev:setup` from the reviewed revision.
 
 The batch uses the root `tombi.toml` file filters and native `[[overrides]]` lint switches.
 Tree discovery respects `files.include`. The hook passes only explicitly staged paths on the
-list, using working copies and Tombi's explicit-path semantics. File exclusions and lint
+list, using indexed content and Tombi's explicit-path semantics. File exclusions and lint
 disables apply. A format-only exclusion keeps lint active. Remove conflicting `#:schema`
 or `# tombi:` directives from selected files. The extra pass treats warnings as errors.
 Ordinary lint and format retain their settings and cache. Other external schemas, such as
