@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "9c8c11f56a6f35935d1e8cb64739ca8629cd8a38f7733b05679057d23e814c35",
-  "base_revision": "5b5b5b90da572cc4eaa079866656ab79e8be9d65b17478f04e7293f0d893d962",
+  "base_fingerprint": "f8c3187ea5cd976405faa7f9737c1eda5d0c300f96dd69b07711c3d333109a81",
+  "base_revision": "05d23b606c374120df5ac5e1e4ecb772f9de8460c979b216847596a58cc7c2ec",
   "base_source": {
-    "commit": "5b5b5b90da572cc4eaa079866656ab79e8be9d65b17478f04e7293f0d893d962",
+    "commit": "05d23b606c374120df5ac5e1e4ecb772f9de8460c979b216847596a58cc7c2ec",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -31,7 +31,7 @@
     },
     ".devbase/lefthook.yml": {
       "profile": "core",
-      "sha256": "7dba2bfaf0079e8dd1bb90896317c73d2e82f6158de2214410f78c16e0de1259",
+      "sha256": "1d54f699a8141be4b8e6edfaf0948ee26b3fbbdd5815a1ce54e75f3cca6d68ff",
       "source": "stacks/core/files/.devbase/lefthook.yml.tmpl",
       "tool": "lefthook"
     },

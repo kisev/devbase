@@ -48,7 +48,33 @@ management on sync. Review any conflict with the template before replacing your 
 
 Only `tombi.toml` is supported. Both offline tasks and staged jobs use Tombi's own rules. Set exclusions directly
 in the file, including those for managed files. `overrides.paths.tombi` only affects the managed template.
-Lint and format remain paired and share the same file settings.
+
+### Separate lint and format exclusions
+
+Both checks remain required. In the project-owned `tombi.toml`, use native `[[overrides]]` to turn off
+one check for matching files. This example keeps lint on vendored Python manifests, checks only formatting
+on `root.toml` and excludes Cargo manifests and `.devbase` from both:
+
+```toml
+[files]
+exclude = [".devbase/**", "**/Cargo.toml"]
+
+[lint.rules]
+key-empty = "error"
+
+[[overrides]]
+files.include = ["vendor/**/pyproject.toml"]
+format.enabled = false
+
+[[overrides]]
+files.include = ["root.toml"]
+lint.enabled = false
+```
+
+Run `task dev:check-docs-tombi-lint` and `task dev:check-docs-tombi-format` to check the tree.
+The synced and remote pre-commit jobs use the same rules for staged paths, including nested files with
+`glob_matcher: doublestar`. Tombi reads working copies, so unstaged edits to a staged path can affect the result.
+Neither check rewrites files.
 
 ## Shell formatting
 

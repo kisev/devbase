@@ -50,15 +50,79 @@ class ProjectTombiTests(unittest.TestCase):
         self.rules.write_text(RULES)
         self.manifest = self.config.with_name("manifest.json")
 
-    def test_project_rules_control_tasks_and_staged_jobs(self) -> None:
+    def setup_checks(self) -> None:
         self.call("git", "init", "-q")
         (self.root / "taskfile.yml").write_text(
             "version: '3'\nincludes:\n  dev: {taskfile: .devbase/taskfile.yml, flatten: true}\n"
         )
         (self.root / "lefthook.yml").write_text("extends: [.devbase/lefthook.yml]\n")
+        self.call(*ENGINE, "setup", "--remote")
+
+    def test_native_overrides_for_tree_and_staged_paths(self) -> None:
+        rules = """[files]
+exclude = [".devbase/**", "**/Cargo.toml"]
+
+[lint.rules]
+key-empty = "error"
+
+[[overrides]]
+files.include = ["vendor/**/pyproject.toml"]
+format.enabled = false
+
+[[overrides]]
+files.include = ["root.toml"]
+lint.enabled = false
+"""
+        self.rules.write_text(rules)
+        self.setup_checks()
+        self.env["GIT_INDEX_FILE"] = str(self.root / ".git/alternate")
+        vendor = "vendor/one/two words/pyproject.toml"
+        normal = "a/b/c/normal.toml"
+        ignored = "server/Cargo.toml"
+        bad = '""=1\n'
+        local = (self.root / "lefthook.yml").read_text()
+        remote = (ROOT / "remote/lefthook.yml").read_text()
+        hook = ("lefthook", "run", "pre-commit", "--no-auto-install", "--no-tty", "--job")
+        for name, failing in (
+            (ignored, ()),
+            (vendor, ("lint",)),
+            ("root.toml", ("format",)),
+            (normal, ("lint", "format")),
+        ):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(bad)
+            self.call("git", "add", name)
+            for check in ("lint", "format"):
+                job = f"tombi-{check}"
+                fails = check in failing
+                self.call("task", "--offline", f"dev:check-docs-{job}", fails=fails)
+                for source in (local, remote):
+                    for matcher in ("", "glob_matcher: doublestar\n"):
+                        with self.subTest(
+                            name=name, check=check, remote=source == remote, matcher=matcher
+                        ):
+                            (self.root / "lefthook.yml").write_text(matcher + source)
+                            result = self.call(*hook, job, fails=fails)
+                            if fails:
+                                diagnostic = (
+                                    "an empty key is discouraged"
+                                    if check == "lint"
+                                    else "is not formatted"
+                                )
+                                self.assertEqual(result.count(diagnostic), 1, result)
+            self.assertEqual(path.read_text(), bad)
+            if name != ignored and name != normal:
+                self.call("git", "rm", "-f", name)
+        self.assertEqual(self.rules.read_text(), rules)
+        self.config.write_text(CONFIG.replace('"docs.tombi"', ""))
+        for job in ("tombi-lint", "tombi-format"):
+            self.call(*hook, job)
+
+    def test_project_rules_control_tasks_and_staged_jobs(self) -> None:
+        self.setup_checks()
         (self.root / "sample.toml").write_text('"" = [\n    1,\n    2,\n]\n')
         self.call("git", "add", "sample.toml")
-        self.call(*ENGINE, "setup", "--remote")
         self.assertEqual(self.call(*ENGINE, "sync", "--remote").strip(), "No changes")
         self.assertEqual(self.rules.read_text(), RULES)
         self.assertNotIn("tombi.toml", json.loads(self.manifest.read_bytes())["files"])

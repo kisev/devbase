@@ -82,6 +82,8 @@ Instructions for agents working in the DevBase repository.
 - `overrides.project_owned_configs = ["tombi.toml"]` requires selected `docs.tombi` and an existing regular
   root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
   the file, including on forced sync. Omit empty overrides to preserve floating fingerprints.
+  Use Tombi's native `[[overrides]]` for separate lint and format exclusions. Keep both Lefthook matchers
+  working at root and nested paths in synced and floating jobs. Tombi reads staged paths from the working tree.
 - `shell.shfmt` uses `check-shfmt` for tracked working copies and `--staged` for active index blobs.
   Keep explicit paths subject to the same global and shfmt exclusions. Test both Lefthook matchers and
   the legacy floating remote fallback. Project `.editorconfig` settings stay in effect.

@@ -19,10 +19,10 @@ pre-commit:
       run: ryl format --check {staged_files}
     # DevBase docs.tombi component hook jobs (staged files only, deterministic).
     - name: tombi-lint
-      glob: "*.toml"
+      glob: ["*.toml", "**/*.toml"]
       run: tombi lint --offline {staged_files}
     - name: tombi-format
-      glob: "*.toml"
+      glob: ["*.toml", "**/*.toml"]
       run: tombi format --check --offline {staged_files}
     # DevBase docs.markdownlint component hook jobs (staged files only, deterministic).
     - name: markdownlint

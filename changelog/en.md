@@ -22,6 +22,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Both Tombi hooks now reach nested TOML files with Lefthook's `doublestar` matcher.
+  [Native overrides](../docs/en/reference/stacks.md) let projects lint vendored files without checking their layout.
 - License checks reconcile pnpm development, transitive and platform packages per lock and report package-manager
   dependencies separately. Missing uv metadata now shows incoming markers and wheel availability.
 - License findings distinguish bundled notices from grants, recognize Cargo's legacy `MIT/Apache-2.0` alternative

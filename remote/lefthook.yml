@@ -56,13 +56,13 @@ pre-commit:
           ryl format --check {staged_files}
         fi
     - name: tombi-lint
-      glob: "*.toml"
+      glob: ["*.toml", "**/*.toml"]
       run: |
         if [ -f .devbase/devbase.py ] && python3 .devbase/devbase.py component-enabled docs.tombi; then
           tombi lint --offline {staged_files}
         fi
     - name: tombi-format
-      glob: "*.toml"
+      glob: ["*.toml", "**/*.toml"]
       run: |
         if [ -f .devbase/devbase.py ] && python3 .devbase/devbase.py component-enabled docs.tombi; then
           tombi format --check --offline {staged_files}
