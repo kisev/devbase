@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - MIT projects can [preview dependency use](../docs/en/reference/license-policy.md#opt-in-mit-compatibility)
@@ -42,7 +44,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 - **Breaking:** DevBase now keeps its engine, hooks and license policy outside the project.
   [Migrate the project entrypoints](../docs/en/how-to/update-base.md), run `task dev:sync`, then `task dev:setup`.
   Setup installs hooks and restores the locked revision on each clone.
-- `shell.shfmt` checks tracked scripts only. Its task and staged hook share path exclusions, including nested
+- **Breaking:** `shell.shfmt` checks tracked scripts only. Add new scripts to the Git index before checking them.
+  Its task and staged hook share path exclusions, including nested
   paths with spaces. The hook checks indexed content even when the working copy differs.
 
 ### Fixed
