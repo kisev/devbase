@@ -79,6 +79,9 @@ Instructions for agents working in the DevBase repository.
   (`profiles = ["core", "ci"]` plus explicit `docs.ryl`, `docs.tombi`, `docs.markdownlint`, `docs.mdformat`,
   `python.ruff` and `python.ty` components, no shell components because it has no shell scripts; the explicit docs and
   python set is unchanged).
+- `overrides.project_owned_configs = ["tombi.toml"]` requires selected `docs.tombi` and an existing regular
+  root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
+  the file, including on forced sync. Omit empty overrides to preserve floating fingerprints.
 - `shell.shfmt` uses `check-shfmt` for tracked working copies and `--staged` for active index blobs.
   Keep explicit paths subject to the same global and shfmt exclusions. Test both Lefthook matchers and
   the legacy floating remote fallback. Project `.editorconfig` settings stay in effect.

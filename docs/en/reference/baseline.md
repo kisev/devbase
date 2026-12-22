@@ -13,6 +13,16 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Project Tombi configuration on 2026-12-22
+
+`python3 -m unittest discover -s tests -p test_project_tombi.py -v` passed four tests in 4.768 s (exit 0).
+With Tombi 1.12.1, Task 3.55.0 and Lefthook 2.3.3, the same sample passed and failed both offline checks
+and staged jobs as project rules changed. Sync preserved both unchanged and edited files during handoff.
+
+`task dev:sync` reported `No changes` in 0.150 s. `task fast` took 8.904 s, `task pre-push` 171.846 s
+and `task full` 171.494 s. All four commands exited 0. Both longer gates ran 398 tests and validated
+18 OpenSpec items with `openspec validate --all`.
+
 ## Shell formatting on 2026-12-22
 
 `python3 -m unittest discover -s tests -p test_shell_shfmt.py -v` passed five tests in 9.007 s (exit 0).

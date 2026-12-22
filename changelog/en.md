@@ -10,6 +10,11 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Added
+
+- `docs.tombi` can now use a [project-owned `tombi.toml`](../docs/en/reference/stacks.md) while keeping both
+  offline checks and staged hooks. Sync preserves the file when ownership changes.
+
 ### Changed
 
 - `shell.shfmt` checks tracked scripts only. Its task and staged hook share path exclusions, including nested

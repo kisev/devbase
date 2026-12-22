@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "057611825a0e85da6128875b489d8948c234abe21632b0db9bc5f239b5e78338",
-  "base_revision": "c6b320b3dbbf319478b412be75a6ecc95fa780618febf171dd6bcd5814207a45",
+  "base_fingerprint": "9c8c11f56a6f35935d1e8cb64739ca8629cd8a38f7733b05679057d23e814c35",
+  "base_revision": "5b5b5b90da572cc4eaa079866656ab79e8be9d65b17478f04e7293f0d893d962",
   "base_source": {
-    "commit": "c6b320b3dbbf319478b412be75a6ecc95fa780618febf171dd6bcd5814207a45",
+    "commit": "5b5b5b90da572cc4eaa079866656ab79e8be9d65b17478f04e7293f0d893d962",
     "url": "https://github.com/kisev/devbase.git"
   },
   "components": [
@@ -25,7 +25,7 @@
   "files": {
     ".devbase/devbase.py": {
       "profile": "core",
-      "sha256": "1bf2badb34a52d52e26e6d086d6d893b8d5d0c321ea99b2f80a704dc417f2e39",
+      "sha256": "bfe73f222746a2cbdc54fcb7dad8eff16aed23818300f89ca87d045a8983cc15",
       "source": "scripts/devbase.py",
       "tool": "devbase-script"
     },

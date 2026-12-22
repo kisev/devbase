@@ -404,6 +404,13 @@ def _normalize_config(raw: Any) -> dict[str, Any]:
             "paths": paths,
         },
     }
+    owned = _str_list(
+        overrides_raw.get("project_owned_configs", []), "overrides.project_owned_configs"
+    )
+    if owned:
+        if owned != ["tombi.toml"]:
+            raise DevbaseError('overrides.project_owned_configs only supports ["tombi.toml"]')
+        cfg["overrides"]["project_owned_configs"] = owned
     for key, value in raw.items():
         if key not in ("devbase", "overrides"):
             cfg[key] = copy.deepcopy(value)
@@ -521,10 +528,11 @@ def dump_config(config: dict[str, Any], path: str | Path | None = None) -> str:
             "[overrides]",
             f"exclude = {array(cfg['overrides']['exclude'])}",
             f"excluded_tools = {array(cfg['overrides']['excluded_tools'])}",
-            "",
-            "[overrides.paths]",
         ]
     )
+    if owned := cfg["overrides"].get("project_owned_configs"):
+        lines.append(f"project_owned_configs = {array(owned)}")
+    lines.extend(["", "[overrides.paths]"])
     paths = cfg["overrides"]["paths"]
     for key in sorted(paths):
         lines.append(f"{_toml_key(key)} = {array(paths[key])}")
@@ -585,7 +593,17 @@ def validate_config(
         if tool in REQUIRED_TOOLS:
             raise DevbaseError(f"cannot exclude required tool: {tool}")
     _validate_destination_collisions(cfg)
+    owned = cfg["overrides"].get("project_owned_configs")
+    if owned and "docs.tombi" not in _compute_effective_components(cfg):
+        raise DevbaseError("project_owned_configs: tombi.toml requires docs.tombi")
     return cfg
+
+
+def _check_project_configs(project: Path, config: dict[str, Any]) -> None:
+    for name in config["overrides"].get("project_owned_configs", []):
+        path = project / name
+        if path.is_symlink() or not path.is_file():
+            raise DevbaseError(f"project_owned_configs: expected a regular file: {name}")
 
 
 def canonical_profiles(config: dict[str, Any], source_root: str | Path | None = None) -> list[str]:
@@ -885,14 +903,17 @@ def build_desired(
     profiles: list[str] | None,
     profile_checks: list[ProfileCheck] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    del project, profiles  # destinations are resolved relative to project by callers
+    del profiles
     components = effective_components(config)
+    _check_project_configs(project, config)
     selected_components = set(components)
     excluded = set(config["overrides"]["excluded_tools"])
     checks = load_profile_checks(source, None, config) if profile_checks is None else profile_checks
     desired: dict[str, dict[str, Any]] = {}
     for artifact in CATALOG:
         if artifact.component not in selected_components:
+            continue
+        if artifact.destination in config["overrides"].get("project_owned_configs", []):
             continue
         if artifact.tool in excluded:
             # Required tools are rejected by validate_config; only optional ones reach here.
@@ -1268,6 +1289,9 @@ def cmd_sync(
             actions.append((status, destination))
 
     for destination in sorted(set(old_files) - set(desired)):
+        if destination in config["overrides"].get("project_owned_configs", []):
+            actions.append(("RELEASE", destination))
+            continue
         destination_path = project / destination
         if not destination_path.exists():
             continue
@@ -1648,6 +1672,8 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
 
 def _check_synced_project(project: Path, config: dict[str, Any]) -> int:
     """Compare consumer inputs and outputs to the last sync, independently of moving main."""
+    if config["overrides"].get("project_owned_configs"):
+        _check_project_configs(project, validate_config(config))
     manifest = load_manifest(project)
     if manifest is None:
         raise DevbaseError(f"MISSING {MANIFEST_REL}")
@@ -1739,6 +1765,7 @@ def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = Fal
             return 1
     else:
         config = load_config(config_path)
+        _check_project_configs(project, config)
         source = resolve_source(project, config, devbase_override)
         checks = load_profile_checks(source, canonical_profiles(config, source), config)
         gates_path.write_text(_default_gates(checks), encoding="utf-8")

@@ -22,6 +22,34 @@ exclude_components = ["typescript.vitest"]
 extensions = []
 ```
 
+## Keep your Tombi rules
+
+Use a DevBase revision that supports `project_owned_configs`. Commit a regular `tombi.toml` at the project
+root. Merge these settings into `.devbase/config.toml`, keeping your other selections:
+
+```toml
+[devbase]
+profiles = ["core"]
+components = ["docs.tombi"]
+exclude_components = ["core.license"]
+
+[overrides]
+project_owned_configs = ["tombi.toml"]
+```
+
+This example keeps an existing license. Run `task dev:setup` for initial adoption. In an existing gates file,
+map both `docs.tombi-lint` and `docs.tombi-format` to `dev:check-docs-tombi-lint` and
+`dev:check-docs-tombi-format` respectively and include both tasks in `fast` and `full`.
+
+If DevBase already manages the file, `task dev:sync` reports `RELEASE tombi.toml` and drops its manifest
+entry without touching the file. Remove any obsolete managed header yourself. Run `task dev:check` and repeat
+sync to confirm `No changes`. A missing file, symlink or directory fails validation. Removing the option restores
+management on sync. Review any conflict with the template before replacing your rules.
+
+Only `tombi.toml` is supported. Both offline tasks and staged jobs use Tombi's own rules. Set exclusions directly
+in the file, including those for managed files. `overrides.paths.tombi` only affects the managed template.
+Lint and format remain paired and share the same file settings.
+
 ## Shell formatting
 
 Select `shell.shfmt` independently to keep project indentation without adding ShellCheck. For a new consumer
