@@ -9,6 +9,69 @@ tier table `license-policy.toml` and the `LICENSE.tmpl` template. Core contains 
 only generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`; Trivy `0.77.0` is the only inventory scanner
 and the license pack adds no new tool pin.
 
+## Opt-in MIT compatibility
+
+Without `[license.compatibility]` all tier decisions, exceptions and JSON v1 below stay unchanged.
+For a reviewed MIT project use the verified pack from the synced revision. Preparation is read-only,
+works before `dist/` exists and **always exits 1**. It reports the recognized grant, grouped gaps,
+per-use guidance and candidate review pins. JSON v2 includes the input snapshot. Preparation never
+approves a delivery. An incomplete inventory blocks the check even if the license is recognized.
+
+Mixed projects can run preparation directly with their existing layout. JSON `owners` reports counts,
+metadata sources and observed roles by lock. `groups` and `gaps` identify the evidence to collect.
+Python and Cargo inventories do not establish inclusion in a release. Compare installed wheels and
+native libraries with deployment records, or target-specific link records with binaries. An unsupported
+delivery remains `REVIEW_REQUIRED`, without asking the project to adopt the example layout.
+
+```bash
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project . --prepare
+```
+
+The automatic path covers one source-copy delivery and a private npm check. Prepare the existing
+flat npm v3 development tree with original SHA-512 archives in the npm cache (`NPM_CONFIG_CACHE`
+or `~/.npm`). Keep the original license files. Use `scripts.check` with direct bin commands joined
+by `&&`. Capture a successful private run before preparation:
+
+```bash
+mkdir -p compliance
+npm --offline run check > compliance/tool.log
+```
+
+Run only reviewed scripts. Keep logs free of sensitive data. The pack reads the command transcript,
+walks tool dependencies, checks installed bytes against original archives and derives the inventory map.
+It never runs project scripts. Verify the execution boundary, first-party ownership of `src/`, absence
+of services or other outputs, and complete target list independently. A transcript or digest alone
+cannot establish these facts. Optional npm OS/CPU exclusions must cover every reviewed target.
+All locks, including excluded variants, remain in scope. `devDependency` alone proves nothing.
+For a nested private npm owner, run the check from that owner's directory with its own `node_modules`
+and `compliance/tool.log`. Automatic shipment rules cover root components only. A conflicting source
+SPDX declaration or nested license requires review. Executables require separately approved source
+and binary digests in `compliance/binaries.json` bound to `review_sha256`, in addition to build records.
+Required unknown grants block either order of an AND expression.
+
+In the consumer's OpenSpec change review the generated `[license.compatibility]` table before adding
+it to `.devbase/config.toml`. Use `mode = "mit-v1"`, `project_license = "MIT"`, the actual
+`license_sha256`, `review_sha256` and `targets` from preparation. Set the intended npm OS-CPU pairs
+before preparing if the host differs. Sync explicitly. Re-review changed inputs, including target
+expansion. To revert, review removal of the table and sync. No exception, allow entry or SPDX choice
+can bypass project deny, unknown required grants or missing evidence.
+
+Build once into a fresh `dist/`: copy the contents of `src/` unchanged and include root `LICENSE`.
+Run the normal gate against that exact output and deliver only the checked bytes:
+
+```bash
+task --offline dev:check-core-license-policy
+```
+
+`NO_CONVEYANCE` records proven private use. `CONDITIONAL` before build does not prove delivery.
+`SATISFIED` covers only verified duties. `REVIEW_REQUIRED` separates `missing_evidence` from
+`unsupported_rule`. `ACTION_REQUIRED` identifies an established omission. `CONFLICT` requires
+incompatible actual terms. `UNKNOWN` and `POLICY_BLOCKED` also block. Private LGPL-2.1-or-later
+and LGPL-3.0-or-later checks preserve the exact grant. Shipment can require source, notices and
+relinking. Review modified AGPL services for remote source offers even without transfer.
+See the pack README for the narrow shipped component format. Transformed sites, native applications,
+unmapped assets and unsupported graphs require review. Neither pilot is certified by this example.
+
 ## Default MIT project license
 
 `core.license` is a non-mandatory component in the `core` preset and is intentionally light and artifact-only. It

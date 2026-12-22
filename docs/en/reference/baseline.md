@@ -13,6 +13,40 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## License compatibility checkpoint on 2026-12-22
+
+The disposable `RuntimeHooks.setup_consumer` fixture used a local Git source and private caches.
+The installed pack matched the working source. Its revision and runtime digest matched the manifest.
+`task --offline dev:check-core-license-policy` passed legacy mode (0, 0.297 s). After explicit migration,
+`task -y dev:sync` (0, 0.244 s) and `task --offline dev:check` (0, 0.134 s) passed.
+The same license task passed the reviewed source copy (0, 0.339 s), blocked an extra delivered file
+(201, 0.298 s) and rejected a replaced runtime before execution (201, 0.048 s).
+
+`python3 -IB packs/licenses/license_policy.py licenses --project "$mixed" --format json --prepare`
+returned 1 in 0.170 s as intended. Three nested owners had two Cargo records, two uv records and
+four npm records. Six groups identified next actions without `src/`, `dist/` or a check script.
+`python3 -IB packs/licenses/license_policy.py licenses --project "$nested" --format json` returned 1
+in 0.146 s. Both private site tools were verified. Two root Python records still needed delivery evidence.
+These were offline temporary projects with real locks. No consumer release was assessed.
+`python3 -IB -m unittest discover -s tests -p test_pack_license.py -q` passed 69 tests (0, 11.338 s).
+
+Final serial run over `8fe6702`: `task fast` passed (0, 6.376 s). `task pre-push` failed (201,
+167.176 s). Two of 482 tests inherited a `ryl` shim that could not resolve the binary in their
+isolated home. `mise exec` put the pinned `ryl 0.30.1` binary on PATH ahead of the shim. The binary
+started with only PATH and a fresh HOME. Both affected tests passed (0, 3.640 s test time):
+
+```bash
+mise exec -- python3 -B -m unittest \
+  tests.test_runtime_hooks.RuntimeHooks.test_missing_destinations_and_deletions \
+  tests.test_runtime_hooks.RuntimeHooks.test_split_project_and_yaml_on_linked_index
+```
+
+`mise exec -- task full` passed (0, 154.739 s), including all
+482 tests in 147.523 s and all required tasks from the pre-push tier. `openspec validate --all --strict`
+passed 37 items (0, 0.711 s).
+The authorized retry `mise exec -- task pre-push` passed (0, 165.965 s), including 482 tests
+in 158.997 s and 37 OpenSpec checks. Neither fast nor full was repeated.
+
 ## Shared input links and verbose Lefthook on 2026-12-22
 
 On `9953931`, setup suggested stock migration despite a sibling `lefthook.yml`

@@ -215,6 +215,22 @@ def tree_snapshot(project):
 
 
 class DocumentationContentTest(unittest.TestCase):
+    def test_license_preview_contract(self):
+        for locale in (EN, RU):
+            page = (locale / "reference/license-policy.md").read_text()
+            for term in (
+                "licenses --project . --prepare",
+                "NO_CONVEYANCE",
+                "REVIEW_REQUIRED",
+                "missing_evidence",
+                "unsupported_rule",
+                "license.compatibility",
+                "compliance/tool.log",
+                "review_sha256",
+                "LGPL-3.0-or-later",
+            ):
+                self.assertIn(term, page)
+
     def _all_docs(self):
         paths = [README, AGENTS, DOCS_INDEX, EN_INDEX, RU_INDEX]
         paths.extend(sorted((ROOT / "docs").glob("**/*.md")))

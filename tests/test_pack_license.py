@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,446 @@ def _load_devbase_module():
 
 
 DEVBASE = _load_devbase_module()
+
+
+class CompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.config = self.root / ".devbase/config.toml"
+        self.config.parent.mkdir()
+        self.config.write_text("")
+        self.source = self.root / "src"
+        self.source.mkdir()
+        (self.source / "main.js").write_text("export default 1\n")
+        self.license = self.root / "LICENSE"
+        self.license.write_text(
+            SCRIPT.with_name("LICENSE.tmpl")
+            .read_text()
+            .replace("@@CONFIG:license.copyright_holder@@", "Example")
+            .replace("@@CONFIG:license.copyright_year@@", "2026")
+        )
+        self.dist = self.root / "dist"
+        self.policy = DEVBASE.load_license_policy(SCRIPT.with_name("license-policy.toml"))
+        self.packages = []
+
+    def assess(self, prepare=False):
+        stream = io.StringIO()
+        with (
+            redirect_stdout(stream),
+            patch.object(DEVBASE, "_build_license_inventory", return_value=self.packages),
+        ):
+            code = DEVBASE.main(
+                [
+                    "licenses",
+                    "--project",
+                    str(self.root),
+                    "--format",
+                    "json",
+                    *(["--prepare"] if prepare else []),
+                ]
+            )
+        report = json.loads(stream.getvalue())
+        self.assertEqual(code, int(not report["ok"]))
+        return report
+
+    def review(self):
+        preview = self.assess(True)
+        self.assertFalse(preview["ok"])
+        self.assertEqual(preview["project_license"], "MIT")
+        self.assertIn("candidate", preview, preview["gaps"])
+        self.config.write_text(
+            "[license.compatibility]\n"
+            + "".join(f"{k} = {json.dumps(v)}\n" for k, v in preview["candidate"].items())
+        )
+
+    def build(self):
+        shutil.copytree(self.source, self.dist)
+        shutil.copyfile(self.license, self.dist / "LICENSE")
+
+    def test_project_and_delivery_are_independent(self):
+        self.review()
+        self.assertIn("missing_evidence", self.assess()["gaps"][0])
+        self.build()
+        self.assertTrue(self.assess()["ok"])
+        (self.dist / "extra").write_text("unexpected")
+        self.assertFalse(self.assess()["ok"])
+        (self.dist / "extra").unlink()
+        (self.dist / "main.js").write_text("changed")
+        self.assertFalse(self.assess()["ok"])
+        shutil.copyfile(self.source / "main.js", self.dist / "main.js")
+        (self.dist / "LICENSE").unlink()
+        self.assertEqual(self.assess()["delivery"], "ACTION_REQUIRED")
+        self.assertEqual(self.assess(True)["delivery"], "REVIEW_REQUIRED")
+        self.license.write_text("MIT License\n")
+        self.assertEqual(self.assess()["project_license"], "UNKNOWN")
+
+    def test_no_default_or_implicit_migration(self):
+        self.build()
+        self.assertEqual(self.assess()["schema_version"], 1)
+        self.review()
+        self.config.write_text(self.config.read_text().replace("mit-v1", "other"))
+        self.assertFalse(self.assess()["ok"])
+        self.review()
+        (self.root / "pyproject.toml").write_text('[project]\nlicense = "GPL-3.0-only"\n')
+        self.assertIn("conflicting", str(self.assess()["gaps"]))
+        self.config.write_text(
+            '[license.inventory]\nrequired_locks = ["sub/uv.lock"]\n[license.compatibility]\n'
+        )
+        self.assertIn("sub/uv.lock", str(self.assess()["gaps"]))
+
+    def test_independent_spdx_decisions(self):
+        config = DEVBASE.load_project_config(self.root)
+
+        def find(expression, use="PRIVATE_CHECK"):
+            p = DEVBASE.LicensePackage("npm", "tool", "1", (expression,))
+            return DEVBASE._finding(p, config, self.policy, use, True, "SATISFIED")
+
+        for token in ("GPL-3.0-only", "LGPL-2.1-or-later", "LGPL-3.0-or-later", "MPL-2.0 AND MIT"):
+            self.assertEqual(find(token)["decision"], "SATISFIED")
+            self.assertEqual(find(token)["selected_license"], token)
+        self.assertEqual(find("GPL-3.0-only", "GPL_COMBINATION_MIT_ONLY")["decision"], "CONFLICT")
+        self.assertEqual(find("MIT OR GPL-3.0-only")["selected_license"], "MIT")
+        self.assertEqual(find("MIT AND Unlisted")["decision"], "UNKNOWN")
+        self.assertEqual(find("MIT WITH Unlisted")["decision"], "UNKNOWN")
+        self.assertEqual(find("MIT OR")["decision"], "UNKNOWN")
+        self.assertIn("network", find("AGPL-3.0-only", "SERVICE")["reason"])
+        self.assertIn("relinking", find("LGPL-2.1-or-later", "EXECUTABLE")["reason"])
+        self.assertIn("unsupported_rule", find("Apache-2.0", "SOURCE")["reason"])
+        config["license"]["policy"]["deny"] = ["GPL-3.0-only"]
+        self.assertEqual(find("MIT OR GPL-3.0-only")["decision"], "POLICY_BLOCKED")
+        config["license"]["policy"]["exceptions"] = [
+            {"package": "npm:tool@1", "license": "UNKNOWN", "reason": "legacy"}
+        ]
+        self.assertEqual(find("UNKNOWN")["decision"], "UNKNOWN")
+
+    def test_explicit_source_grants_are_not_inherited_from_root(self):
+        self.review()
+        source = self.source / "main.js"
+        source.write_text("// SPDX-License-Identifier: GPL-3.0-only\n")
+        self.build()
+        for prepare in (False, True):
+            report = self.assess(prepare)
+            self.assertNotIn("candidate", report)
+            self.assertEqual(report["delivery"], "REVIEW_REQUIRED")
+            self.assertIn("src/main.js", str(report["gaps"]))
+        source.write_text("/* SPDX-License-Identifier: MIT */\n")
+        self.review()
+        nested = self.source / "nested"
+        nested.mkdir()
+        (nested / "LICENSE.txt").write_text("Separate grant")
+        self.assertIn("src/nested/LICENSE.txt", str(self.assess(True)["gaps"]))
+
+    def test_unknown_precedence_does_not_depend_on_operand_order(self):
+        config = DEVBASE.load_project_config(self.root)
+
+        def result(term, use="UNRESOLVED"):
+            package = DEVBASE.LicensePackage("npm", "check", "1", (term,))
+            return DEVBASE._finding(package, config, self.policy, use, True, "SATISFIED")[
+                "decision"
+            ]
+
+        for term in (
+            "MIT AND OtherLicense",
+            "OtherLicense AND MIT",
+            "(MIT OR Apache-2.0) AND OtherLicense",
+            "(OtherLicense OR OtherLicense2) AND MIT",
+            "(MIT AND OtherLicense) OR (OtherLicense2 AND ISC)",
+        ):
+            self.assertEqual(result(term), "UNKNOWN", term)
+        for term in ("(MIT AND OtherLicense) OR ISC", "ISC OR (OtherLicense AND MIT)"):
+            self.assertEqual(result(term), "REVIEW_REQUIRED")
+            self.assertEqual(result(term, "PRIVATE_CHECK"), "SATISFIED")
+
+    def test_mixed_owner_advice_and_nested_private_npm(self):
+        self.npm(["MIT"])
+        site = self.root / "site"
+        site.mkdir()
+        for path in ("package.json", "package-lock.json", "node_modules", "compliance"):
+            (self.root / path).rename(site / path)
+        (self.root / "pyproject.toml").write_text('[project]\nname = "sample"\nlicense = "MIT"\n')
+        self.packages = [
+            DEVBASE.LicensePackage("npm", "check", "1.0.0", ("MIT",), lock="site/package-lock.json")
+        ]
+        self.review()
+        self.build()
+        result = self.assess()
+        self.assertTrue(result["ok"], result["gaps"])
+        self.assertEqual(result["findings"][0]["use"], "NO_CONVEYANCE")
+        self.packages.append(
+            DEVBASE.LicensePackage(
+                "pypi", "tool", "1", ("MIT",), source="python-env", lock="uv.lock"
+            )
+        )
+        (self.root / "uv.lock").write_text("version = 1\n")
+        self.review()
+        result = self.assess()
+        self.assertFalse(result["ok"])
+        self.assertIn("unsupported_rule: uv.lock", str(result["gaps"]))
+        self.assertIn("deployed wheels", str(result["groups"]))
+        self.assertEqual(result["owners"]["uv.lock"]["sources"], ["python-env"])
+        shutil.rmtree(self.source)
+        shutil.rmtree(self.dist)
+        report = self.assess(True)
+        self.assertNotIn("candidate", report)
+        self.assertIn("site/package-lock.json", str(report["groups"]))
+        self.assertNotIn("provide a regular directory", str(report["gaps"]))
+        self.assertNotIn("CONFLICT", str(report))
+
+    def test_pins_links_and_embedded_assets(self):
+        self.review()
+        self.build()
+        (self.source / "main.js").write_text("changed")
+        (self.dist / "main.js").write_text("changed")
+        self.assertFalse(self.assess()["ok"])
+        (self.dist / "main.js").unlink()
+        (self.dist / "main.js").symlink_to(self.source / "main.js")
+        self.review()
+        self.assertFalse(self.assess()["ok"])
+        for name in ("Inter.woff2", "libsndfile.so.1"):
+            (self.source / name).write_bytes(b"asset")
+        result = self.assess()
+        self.assertFalse(result["ok"])
+        for name in ("Inter.woff2", "libsndfile.so.1"):
+            self.assertIn(name, str(result["gaps"]))
+
+    def test_owners_and_targets_cannot_share_clearance(self):
+        self.npm(["GPL-3.0-only"])
+        self.review()
+        self.build()
+        self.assertTrue(self.assess()["ok"])
+        for lock in ("android/a/Cargo.lock", "android/b/Cargo.lock", "desktop/Cargo.lock"):
+            self.packages.append(
+                DEVBASE.LicensePackage("cargo", "option-ext", "0.2.0", ("MPL-2.0",), lock=lock)
+            )
+        self.packages.append(
+            DEVBASE.LicensePackage(
+                "npm", "check", "1.0.0", ("GPL-3.0-only",), lock="site/package-lock.json"
+            )
+        )
+        self.review()
+        result = self.assess()
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            [f["decision"] for f in result["findings"]], ["SATISFIED"] + ["REVIEW_REQUIRED"] * 4
+        )
+
+    def test_tool_requires_observed_run(self):
+        self.npm(["GPL-3.0-only"])
+        self.review()
+        self.build()
+        (self.root / "compliance/tool.log").unlink()
+        self.assertFalse(self.assess()["ok"])
+
+    def npm(self, terms, android=False):
+        # Substitute a compact fixture reference instead of vendoring MPL text.
+        reference = patch.object(DEVBASE, "_MPL_TEXT", DEVBASE._digest(b"fixture MPL"))
+        reference.start()
+        self.addCleanup(reference.stop)
+        entries = {"": {"devDependencies": {"check": "1.0.0"}}}
+        deps = {f"dep{i}": "1.0.0" for i in range(1, len(terms))}
+        (self.root / "package.json").write_text(
+            json.dumps({**entries[""], "scripts": {"check": "check src"}})
+        )
+        (self.root / "compliance").mkdir()
+        (self.root / "compliance/tool.log").write_text("> check src\n")
+        cache = patch.dict(os.environ, NPM_CONFIG_CACHE=str(self.root / "cache"))
+        cache.start()
+        self.addCleanup(cache.stop)
+        for i, term in enumerate(terms):
+            name = f"dep{i}" if i else "check"
+            manifest = {"name": name, "version": "1.0.0", "license": term}
+            if not i:
+                manifest.update(bin={"check": "index.js"})
+                manifest["optionalDependencies" if android else "dependencies"] = deps
+            elif android:
+                manifest["os"] = ["android"]
+            path = "node_modules/" + name
+            folder = self.root / path
+            folder.mkdir(parents=True)
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+                files = {
+                    "package.json": json.dumps(manifest),
+                    "LICENSE": "fixture MPL" if "MPL-2.0" in term else f"original {term} terms",
+                    "index.js": "export default 1",
+                }
+                if "MIT" in term:
+                    files["LICENSE-MIT"] = self.license.read_text()
+                for file, content in files.items():
+                    (folder / file).write_text(content)
+                    member = tarfile.TarInfo("package/" + file)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content.encode()))
+            raw = buffer.getvalue()
+            digest = hashlib.sha512(raw).digest()
+            h = digest.hex()
+            dest = self.root / "cache/_cacache/content-v2/sha512" / h[:2] / h[2:4] / h[4:]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            entries[path] = {
+                **manifest,
+                "dev": True,
+                "integrity": "sha512-" + base64.b64encode(digest).decode(),
+            }
+            self.packages.append(
+                DEVBASE.LicensePackage("npm", name, "1.0.0", (term,), lock="package-lock.json")
+            )
+        (self.root / "package-lock.json").write_text(
+            json.dumps({"lockfileVersion": 3, "packages": entries})
+        )
+
+    def test_site_bulk_preparation(self):
+        permissive = [
+            "Apache-2.0",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "BlueOak-1.0.0",
+            "CC0-1.0",
+            "0BSD",
+        ]
+        self.npm((permissive * 6)[:41] + ["LGPL-3.0-or-later"] * 14)
+        self.review()
+        preview = self.assess(True)
+        self.assertEqual(list(preview["groups"].values()), [55])
+        self.build()
+        final = self.assess()
+        self.assertTrue(final["ok"], final["gaps"])
+        self.assertEqual(len(final["findings"]), 55)
+        self.assertTrue(all(f["use"] == "NO_CONVEYANCE" for f in final["findings"]))
+        (self.root / "node_modules/dep2/LICENSE").write_text("different")
+        self.assertFalse(self.assess()["ok"])
+
+    def test_excluded_target_and_expansion(self):
+        self.npm(["MIT", "LGPL-3.0-or-later"], android=True)
+        path = self.root / "package-lock.json"
+        doc = json.loads(path.read_text())
+        doc["packages"]["node_modules/dep1"].update(optional=True, os=["android"])
+        path.write_text(json.dumps(doc))
+        shutil.rmtree(self.root / "node_modules/dep1")
+        self.config.write_text('[license.compatibility]\ntargets = ["linux-x64"]\n')
+        self.review()
+        self.build()
+        result = self.assess()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["findings"][1]["use"], "NOT_APPLICABLE")
+        self.config.write_text(
+            self.config.read_text().replace('["linux-x64"]', '["linux-x64","android-arm64"]')
+        )
+        self.assertFalse(self.assess()["ok"])
+
+    def test_mpl_binary_requires_matching_source_and_notices(self):
+        self.npm(["MPL-2.0"])
+        self.ship("EXECUTABLE")
+        self.assertNotIn("candidate", self.assess(True))
+        pair = self.approve_binary()
+        self.review()
+        self.build()
+        build = self.root / "build"
+        build.mkdir()
+        (build / "check").write_bytes(b"fixture")
+        origin = self.root / "node_modules/check"
+        (build / "check.json").write_text(
+            json.dumps({"source": DEVBASE._file_map(origin), "binary": DEVBASE._digest(b"fixture")})
+        )
+        target = self.root / "dist/vendor/check"
+        shutil.copytree(origin, target / "source")
+        (target / "binary").write_bytes(b"fixture")
+        (target / "SOURCE").write_text(
+            "Corresponding source and terms are in source/ at no additional charge.\n"
+        )
+
+        def inspect():
+            return DEVBASE._component_delivery(
+                self.root, "check", "EXECUTABLE", DEVBASE._file_map(self.dist), pair
+            )
+
+        self.assertEqual(inspect()["status"], "SATISFIED")
+        self.assertTrue(self.assess()["ok"])
+        original_record = (build / "check.json").read_bytes()
+        (build / "check").write_bytes(b"replacement")
+        (target / "binary").write_bytes(b"replacement")
+        (build / "check.json").write_text(
+            json.dumps(
+                {"source": DEVBASE._file_map(origin), "binary": DEVBASE._digest(b"replacement")}
+            )
+        )
+        report = self.assess()
+        self.assertEqual(report["delivery"], "REVIEW_REQUIRED")
+        self.assertIn("verify build provenance", str(report["gaps"]))
+        self.approve_binary(b"replacement")
+        self.assertFalse(self.assess()["ok"])
+        self.approve_binary()
+        (build / "check").write_bytes(b"fixture")
+        (target / "binary").write_bytes(b"fixture")
+        (build / "check.json").write_bytes(original_record)
+        (target / "source/index.js").write_text("modified")
+        with self.assertRaises(DEVBASE.DevbaseError):
+            inspect()
+        self.assertEqual(self.assess()["delivery"], "REVIEW_REQUIRED")
+        shutil.copyfile(origin / "index.js", target / "source/index.js")
+        (target / "source/LICENSE").unlink()
+        self.assertEqual(inspect()["status"], "ACTION_REQUIRED")
+        self.assertEqual(self.assess()["delivery"], "ACTION_REQUIRED")
+        shutil.rmtree(target / "source")
+        self.assertEqual(inspect()["status"], "ACTION_REQUIRED")
+
+    def approve_binary(self, binary=b"fixture"):
+        pair = {
+            "source_sha256": DEVBASE._fingerprint(
+                DEVBASE._file_map(self.root / "node_modules/check")
+            ),
+            "binary_sha256": DEVBASE._digest(binary),
+        }
+        (self.root / "compliance/binaries.json").write_text(json.dumps({"check": pair}))
+        return pair
+
+    def ship(self, kind):
+        lock = self.root / "package-lock.json"
+        doc = json.loads(lock.read_text())
+        root = {"dependencies": {"check": "1.0.0"}}
+        doc["packages"][""] = root
+        doc["packages"]["node_modules/check"].pop("dev")
+        lock.write_text(json.dumps(doc))
+        (self.root / "package.json").write_text(json.dumps(root))
+        (self.root / "compliance/components.json").write_text(json.dumps({"check": kind}))
+
+    def test_separate_source_copy(self):
+        self.npm(["MPL-2.0 AND MIT"])
+        self.ship("SOURCE")
+        self.review()
+        self.build()
+        target = self.dist / "vendor/check/source"
+        shutil.copytree(self.root / "node_modules/check", target)
+        self.assertTrue(self.assess()["ok"])
+        (target / "LICENSE").unlink()
+        self.assertEqual(self.assess()["delivery"], "ACTION_REQUIRED")
+
+    def test_gpl_conflict_requires_actual_exclusive_terms(self):
+        self.npm(["GPL-3.0-only"])
+        self.ship("GPL_COMBINATION_MIT_ONLY")
+        self.approve_binary()
+        self.review()
+        self.build()
+        build = self.root / "build"
+        build.mkdir()
+        (build / "check").write_bytes(b"fixture")
+        (build / "check.json").write_text(
+            json.dumps(
+                {
+                    "source": DEVBASE._file_map(self.root / "node_modules/check"),
+                    "binary": DEVBASE._digest(b"fixture"),
+                }
+            )
+        )
+        target = self.dist / "vendor/check"
+        target.mkdir(parents=True)
+        (target / "binary").write_bytes(b"fixture")
+        self.assertEqual(self.assess()["delivery"], "REVIEW_REQUIRED")
+        (target / "TERMS").write_text("This entire work is licensed solely under MIT.\n")
+        self.assertEqual(self.assess()["delivery"], "CONFLICT")
 
 
 class LicensePolicyTests(unittest.TestCase):

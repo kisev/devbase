@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -1189,7 +1190,9 @@ _TAR_LIMIT = 512 * 1024 * 1024
 _TAR_ENTRIES = 50_000
 
 
-def _pnpm_manifest(archive: gzip.GzipFile) -> tuple[str, bytes]:
+def _pnpm_manifest(
+    archive: gzip.GzipFile, files: dict[str, str] | None = None
+) -> tuple[str, bytes]:
     """Read ordinary tar records only. Never follow links or unpack package contents."""
     manifest = None
     root = None
@@ -1229,7 +1232,17 @@ def _pnpm_manifest(archive: gzip.GzipFile) -> tuple[str, bytes]:
         ):
             raise ValueError("unsafe or oversized tar entry")
         paths.add(name)
-        if relative == "package.json":
+        if files is not None and member.isfile():
+            if size > 16 << 20 or (relative == "package.json" and size > _METADATA_LIMIT):
+                raise ValueError("oversized package file")
+            content = archive.read(size)
+            if len(content) != size:
+                raise ValueError("truncated package file")
+            files[relative] = _digest(content)
+            if relative == "package.json":
+                manifest = name, content
+            padded -= size
+        elif relative == "package.json":
             if manifest is not None or not member.isfile() or size > _METADATA_LIMIT:
                 raise ValueError("ambiguous or oversized package manifest")
             manifest = name, archive.read(size)
@@ -2387,6 +2400,11 @@ def load_project_config(project: Path) -> dict[str, Any]:
                 )
     return {
         "license": {
+            **(
+                {"compatibility": license_raw["compatibility"]}
+                if "compatibility" in license_raw
+                else {}
+            ),
             "inventory": {"required_locks": _required_locks(license_raw)},
             "policy": {
                 "allow": allow,
@@ -2397,11 +2415,780 @@ def load_project_config(project: Path) -> dict[str, Any]:
     }
 
 
-def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
+# Compatibility reviews pin inputs, never a successful verdict.
+_MIT_BODY = "fe2a9817987f862eaced948f0468c7f51d2fedfc48c5c505b246a49a3870e9a5"
+# Complete MPL 2.0 including exhibits, whitespace normalized.
+_MPL_TEXT = "a7fae6cb34ec631564f892e475d03e5d8781b78949caf5c54d404d384e30fffe"
+_PRIVATE = {
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "0BSD",
+    "MPL-2.0",
+    "GPL-3.0-only",
+    "LGPL-2.1-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+}
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _fingerprint(value: Any) -> str:
+    return _digest(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+
+
+def _review_bytes(path: Path, limit: int = 16 << 20) -> bytes:
+    if (
+        path.is_symlink()
+        or any(p.is_symlink() for p in path.parents)
+        or not path.is_file()
+        or path.stat().st_nlink != 1
+        or path.stat().st_size > limit
+    ):
+        raise DevbaseError(f"restore a bounded regular unlinked file: {path.name}")
+    return path.read_bytes()
+
+
+def _file_map(root: Path) -> dict[str, str]:
+    if root.is_symlink() or not root.is_dir():
+        raise DevbaseError(f"provide a regular directory: {root.name}")
+    result = {}
+    for folder, dirs, files in root.walk(on_error=_walk_error):
+        for name in dirs + files:
+            path = folder / name
+            if path.is_symlink() or not name.isprintable() or "\\" in name:
+                raise DevbaseError(f"unsafe entry in {root.name}")
+        for name in files:
+            path = folder / name
+            if len(result) >= 50000:
+                raise DevbaseError(f"too many files in {root.name}")
+            result[path.relative_to(root).as_posix()] = _digest(_review_bytes(path))
+    return result
+
+
+def _mit_grant(raw: bytes) -> bool:
+    lines = raw.decode().splitlines()
+    return (
+        len(lines) >= 5
+        and lines[0].strip() == "MIT License"
+        and not lines[1].strip()
+        and re.fullmatch(r"Copyright \(c\) \d{4} \S[^\r\n]*", lines[2]) is not None
+        and not lines[3].strip()
+        and _digest(" ".join(" ".join(lines[4:]).split()).encode()) == _MIT_BODY
+    )
+
+
+def _mit_project(project: Path) -> str:
+    raw = _review_bytes(project / "LICENSE")
+    if not _mit_grant(raw):
+        raise DevbaseError(
+            "review LICENSE: expected the complete supported MIT grant and disclaimer"
+        )
+    return _digest(raw)
+
+
+def _declarations(project: Path) -> dict[str, str]:
+    result = {}
+    for folder, dirs, files in project.walk(on_error=_walk_error):
+        dirs[:] = [d for d in dirs if d not in {".git", ".venv", "node_modules"}]
+        if folder == project:
+            dirs[:] = [d for d in dirs if d != "dist"]
+        for name in files:
+            path = folder / name
+            rel = path.relative_to(project).as_posix()
+            if name.upper().startswith(("LICENSE", "COPYING")) and rel != "LICENSE":
+                raise DevbaseError(f"review additional first-party terms at {rel}")
+            if name not in ("package.json", "Cargo.toml", "pyproject.toml"):
+                continue
+            raw = _review_bytes(path)
+            result[rel] = _digest(raw)
+            if name == "package.json":
+                tables = [json.loads(raw, object_pairs_hook=_unique_json)]
+            else:
+                doc = tomllib.loads(raw.decode())
+                tables = [
+                    doc.get("project", {}),
+                    doc.get("package", {}),
+                    doc.get("workspace", {}).get("package", {}),
+                    doc.get("tool", {}).get("poetry", {}),
+                ]
+            for table in tables:
+                if (
+                    not isinstance(table, dict)
+                    or table.get("license", "MIT") != "MIT"
+                    or "license-file" in table
+                    or "licenses" in table
+                    or "license" in table.get("dynamic", [])
+                ):
+                    raise DevbaseError(
+                        f"resolve conflicting or ambiguous license declaration: {rel}"
+                    )
+    return result
+
+
+def _targets(options: dict) -> list[str]:
+    cpu = {"x86_64": "x64", "AMD64": "x64", "aarch64": "arm64"}.get(
+        platform.machine(), platform.machine()
+    )
+    targets = _str_list(options.get("targets", [f"{sys.platform}-{cpu}"]), "targets")
+    if (
+        not targets
+        or len(set(targets)) != len(targets)
+        or any(
+            not re.fullmatch(r"(linux|darwin|win32|android)-(x64|arm64|arm|ia32)", t)
+            for t in targets
+        )
+    ):
+        raise DevbaseError("review targets: expected unique npm os-cpu pairs")
+    return sorted(targets)
+
+
+def _source_grants(project: Path, source: dict) -> None:
+    for path in source:
+        raw = _review_bytes(project / "src" / path)
+        if b"\x00" in raw:
+            raise DevbaseError(f"review non-text source: src/{path}")
+        for line in raw.splitlines():
+            if b"spdx-license-identifier" in line.lower() and not re.fullmatch(
+                rb"(?i)[^a-z0-9]*SPDX-License-Identifier\s*:\s*MIT\s*(?:\*/|-->)?\s*", line
+            ):
+                raise DevbaseError(f"review explicit SPDX terms at src/{path} against root MIT")
+
+
+def _inputs(project: Path, inventory: dict, options: dict, report: dict) -> dict:
+    license_hash = _mit_project(project)
+    report.update(project_license="MIT", license_sha256=license_hash)
+    snapshot = {
+        "mode": "mit-v1",
+        "targets": _targets(options),
+        "license_sha256": license_hash,
+        "declarations": _declarations(project),
+        "manifests": {m: _digest(_review_bytes(project / m)) for m in inventory["manifests"]},
+        "inventory": _fingerprint(
+            [(p.lock, p.identity, p.licenses, p.source, p.file_path) for p in inventory["packages"]]
+        ),
+    }
+    report["snapshot"] = snapshot
+    if not (project / "src").is_dir():
+        raise DevbaseError(
+            "unsupported_rule: no verified source-copy boundary; "
+            "review the existing build and release records by owner below"
+        )
+    source = _file_map(project / "src")
+    if not source or "LICENSE" in source:
+        raise DevbaseError("provide original nonempty src/ without a second LICENSE")
+    assets = sorted(
+        path
+        for path in source
+        if re.search(
+            r"\.(?:woff2?|otf|ttf|dll|dylib|so(?:\.\d+)*|wasm|exe|node|a|o|zip|whl|tgz)$",
+            path,
+            re.I,
+        )
+    )
+    if assets:
+        raise DevbaseError(
+            "unsupported_rule: review embedded assets separately: " + ", ".join(assets)
+        )
+    _source_grants(project, source)
+    snapshot["source"] = _fingerprint(source)
+    return {**source, "LICENSE": license_hash}
+
+
+def _excluded(entry: dict, targets: list[str]) -> bool:
+    def permits(key: str, value: str) -> bool:
+        values = _str_list(entry.get(key, []), key)
+        supported = (
+            {"linux", "darwin", "win32", "android", "freebsd", "openbsd", "sunos", "aix"}
+            if key == "os"
+            else {"x64", "arm64", "arm", "ia32", "ppc64", "s390x", "riscv64"}
+        )
+        if any(item.removeprefix("!") not in supported for item in values):
+            raise DevbaseError(f"review unsupported npm {key} constraint")
+        allowed = {item for item in values if not item.startswith("!")}
+        return "!" + value not in values and (not allowed or value in allowed or "any" in allowed)
+
+    return entry.get("optional") is True and not any(
+        permits("os", os_name) and permits("cpu", cpu)
+        for os_name, cpu in (t.split("-") for t in targets)
+    )
+
+
+def _installed_original(folder: Path, entry: dict, *, excluded: bool = False) -> dict:
+    integrity = entry.get("integrity", "")
+    digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True).hex()
+    if not integrity.startswith("sha512-") or len(digest) != 128:
+        raise DevbaseError("require SHA-512 npm integrity")
+    cache = Path(os.environ.get("NPM_CONFIG_CACHE", Path.home() / ".npm"))
+    archive = cache / "_cacache/content-v2/sha512" / digest[:2] / digest[2:4] / digest[4:]
+    if not archive.is_file():
+        raise DevbaseError(f"restore the pinned npm cache archive for {folder.name}")
+    raw = _review_bytes(archive, 64 << 20)
+    if hashlib.sha512(raw).hexdigest() != digest:
+        raise DevbaseError(f"restore npm cache for {folder.name}")
+    expected: dict[str, str] = {}
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+        _, manifest = _pnpm_manifest(stream, expected)
+    if not excluded and _file_map(folder) != expected:
+        raise DevbaseError(f"restore unchanged npm files and notices for {folder.name}")
+    if not any(
+        Path(name).name.lower().startswith(("license", "copying")) and value != _digest(b"")
+        for name, value in expected.items()
+    ):
+        raise DevbaseError(f"review original license notices for {folder.name}")
+    return json.loads(manifest, object_pairs_hook=_unique_json)
+
+
+def _tool_uses(project: Path, packages: list[LicensePackage], snapshot: dict, lock: str) -> dict:
+    doc = json.loads(_review_bytes(project / lock), object_pairs_hook=_unique_json)
+    project = (project / lock).parent
+    root = json.loads(_review_bytes(project / "package.json"), object_pairs_hook=_unique_json)
+    entries = doc["packages"]
+    if (
+        doc.get("lockfileVersion") != 3
+        or any(
+            data.get(key)
+            for data in (root, entries[""])
+            for key in ("optionalDependencies", "peerDependencies", "workspaces")
+        )
+        or root.get("devDependencies") != entries[""].get("devDependencies")
+    ):
+        raise DevbaseError("review runtime or workspace edges outside the flat private npm check")
+    records = {p.name: p for p in packages if p.lock == lock}
+    pending = list(root.get("devDependencies", {}))
+    required = set(pending)
+    if len(records) != sum(p.lock == lock for p in packages):
+        raise DevbaseError("review multiple npm variants with the same name")
+    commands = set()
+    if pending:
+        script = root.get("scripts", {}).get("check", "")
+        if not script:
+            raise DevbaseError(
+                "unsupported_rule: trace existing build jobs and published assets; no verified private check"
+            )
+        log = _review_bytes(project / "compliance/tool.log")
+        if not script or f"> {script}" not in log.decode().splitlines():
+            raise DevbaseError("capture npm run check in compliance/tool.log")
+        snapshot["check"] = _digest(log)
+        commands = {part.strip().split()[0] for part in script.split("&&") if part.strip()}
+    result: dict = {}
+    runtime = root.get("dependencies", {})
+    if runtime != entries[""].get("dependencies", {}) or set(runtime).intersection(pending):
+        raise DevbaseError("review conflicting npm runtime roles")
+    if runtime:
+        if lock != "package-lock.json":
+            raise DevbaseError(
+                "unsupported_rule: review nested runtime components against release files"
+            )
+        spec = json.loads(
+            _review_bytes(project / "compliance/components.json"), object_pairs_hook=_unique_json
+        )
+        if not isinstance(spec, dict) or set(spec) != set(runtime):
+            raise DevbaseError("account for each shipped npm root")
+        snapshot["components"] = spec
+        if any(kind in ("EXECUTABLE", "GPL_COMBINATION_MIT_ONLY") for kind in spec.values()):
+            reviewed = project / "compliance/binaries.json"
+            if not reviewed.is_file():
+                raise DevbaseError(
+                    "obtain independently reviewed source and binary digests in compliance/binaries.json"
+                )
+            snapshot["binaries"] = json.loads(
+                _review_bytes(reviewed), object_pairs_hook=_unique_json
+            )
+        for name, kind in spec.items():
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or kind not in (
+                "SOURCE",
+                "EXECUTABLE",
+                "GPL_COMBINATION_MIT_ONLY",
+                "MPL_SOURCE_MIT_ONLY",
+            ):
+                raise DevbaseError("unsupported_rule: review component and delivery form")
+            package = records[name]
+            entry = entries["node_modules/" + name]
+            original = _installed_original(project / "node_modules" / name, entry)
+            if (
+                original["name"] != name
+                or original["version"] != package.version
+                or original["license"] != _package_license_expression(package)
+                or any(
+                    original.get(k)
+                    for k in ("dependencies", "optionalDependencies", "peerDependencies")
+                )
+            ):
+                raise DevbaseError("review shipped component origin and dependencies")
+            result[lock, package.identity] = kind
+    while pending:
+        name = pending.pop()
+        if name not in records or not re.fullmatch(_NPM_NAME, name) or name.endswith((".", "/")):
+            raise DevbaseError("unresolved tool edge; check the complete npm graph")
+        package = records[name]
+        key = (lock, package.identity)
+        if name in runtime:
+            raise DevbaseError(f"review overlapping tool and shipment: {name}")
+        if key in result:
+            if name in required and result[key] == "NOT_APPLICABLE":
+                raise DevbaseError(f"review required edge to excluded package: {name}")
+            continue
+        path = f"node_modules/{name}"
+        entry = entries[path]
+        folder = project / path
+        if (
+            entry.get("dev") is not True
+            or entry.get("link")
+            or entry.get("peerDependencies")
+            or entry.get("version") != package.version
+            or entry.get("name", name) != name
+        ):
+            raise DevbaseError(f"review ambiguous npm tool: {name}")
+        excluded = _excluded(entry, snapshot["targets"])
+        manifest = _installed_original(folder, entry, excluded=excluded)
+        if any(manifest.get(k) != entry.get(k) for k in ("os", "cpu", "version")):
+            raise DevbaseError(f"verify target constraints against original npm metadata: {name}")
+        if manifest.get("name") != name or manifest.get("license") != _package_license_expression(
+            package
+        ):
+            raise DevbaseError(f"resolve conflicting npm package evidence: {name}")
+        if excluded:
+            if name in required or folder.exists() or folder.is_symlink():
+                raise DevbaseError(f"review unexpected installed excluded variant: {name}")
+            result[key] = "NOT_APPLICABLE"
+            continue
+        if name in root["devDependencies"]:
+            bins = manifest.get("bin", {})
+            if isinstance(bins, str):
+                bins = {name.split("/")[-1]: bins}
+            if not commands.intersection(bins):
+                raise DevbaseError(f"review unobserved tool root: {name}")
+        result[key] = "PRIVATE_CHECK"
+        for field in ("dependencies", "optionalDependencies"):
+            if manifest.get(field, {}) != entry.get(field, {}):
+                raise DevbaseError(f"resolve inconsistent dependency edges: {name}")
+            if field == "dependencies":
+                required.update(entry.get(field, {}))
+            pending.extend(entry.get(field, {}))
+    if len(result) != len(entries) - 1:
+        raise DevbaseError("review unmatched or nested npm entries")
+    snapshot["uses"] = {identity: use for (_, identity), use in result.items()}
+    return result
+
+
+def _component_delivery(
+    project: Path, name: str, kind: str, actual: dict, approved: dict | None = None
+) -> dict:
+    """Compare the exact package source and recipient subtree, including all notices."""
+    origin = project / "node_modules" / name
+    files = _file_map(origin)
+    prefix = f"vendor/{name}/"
+    delivered = {
+        key.removeprefix(prefix): actual.pop(key) for key in list(actual) if key.startswith(prefix)
+    }
+    if kind in ("EXECUTABLE", "GPL_COMBINATION_MIT_ONLY"):
+        binary = _review_bytes(project / "build" / name)
+        record = json.loads(
+            _review_bytes(project / "build" / f"{name}.json"), object_pairs_hook=_unique_json
+        )
+        if (
+            not binary
+            or approved != {"source_sha256": _fingerprint(files), "binary_sha256": _digest(binary)}
+            or record != {"source": files, "binary": _digest(binary)}
+            or delivered.pop("binary", None) != _digest(binary)
+        ):
+            raise DevbaseError(f"verify build provenance and binary for {name}")
+    if kind.endswith("_MIT_ONLY"):
+        if delivered.pop("TERMS", None) != _digest(
+            b"This entire work is licensed solely under MIT.\n"
+        ):
+            raise DevbaseError("confirm scope and actual exclusive recipient terms")
+        if kind == "GPL_COMBINATION_MIT_ONLY":
+            if delivered:
+                raise DevbaseError("review unexpected combination files")
+            return {}
+        if not delivered:
+            raise DevbaseError("verify the presence of covered MPL files")
+    expected = {"source/" + path: digest for path, digest in files.items()}
+    if kind == "EXECUTABLE":
+        expected["SOURCE"] = _digest(
+            b"Corresponding source and terms are in source/ at no additional charge.\n"
+        )
+    if any(expected.get(path) != digest for path, digest in delivered.items()):
+        raise DevbaseError(f"review modified or unexpected {name} files and source correspondence")
+    if set(expected) != set(delivered):
+        return {
+            "status": "ACTION_REQUIRED",
+            "reason": f"include original source, instructions and notices for {name}",
+        }
+    verified = []
+    for path in files:
+        if not Path(path).name.lower().startswith(("license", "copying")):
+            continue
+        notice = _review_bytes(origin / path)
+        if _mit_grant(notice):
+            verified.append("MIT")
+        if _digest(_normalize_license_ws(notice.decode()).encode()) == _MPL_TEXT:
+            verified.append("MPL-2.0")
+    return {
+        "verified_terms": verified,
+        "status": "SATISFIED" if verified else "REVIEW_REQUIRED",
+        "reason": "verified unchanged source and terms in recipient files"
+        if verified
+        else "missing_evidence: verify original license text",
+    }
+
+
+def _delivery(project: Path, expected: dict, report: dict) -> None:
+    actual = _file_map(project / "dist")
+    report["delivery_sha256"] = _fingerprint(actual)
+    if any(path.startswith("vendor/") for path in expected):
+        raise DevbaseError("review third-party content inside src/")
+    components = report["snapshot"].get("components", {})
+    proofs = {
+        name: _component_delivery(
+            project, name, kind, actual, report["snapshot"].get("binaries", {}).get(name)
+        )
+        for name, kind in components.items()
+    }
+    unexpected = sorted(set(actual) - set(expected))
+    changed = sorted(
+        name for name in actual.keys() & expected.keys() if actual[name] != expected[name]
+    )
+    missing = sorted(set(expected) - set(actual))
+    if unexpected or changed or any(name != "LICENSE" for name in missing):
+        raise DevbaseError(
+            f"reconcile dist/ with src/: unexpected={unexpected[:3]}, changed={changed[:3]}, missing={missing[:3]}"
+        )
+    if missing:
+        report["delivery"] = "ACTION_REQUIRED"
+        report["gaps"].append("include the original MIT LICENSE in dist/")
+    else:
+        report["delivery"] = "SATISFIED"
+    report["proofs"] = proofs
+
+
+def _rule(token: str, use: str, known: set[str], evidence: dict) -> dict:
+    compatibility, status = "REVIEW_REQUIRED", "REVIEW_REQUIRED"
+    reason = "unsupported_rule: review exact terms and use"
+    if token not in known:
+        status, reason = "UNKNOWN", "obtain recognized original license terms"
+    elif use == "NOT_APPLICABLE":
+        compatibility, status, reason = use, "SATISFIED", "excluded by locked target constraints"
+    elif use in ("NO_CONVEYANCE", "PRIVATE_CHECK") and token in _PRIVATE:
+        compatibility = "COMPATIBLE" if use == "NO_CONVEYANCE" else "CONDITIONAL"
+        status = "SATISFIED" if use == "NO_CONVEYANCE" else "REVIEW_REQUIRED"
+        reason = (
+            "original terms retained; no delivery contribution"
+            if status == "SATISFIED"
+            else "missing_evidence: verify reviewed private scope and exact output"
+        )
+    elif use == "GPL_COMBINATION_MIT_ONLY" and token == "GPL-3.0-only":
+        compatibility = status = "CONFLICT"
+        reason = "GPLv3 section 5: resolve exclusive MIT terms on the confirmed covered combination"
+    elif use == "MPL_SOURCE_MIT_ONLY" and token == "MPL-2.0":
+        compatibility = status = "CONFLICT"
+        reason = "MPL 3.1: remove the exclusive MIT restriction on covered files"
+    elif (use == "SOURCE" and token in ("MIT", "MPL-2.0")) or (
+        use == "EXECUTABLE" and token == "MPL-2.0"
+    ):
+        compatibility = "COMPATIBLE"
+        status = evidence.get("status", "REVIEW_REQUIRED")
+        reason = evidence.get(
+            "reason", "missing_evidence: check original notices and corresponding source"
+        )
+        if status == "SATISFIED" and token not in evidence.get("verified_terms", []):
+            status = "REVIEW_REQUIRED"
+            reason = f"missing_evidence: verify complete original {token} terms"
+    elif token.startswith("AGPL-"):
+        reason = (
+            "unsupported_rule: review modification, remote interaction and network source offer"
+        )
+    elif token.startswith("LGPL-") and use != "UNRESOLVED":
+        reason = "unsupported_rule: review linkage, modification, library source, replacement and relinking"
+    elif token in _PRIVATE and use == "UNRESOLVED":
+        compatibility = "CONDITIONAL"
+        reason = "missing_evidence: establish private use or trace delivery and its obligations"
+        if token.startswith("LGPL-"):
+            reason += "; check linkage and relinking if shipped"
+    return {
+        "selected_license": token,
+        "compatibility": compatibility,
+        "decision": status,
+        "reason": reason,
+    }
+
+
+def _obligations(tree: Any, use: str, known: set[str], evidence: dict) -> dict:
+    if isinstance(tree, str):
+        return _rule(tree, use, known, evidence)
+    op, nodes = tree
+    children = [_obligations(node, use, known, evidence) for node in nodes]
+    if op == "OR":
+        selected = next((c for c in children if c["decision"] == "SATISFIED"), None)
+        if selected:
+            return {**selected, "alternatives": children}
+        if all(c["decision"] == "UNKNOWN" for c in children):
+            return {**children[0], "alternatives": children, "selected_license": ""}
+        return {
+            "decision": "REVIEW_REQUIRED",
+            "compatibility": "REVIEW_REQUIRED",
+            "alternatives": children,
+            "reason": "missing_evidence: establish one complete alternative",
+            "selected_license": "",
+        }
+    priority = ("UNKNOWN", "CONFLICT", "ACTION_REQUIRED", "REVIEW_REQUIRED", "SATISFIED")
+    failed = min(children, key=lambda child: priority.index(child["decision"]))
+    return {
+        **failed,
+        "required": children,
+        "selected_license": " AND ".join(c["selected_license"] for c in children),
+    }
+
+
+def _finding(
+    package: LicensePackage,
+    config: dict,
+    policy: dict,
+    use: str,
+    reviewed: bool,
+    delivery: str,
+    evidence: dict | None = None,
+) -> dict:
+    legacy = evaluate_license_package(package, policy, config)
+    expression = _package_license_expression(package) or "UNKNOWN"
+    if use == "PRIVATE_CHECK" and reviewed and delivery in ("SATISFIED", "ACTION_REQUIRED"):
+        use = "NO_CONVEYANCE"
+    if use == "NOT_APPLICABLE" and not reviewed:
+        use = "UNRESOLVED"
+    known = set().union(*policy.values())
+    try:
+        tree = _parse_license_expression(expression)
+    except _LicenseExpressionError:
+        tree = "UNKNOWN"
+    denied = {item.strip() for item in config["license"]["policy"]["deny"]}
+    if _project_denied_result(expression, tree, config) or any(
+        leaf.split(" WITH ")[0] in denied for leaf in _license_tree_leaves(tree)
+    ):
+        outcome = {
+            "decision": "POLICY_BLOCKED",
+            "compatibility": "POLICY_BLOCKED",
+            "selected_license": "",
+            "reason": "respect explicit project deny",
+        }
+    else:
+        outcome = _obligations(tree, use, known, evidence or {})
+    if package.file_path and outcome["decision"] == "SATISFIED":
+        outcome.update(
+            decision="REVIEW_REQUIRED", reason="missing_evidence: trace bundled file independently"
+        )
+    return {
+        "package": package.identity,
+        "license": expression,
+        "lock": package.lock,
+        "path": package.file_path,
+        "source": package.source,
+        "scope": package.scope,
+        "evidence": package.evidence,
+        "tier": legacy.tier,
+        "legacy": legacy.decision,
+        "legacy_reason": legacy.detail,
+        "use": use,
+        **outcome,
+    }
+
+
+def _owner_action(row: dict) -> str:
+    """Suggest evidence sources without turning ecosystem hints into a verdict."""
+    owner = row["lock"] or "."
+    if row["decision"] in {"UNKNOWN", "POLICY_BLOCKED"}:
+        return f"{owner}: {row['reason']}"
+    action = {
+        "Cargo.lock": "compare build and runtime edges per target with link records and shipped binaries",
+        "uv.lock": "compare locked versions with deployed wheels, installed files and bundled native libraries",
+        "package-lock.json": "compare build jobs and bundle inputs with published files, fonts and native assets",
+        "pnpm-lock.yaml": "compare workspace build jobs and bundle inputs with published files and assets",
+    }.get(Path(owner).name, "trace each dependency from its owner to the release or private job")
+    terms = row["license"]
+    if " OR " in terms or " AND " in terms:
+        duty = "document a complete OR choice and retain all required AND terms"
+    elif terms == "MPL-2.0":
+        duty = "identify covered files, modifications, notices and source access if shipped"
+    elif terms in {"MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC"}:
+        duty = "locate original copyright and permission notices for copies"
+    else:
+        duty = f"{terms}: {row['reason'].removeprefix('unsupported_rule: ')}"
+    return f"{owner}: {action}; {duty}"
+
+
+def _assess(project: Path, config: dict, policy: dict, output: str, prepare: bool) -> int:
+    report: dict[str, Any] = {
+        "schema_version": 2,
+        "mode": "mit-v1",
+        "preview": prepare,
+        "ok": False,
+        "project_license": "UNKNOWN",
+        "delivery": "REVIEW_REQUIRED",
+        "gaps": [],
+        "findings": [],
+    }
+    inventory: dict[str, Any] = {}
+    reviewed = False
+    uses: dict = {}
+    errors = (
+        DevbaseError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        EOFError,
+        tarfile.TarError,
+        zlib.error,
+    )
+    try:
+        _check_inventory(project, config, policy, "text", inventory)
+    except errors as exc:
+        report["gaps"].append(f"restore complete offline inventory: {exc}")
+    options = config["license"].get("compatibility", {})
+    try:
+        manifest = project / ".devbase/manifest.json"
+        if manifest.is_file():
+            report["base_revision"] = json.loads(_review_bytes(manifest))["base_source"]["commit"]
+        if not isinstance(options, dict):
+            raise DevbaseError("license.compatibility must be a table")
+        if "packages" not in inventory:
+            report.update(license_sha256=_mit_project(project), project_license="MIT")
+            raise DevbaseError("cannot bind incomplete inventory")
+        expected = _inputs(project, inventory, options, report)
+        snapshot = report["snapshot"]
+        for lock in inventory["manifests"]:
+            if Path(lock).name != "package-lock.json":
+                continue
+            owner = snapshot if lock == "package-lock.json" else {"targets": snapshot["targets"]}
+            try:
+                uses.update(_tool_uses(project, inventory["packages"], owner, lock))
+            except errors as exc:
+                raise DevbaseError(f"{lock}: {exc}") from exc
+            if owner is not snapshot:
+                snapshot.setdefault("nested", {})[lock] = owner
+        pins = {
+            "mode": "mit-v1",
+            "project_license": "MIT",
+            "license_sha256": report["license_sha256"],
+            "targets": snapshot["targets"],
+            "review_sha256": _fingerprint(snapshot),
+        }
+        report["candidate"] = pins
+        if options != pins:
+            report["gaps"].append(
+                "review the single private check and source-copy boundary; pin exact [license.compatibility] inputs"
+            )
+        else:
+            reviewed = True
+        if prepare:
+            report["gaps"].append(
+                "preview only: build dist/ once and run the gate against that delivery"
+            )
+        elif reviewed:
+            _delivery(project, expected, report)
+    except errors as exc:
+        report["gaps"].append(
+            str(exc) if "unsupported_rule:" in str(exc) else f"missing_evidence: {exc}"
+        )
+    report["bundled_fixtures"] = inventory.get("bundled_fixtures", [])
+    owners: dict[str, dict] = {}
+    for package in inventory.get("packages", []):
+        use = uses.get((package.lock, package.identity), "UNRESOLVED")
+        proof = (
+            report.get("proofs", {}).get(package.name)
+            if package.lock == "package-lock.json"
+            else None
+        )
+        if use.endswith("_MIT_ONLY") and proof is None:
+            use = "UNRESOLVED"
+        finding = _finding(package, config, policy, use, reviewed, report["delivery"], proof)
+        owner = owners.setdefault(package.lock or ".", {"count": 0, "sources": [], "uses": []})
+        owner["count"] += 1
+        if package.source not in owner["sources"]:
+            owner["sources"].append(package.source)
+        if finding["use"] not in owner["uses"]:
+            owner["uses"].append(finding["use"])
+        if use == "UNRESOLVED" and finding["decision"] == "REVIEW_REQUIRED":
+            finding["reason"] = "unsupported_rule: " + _owner_action(finding)
+        report["findings"].append(finding)
+    report["owners"] = owners
+    groups: dict[str, int] = {}
+    for row in report["findings"]:
+        if row["decision"] != "SATISFIED":
+            key = f"{row['decision']} {row['reason']}"
+            groups[key] = groups.get(key, 0) + 1
+            if row["use"] == "UNRESOLVED" and row["reason"] not in report["gaps"]:
+                report["gaps"].append(row["reason"])
+    report["groups"] = groups
+    if groups and report["delivery"] == "SATISFIED":
+        report["delivery"] = next(
+            (
+                state
+                for state in (
+                    "CONFLICT",
+                    "ACTION_REQUIRED",
+                    "REVIEW_REQUIRED",
+                    "UNKNOWN",
+                    "POLICY_BLOCKED",
+                )
+                if any(row["decision"] == state for row in report["findings"])
+            ),
+            "REVIEW_REQUIRED",
+        )
+    report["ok"] = not (prepare or report["gaps"] or groups) and report["delivery"] == "SATISFIED"
+    if output == "json":
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print(
+            f"Project: {report['project_license']} | delivery: {report['delivery']} | dependencies: {len(report['findings'])}"
+        )
+        if "candidate" in report and prepare:
+            print("[license.compatibility]")
+            for key, value in report["candidate"].items():
+                print(f"{key} = {json.dumps(value)}")
+        for lock, facts in owners.items():
+            print(
+                f"{lock}: {facts['count']} inventoried via {', '.join(facts['sources'])}; use: {', '.join(facts['uses'])}"
+            )
+        for gap in report["gaps"]:
+            if not any(key.endswith(" " + gap) for key in groups):
+                print(gap)
+        for gap, count in groups.items():
+            print(f"{count} x {gap}")
+        for row in report["findings"]:
+            print(
+                f"{row['lock']} {row['package']} {row['license']} use={row['use']} compatibility={row['compatibility']} obligations={row['decision']} selected={row['selected_license']} legacy={row['legacy']}"
+            )
+    return int(not report["ok"])
+
+
+def cmd_licenses(
+    project: Path, policy_path: Path, output_format: str, prepare: bool = False
+) -> int:
     config = load_project_config(project)
     policy = load_license_policy(policy_path)
+    if prepare or "compatibility" in config["license"]:
+        return _assess(project, config, policy, output_format, prepare)
+    return _check_inventory(project, config, policy, output_format)
+
+
+def _check_inventory(
+    project: Path, config: dict, policy: dict, output_format: str, assessment: dict | None = None
+) -> int:
     unsupported = _unsupported_manifests(project)
     if unsupported:
+        if assessment is not None:
+            raise DevbaseError("unsupported dependency manifests: " + ", ".join(unsupported))
         return _print_unsupported_manifests(output_format, unsupported)
     required = config["license"]["inventory"]["required_locks"]
     manifests = _recognized_manifests(project)
@@ -2423,7 +3210,7 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
             )
             return 1
         raise DevbaseError(f"missing required locks: {', '.join(missing)}")
-    if not manifests:
+    if not manifests and assessment is None:
         if output_format == "json":
             print(
                 json.dumps(
@@ -2440,7 +3227,7 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
             print("OK no dependency manifests found")
         return 0
     fixtures: list[dict[str, str]] = []
-    packages = _build_license_inventory(project, manifests, fixtures)
+    packages = _build_license_inventory(project, manifests, fixtures) if manifests else []
     if required:
         covered = {p.lock for p in packages}
         for lock in required:
@@ -2452,7 +3239,14 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
                 covered.discard(lock)
         empty = sorted(set(required) - covered)
         if empty:
+            if assessment is not None:
+                raise DevbaseError("empty required inventory: " + ", ".join(empty))
             return _print_empty_inventory(output_format, empty)
+    if assessment is not None:
+        if not packages and (declaring := _declaring_manifests(project, manifests)):
+            raise DevbaseError("empty dependency inventory: " + ", ".join(declaring))
+        assessment.update(packages=packages, manifests=manifests, bundled_fixtures=fixtures)
+        return 0
     if not packages:
         declaring = _declaring_manifests(project, manifests)
         if declaring:
@@ -2545,6 +3339,11 @@ def main(argv: list[str] | None = None) -> int:
     licenses_parser.add_argument(
         "--format", choices=["text", "json"], default="text", help="Output format"
     )
+    licenses_parser.add_argument(
+        "--prepare",
+        action="store_true",
+        help="Preview MIT evidence and review pins before building (always nonzero)",
+    )
     args = parser.parse_args(argv)
     if args.command != "licenses":
         return 2
@@ -2554,7 +3353,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.policy).expanduser().resolve() if args.policy is not None else default_policy
     )
     try:
-        return cmd_licenses(project, policy_path, args.format)
+        return cmd_licenses(project, policy_path, args.format, args.prepare)
     except DevbaseError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

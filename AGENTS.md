@@ -193,6 +193,9 @@ Instructions for agents working in the DevBase repository.
   workflow integration (including the separate offline Trivy cache provisioning step) is a `ci-pack` boundary, not core
   or the security profile, and stack-specific security checks belong to `stack-expansion`. Security docs live in
   `docs/en/reference/security.md` and `docs/ru/reference/security.md`.
+- Explicit `[license.compatibility]` selects the pack's MIT assessment. Keep `licenses --prepare` read-only
+  and non-passing. Separate use from delivery evidence and preserve every inventory record, target and denial.
+  Review input pins and compare actual delivery files. Legacy projects keep tier behavior and JSON v1.
 - License scope is a separate optional pack under `packs/licenses/` (`license_policy.py` standalone stdlib CLI,
   `license-policy.toml` canonical tier table, `LICENSE.tmpl`). Core has no license-specific logic and renders generic
   `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`. `core.license` is a light artifact-only component using

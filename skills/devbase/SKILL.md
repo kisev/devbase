@@ -171,6 +171,11 @@ including setup previews. Never update a consumer from the DevBase checkout.
   `pre-push` and `full` (not `fast`) with no commit hook, generated as `dev:check-core-license-policy`. Policy tiers,
   SPDX AND/OR/WITH semantics, explicit overrides/exceptions with reasons and OpenSpec deviations, fail-closed
   `UNKNOWN`, and fail-closed Bun manifests stay intact; Trivy `0.77.0` is the only scanner.
+- **Compatibility:** keep legacy policy unless migration is explicitly approved. For a reviewed MIT project,
+  use the verified license pack's `licenses --prepare` before building. Expect a nonzero preview. Review
+  private execution, original sources, notices, target coverage and generated pins before changing config.
+  Follow the localized license reference. Check the actual single delivery in the normal gates. Keep every
+  lock. Never infer non-conveyance from a dev dependency or turn missing evidence into a conflict or waiver.
 - **Tool admission:** every new or retained tool pin needs an explicit backend, a verified permissive/allow-tier
   license and recorded clean-install and binary start baseline evidence; unit tests alone do not prove readiness.
   Non-permissive tools are rejected.

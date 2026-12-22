@@ -12,6 +12,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- MIT projects can [preview dependency use](../docs/en/reference/license-policy.md#opt-in-mit-compatibility)
+  before building and opt into offline verification of a source-copy delivery.
 - `docs.tombi` can [check `tool.uv` offline](../docs/en/reference/stacks.md) on selected
   `pyproject.toml` files even with an empty schema cache.
 - `dev:measure` now measures `[tier_end]` levels in one pass and reports the first failure per tier.

@@ -4,6 +4,35 @@ Optional standalone dependency-license pack materialized by the
 `core.license-policy` component. It keeps license-specific logic out of the
 DevBase core engine and out of the generated `devbase.py`.
 
+## Evidence-based assessment
+
+See the [MIT preparation workflow](../../docs/en/reference/license-policy.md#opt-in-mit-compatibility).
+`licenses --prepare` reconstructs a candidate review from ordinary inputs without reading delivery files.
+Review facts at the project boundary. Never approve a digest without checking authorship, tool execution,
+complete targets, original notices and all delivery channels. The gate recomputes evidence offline.
+
+For exceptional standalone runtime roots with no dependencies, `compliance/components.json` maps each
+unscoped npm root name to `SOURCE` or `EXECUTABLE`. The recipient tree `dist/vendor/<name>/source/`
+must reproduce the original installed package including terms. The narrow rules recognize the full
+supported MIT form and the complete MPL 2.0 text with exhibits in LICENSE or COPYING files. Other
+layouts need review. Verify independently that this is the complete preferred source.
+For each executable, including a confirmed GPL combination, review the source and artifact pair
+independently of the current build. `compliance/binaries.json` maps the component name to
+`source_sha256` (SHA-256 of the sorted compact JSON source map, ASCII escapes, no trailing LF)
+and `binary_sha256` (SHA-256 of the approved binary bytes). The review pin includes that mapping.
+Never derive approval from the current build record alone. A changed pair requires a fresh review.
+For an unchanged MPL-2.0 executable, provide `build/<name>` and the reviewed
+build record `build/<name>.json` with `source` (relative file names to SHA-256) and `binary` (SHA-256).
+Ship those binary bytes as `binary` alongside `source/` and `SOURCE` with the exact line
+`Corresponding source and terms are in source/ at no additional charge.` plus LF. The record ties a
+reviewed build to actual bytes. It cannot prove how an untrusted build was produced.
+
+Only after independent confirmation of a single covered GPL-3.0-only combination or MPL-only source
+with exclusive MIT recipient terms, use `GPL_COMBINATION_MIT_ONLY` or `MPL_SOURCE_MIT_ONLY` respectively.
+The checker verifies the corresponding delivery and `TERMS` line
+`This entire work is licensed solely under MIT.` plus LF before reporting conflict.
+Other output forms require review. Never infer license coverage from package edges alone.
+
 ## Pack contract
 
 The `core.license-policy` component copies these files as raw managed artifacts:
