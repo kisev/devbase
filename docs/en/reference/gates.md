@@ -126,6 +126,20 @@ explicit `uv sync`/`cargo fetch --locked` prerequisite and never reports a false
 never remove the check from `full`. See [License policy](license-policy.md) and
 [Choose license policy](../how-to/choose-license-policy.md).
 
+## DevBase itself
+
+The root `taskfile.yml` delegates each public tier to its matching offline `dev:` task.
+Edit `.devbase/gates.toml` to change the order. The two local wrappers need explicit mappings.
+Generated check names are inferred. `dev:fast` now runs `devbase-check` and `lefthook-validate`
+before the CI linters. All 13 fast checks end with ty. `dev:pre-push` and `dev:full` now start
+with that prefix and append license policy, tests and OpenSpec validation, in that order.
+Invalid configuration can stop dispatch before the first task. Run `task --offline dev:check`
+directly for diagnostics.
+
+`dev:measure` runs 16 tasks instead of 45. The last two tiers share a measurement.
+Each standalone gate still runs independently and stops at the first failure.
+Final verification still requires `task fast`, `task pre-push` and `task full`.
+
 ## Commit hooks and review
 
 Commit hooks are deterministic and file-scoped. There is no license policy hook in `pre-commit`; the policy check stays

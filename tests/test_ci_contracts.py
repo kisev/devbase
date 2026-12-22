@@ -759,10 +759,8 @@ class CiContractsTests(unittest.TestCase):
 
     def test_dogfooded_and_bootstrap_gates_map_ci_tasks_in_fast_and_full(self) -> None:
         root_tasks = (REPO / "taskfile.yml").read_text()
-        for tool in CI_CHECKS:
-            self.assertIn(f"- task dev:check-ci-{tool}", task_block(root_tasks, "fast"))
-        for tier in ("pre-push", "full"):
-            self.assertIn("- task fast", task_block(root_tasks, tier))
+        for tier in DEVBASE.TIERS:
+            self.assertIn(f"- task --offline dev:{tier}", task_block(root_tasks, tier))
         expected_mapping = {
             "ci.actionlint": "dev:check-ci-actionlint",
             "ci.zizmor": "dev:check-ci-zizmor",
@@ -781,7 +779,8 @@ class CiContractsTests(unittest.TestCase):
                 for key, task in expected_mapping.items():
                     self.assertEqual(profile_checks.get(key), task, f"{where}: {key}")
 
-        dogfood = tomllib.loads((REPO / ".devbase/gates.toml").read_text(encoding="utf-8"))
+        dogfood, checks = DEVBASE._load_gate_context(REPO, None)
+        self.assertEqual(DEVBASE.validate_gates_data(dogfood, checks), [])
         assert_ci_gates(dogfood, ".devbase/gates.toml")
 
         bootstrap_templates = sorted(

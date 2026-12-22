@@ -1,88 +1,26 @@
 required = [
+  "devbase-check",
+  "lefthook-validate",
+  "dev:check-ci-actionlint",
+  "dev:check-ci-zizmor",
+  "dev:check-docs-ryl-check",
+  "dev:check-docs-ryl-format",
+  "dev:check-docs-tombi-lint",
+  "dev:check-docs-tombi-format",
+  "dev:check-docs-markdownlint",
+  "dev:check-docs-mdformat",
+  "dev:check-python-ruff-check",
+  "dev:check-python-ruff-format",
+  "dev:check-python-ty",
+  "dev:check-core-license-policy",
   "test",
   "openspec-validate",
-  "devbase-check",
-  "lefthook-validate",
-  "dev:check-core-license-policy",
-  "dev:check-ci-actionlint",
-  "dev:check-ci-zizmor",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
 ]
 
-fast = [
-  "devbase-check",
-  "dev:check-ci-actionlint",
-  "dev:check-ci-zizmor",
-  "lefthook-validate",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-pre-push = [
-  "test",
-  "openspec-validate",
-  "devbase-check",
-  "lefthook-validate",
-  "dev:check-core-license-policy",
-  "dev:check-ci-actionlint",
-  "dev:check-ci-zizmor",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-full = [
-  "test",
-  "openspec-validate",
-  "devbase-check",
-  "lefthook-validate",
-  "dev:check-core-license-policy",
-  "dev:check-ci-actionlint",
-  "dev:check-ci-zizmor",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
+[tier_end]
+fast = "dev:check-python-ty"
+pre-push = "openspec-validate"
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
 "core.lefthook-validate" = "lefthook-validate"
-"core.license-policy" = "dev:check-core-license-policy"
-"docs.ryl-check" = "dev:check-docs-ryl-check"
-"docs.ryl-format" = "dev:check-docs-ryl-format"
-"docs.tombi-lint" = "dev:check-docs-tombi-lint"
-"docs.tombi-format" = "dev:check-docs-tombi-format"
-"docs.markdownlint" = "dev:check-docs-markdownlint"
-"docs.mdformat" = "dev:check-docs-mdformat"
-"python.ruff-check" = "dev:check-python-ruff-check"
-"python.ruff-format" = "dev:check-python-ruff-format"
-"python.ty" = "dev:check-python-ty"
-"ci.actionlint" = "dev:check-ci-actionlint"
-"ci.zizmor" = "dev:check-ci-zizmor"

@@ -34,32 +34,14 @@ tasks:
   fast:
     desc: Fast inner-loop gate (CI, docs, Python, sync and hook checks)
     cmds:
-      - task devbase-check --offline
-      - task lefthook-validate --offline
-      - task dev:check-ci-actionlint --offline
-      - task dev:check-ci-zizmor --offline
-      - task dev:check-docs-ryl-check --offline
-      - task dev:check-docs-ryl-format --offline
-      - task dev:check-docs-tombi-lint --offline
-      - task dev:check-docs-tombi-format --offline
-      - task dev:check-docs-markdownlint --offline
-      - task dev:check-docs-mdformat --offline
-      - task dev:check-python-ruff-check --offline
-      - task dev:check-python-ruff-format --offline
-      - task dev:check-python-ty --offline
+      - task --offline dev:fast
 
   pre-push:
     desc: Pre-push gate (fast checks, license policy, unit tests, OpenSpec validation)
     cmds:
-      - task fast --offline
-      - task dev:check-core-license-policy --offline
-      - task test --offline
-      - task openspec-validate --offline
+      - task --offline dev:pre-push
 
   full:
     desc: Full merge gate (all required checks and tests)
     cmds:
-      - task fast --offline
-      - task dev:check-core-license-policy --offline
-      - task test --offline
-      - task openspec-validate --offline
+      - task --offline dev:full

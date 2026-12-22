@@ -477,7 +477,8 @@ class OfflineProjectTests(unittest.TestCase):
             ],
         )
         self.assertEqual(repo_config["exclude_components"], [])
-        repo_gates = tomllib.loads((REPO / ".devbase" / "gates.toml").read_text(encoding="utf-8"))
+        repo_gates, checks = devbase._load_gate_context(REPO, None)
+        self.assertEqual(devbase.validate_gates_data(repo_gates, checks), [])
         expected_ci_mapping = {
             "ci.actionlint": "dev:check-ci-actionlint",
             "ci.zizmor": "dev:check-ci-zizmor",

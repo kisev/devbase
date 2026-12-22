@@ -24,6 +24,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- DevBase's `dev:fast`, `dev:pre-push` and `dev:full` follow the public task order.
+  [Tier measurement](../docs/en/reference/gates.md) runs 16 tasks instead of 45.
 - New Tauri 2 projects use supported Vite 7.3.8 with Vitest 5.1.2. The generated npm lock passes the
   default license policy on all recorded platforms.
 - Sync keeps short manifest lists inline for Oxfmt. Isolated Linux checks reuse the verified runtime from

@@ -7,6 +7,8 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+from scripts import devbase
+
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_DIR = ROOT / "templates" / "planning-rules"
 EXAMPLE_DIR = ROOT / "templates" / "examples" / "example-change"
@@ -437,7 +439,7 @@ class PlanningFragmentsTest(unittest.TestCase):
                         f"new commit gate term {term!r} found in {path.relative_to(ROOT)}",
                     )
 
-        gates = tomllib.loads(read(ROOT / ".devbase" / "gates.toml"))
+        gates, _ = devbase._load_gate_context(ROOT, None)
         for key, value in gates.items():
             if key == "profile_checks":
                 for check, task in value.items():
@@ -717,7 +719,7 @@ class PlanningFragmentsTest(unittest.TestCase):
                         f"changelog tool config found in {path.relative_to(ROOT)}",
                     )
 
-        gates = tomllib.loads(read(ROOT / ".devbase" / "gates.toml"))
+        gates, _ = devbase._load_gate_context(ROOT, None)
         for key, value in gates.items():
             if key == "profile_checks":
                 for check, task in value.items():

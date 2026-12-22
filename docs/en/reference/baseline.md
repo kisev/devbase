@@ -13,6 +13,23 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Self-hosted compact gates on 2026-12-22
+
+Serial runs on the change over `ca2df7d` preserved all 14 check mappings and the public task order
+(13/16/16). Pre-push and full each passed 453 tests in 322.434 and 329.879 seconds respectively.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task fast` | 0 | 14.373 |
+| `task pre-push` | 0 | 337.925 |
+| `task full` | 0 | 347.934 |
+| `openspec validate --all` | 0 | 0.870 |
+| `openspec validate --all --strict` | 0 | 0.825 |
+
+With Task 3.55.0 and recording stand-ins for leaf tasks, the old arrays requested 45 calls
+and the compact list requested 16. The test task appeared twice and once respectively.
+The last two compact measurements shared results and duration. No real measurement run was timed.
+
 ## Compact measurement on 2026-12-22
 
 Compared exports of `0407fe2` before and after the patch with Task 3.55.0.
