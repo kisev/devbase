@@ -74,10 +74,19 @@ reason reporting.
   (up to 1 MiB) and requires matching identities and consistent licenses.
   It never downloads, extracts or executes wheels. Installed versions
   take precedence even when their license is unknown.
+- pnpm v9: Trivy includes development dependencies. Project `packages`
+  and `snapshots` must reconcile by name and version. Package-manager
+  documents have separate findings with `UNKNOWN` licenses.
+- Missing uv evidence includes available incoming and resolution markers.
+  Even a contradictory edge leaves the locked version in scope. Review
+  bundled license labels separately from the grant. Only a setuptools
+  test egg at the exact test path with local RECORD digest, size and
+  owner proof appears under `bundled_fixtures` in JSON.
 - Python: metadata comes from project `.venv` `*.dist-info/METADATA`; missing
   metadata names `uv sync` as the prerequisite.
 - Rust: metadata comes from `cargo metadata --offline` or the local cargo
   registry cache; missing metadata names `cargo fetch --locked`.
+  `MIT/Apache-2.0` is an alternative grant only in Cargo metadata.
 - Unsupported dependency manifests, including `bun.lock`, `bun.lockb` and
   `package.json` without a supported JavaScript lockfile, fail closed with
   deterministic text/JSON errors.

@@ -9,6 +9,8 @@ from the DevBase core engine; it is materialized next to its policy table under
 from __future__ import annotations
 
 import argparse
+import base64
+import csv
 import email.parser
 import fnmatch
 import hashlib
@@ -39,6 +41,9 @@ class LicensePackage:
     licenses: tuple[str, ...]
     source: str = "trivy"
     lock: str = ""
+    scope: str = ""
+    evidence: tuple[str, ...] = ()
+    file_path: str = ""
 
     @property
     def identity(self) -> str:
@@ -134,39 +139,39 @@ def _normalize_license_ws(value: str) -> str:
 
 
 def _infer_license_from_text(text: str) -> str:
-    lowered = text.lower()
-    if "gnu affero general public license" in lowered:
-        if "version 3" in lowered:
-            return "AGPL-3.0-only"
+    # Only the heading can establish a grant. A version in another notice is unrelated.
+    lowered = _normalize_license_ws(text).lower()
+    for heading, license_id in (
+        ("gnu affero general public license version 3", "AGPL-3.0-only"),
+        ("gnu lesser general public license version 3", "LGPL-3.0-only"),
+        ("gnu lesser general public license version 2.1", "LGPL-2.1-only"),
+        ("gnu general public license version 3", "GPL-3.0-only"),
+        ("gnu general public license version 2", "GPL-2.0-only"),
+        ("mozilla public license version 2.0", "MPL-2.0"),
+    ):
+        if re.match(re.escape(heading) + r"(?:,| |$)", lowered):
+            return license_id
+    if re.search(
+        r"\b(?:gnu|a?gpl|lgpl|mpl|copyleft|mozilla public|python software foundation|psf license|bundled)\b"
+        r"|(?:^|\s)license:|spdx-license-identifier:",
+        lowered,
+    ):
         return ""
-    if "gnu lesser general public license" in lowered:
-        if "version 3" in lowered:
-            return "LGPL-3.0-only"
-        if "version 2.1" in lowered:
-            return "LGPL-2.1-only"
-        return ""
-    if "gnu general public license" in lowered:
-        if "version 3" in lowered:
-            return "GPL-3.0-only"
-        if "version 2" in lowered:
-            return "GPL-2.0-only"
-        return ""
-    if "mozilla public license" in lowered and "2.0" in lowered:
-        return "MPL-2.0"
-    if "apache license" in lowered and "version 2.0" in lowered:
-        return "Apache-2.0"
-    if "permission is hereby granted, free of charge" in lowered:
-        return "MIT"
-    if "permission to use, copy, modify, and/or distribute this software" in lowered:
-        return "ISC"
-    if "redistribution and use in source and binary forms" in lowered:
-        if "neither the name" in lowered:
-            return "BSD-3-Clause"
-        return "BSD-2-Clause"
-    if "this is free and unencumbered software released into the public domain" in lowered:
-        return "Unlicense"
-    if "zlib license" in lowered or "altered source versions must be plainly marked" in lowered:
-        return "Zlib"
+    body = re.sub(r"(?im)^\s*(?:copyright\b.*|all rights reserved\.)\s*$", "", text)
+    body = _normalize_license_ws(body).lower()
+    signatures = {
+        "MIT": r"(?:mit license )?permission is hereby granted, free of charge",
+        "ISC": r"(?:isc license )?permission to use, copy, modify, and/or distribute this software",
+        "BSD": r"(?:bsd [23]-clause license )?redistribution and use in source and binary forms",
+        "Unlicense": r"this is free and unencumbered software released into the public domain",
+        "Zlib": r"zlib license\b",
+        "Apache-2.0": r"apache license version 2\.0(?:,| |$)",
+    }
+    matches = [key for key, pattern in signatures.items() if re.search(pattern, body)]
+    if len(matches) == 1 and re.match(signatures[matches[0]], body):
+        if matches[0] == "BSD":
+            return "BSD-3-Clause" if "neither the name" in body else "BSD-2-Clause"
+        return matches[0]
     return ""
 
 
@@ -311,6 +316,30 @@ def _license_from_python_metadata(message: Any) -> str:
     return " OR ".join(mapped_ids)
 
 
+def _python_evidence(message: Any) -> tuple[str, ...]:
+    evidence = []
+    if message.get("License-Expression"):
+        evidence.append("License-Expression")
+    raw = message.get("License", "")
+    if raw:
+        evidence.append("License")
+        if _python_license_value_to_expression(raw) == "UNKNOWN":
+            evidence.append("unresolved license text")
+        for line in raw.splitlines():
+            label, sep, value = line.strip().partition(":")
+            if sep and label.lower() == "license":
+                value = _normalize_license_ws(value)
+                try:
+                    _parse_license_expression(value)
+                except _LicenseExpressionError:
+                    value = "unresolved"
+                evidence.append(f"bundled License: {value}")
+    for classifier in message.get_all("Classifier", []):
+        if classifier in _PYTHON_CLASSIFIER_MAP:
+            evidence.append(f"classifier: {classifier}")
+    return tuple(dict.fromkeys(evidence))
+
+
 def _python_site_packages(venv: Path) -> list[Path]:
     candidates: list[Path] = []
     lib_dir = venv / "lib"
@@ -347,6 +376,7 @@ def _python_package(text: str, origin: Path, source: str) -> LicensePackage:
         raw_version.strip(),
         (expression,) if expression else (),
         source=source,
+        evidence=_python_evidence(message),
     )
 
 
@@ -371,10 +401,14 @@ def _read_python_environment_packages(
                 raise DevbaseError(f"unreadable {metadata_path}; run `uv sync`") from exc
             package = _python_package(text, metadata_path, "python-env")
             key = (package.name, package.version)
-            if key in packages and packages[key] != package:
+            if key in packages and packages[key].licenses != package.licenses:
                 raise DevbaseError(
                     f"conflicting metadata for {package.identity}: {origins[key]} and "
                     f"{metadata_path}; refresh target environments with `uv sync`"
+                )
+            if key in packages:
+                package = replace(
+                    package, evidence=tuple(sorted(set(packages[key].evidence + package.evidence)))
                 )
             packages[key] = package
             origins[key] = metadata_path
@@ -605,7 +639,9 @@ def _manifest_declares_dependencies(project: Path, name: str) -> bool:
             return True
         dependencies = data.get("dependencies")
         return isinstance(dependencies, dict) and bool(dependencies)
-    if name in ("pnpm-lock.yaml", "yarn.lock"):
+    if name == "pnpm-lock.yaml":
+        return any(_pnpm_documents(path).values())
+    if name == "yarn.lock":
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -702,6 +738,245 @@ def _ecosystem_from_trivy_result(result: dict[str, Any], package: dict[str, Any]
     return result_mapping.get(result_type, result_type or "unknown")
 
 
+_NPM_NAME = r"(?:@[\w.-]+/)?[\w.-]+"
+_PNPM_ID = re.compile(rf"({_NPM_NAME})@(\d+\.\d+\.\d+[-+.\w]*)(.*)")
+
+
+def _pnpm_id(value: str) -> tuple[str, str]:
+    match = _PNPM_ID.fullmatch(value)
+    if not match:
+        raise DevbaseError("unsupported pnpm package key")
+    name, version, peers = match.groups()
+    depth = 0
+    for char in peers:
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+        elif not depth or char == ")" or char.isspace():
+            raise DevbaseError("invalid pnpm peer suffix")
+    if depth or "()" in peers:
+        raise DevbaseError("unbalanced pnpm peer suffix")
+    return name, version
+
+
+def _pnpm_reference(name: str, raw: str) -> tuple[str, str]:
+    version = raw.strip("'\"")
+    return _pnpm_id(version if "@" in version.split("(")[0] else f"{name}@{version}")
+
+
+def _pnpm_document(lines: list[str]) -> tuple[str, set[tuple[str, str]]]:
+    """Read the identity-bearing block mappings in generated pnpm v9 locks."""
+    tables: dict[str, set[tuple[str, str]]] = {"packages": set(), "snapshots": set()}
+    seen: set[tuple[str, str]] = set()
+    references: set[tuple[str, str]] = set()
+    sections: dict[str, str] = {}
+    section = group = pending = ""
+    snapshot_dependencies = False
+    manager = project = False
+    for line in lines:
+        indent = len(line) - len(line.lstrip(" "))
+        key, sep, raw = line.strip().partition(":")
+        value = raw.strip()
+        if pending and indent != 8:
+            raise DevbaseError("missing pnpm importer dependency version")
+        if indent == 0:
+            if (
+                not sep
+                or key in sections
+                or key
+                not in {
+                    "lockfileVersion",
+                    "settings",
+                    "overrides",
+                    "importers",
+                    "packages",
+                    "snapshots",
+                    "catalogs",
+                    "patchedDependencies",
+                    "pnpmfileChecksum",
+                    "ignoredOptionalDependencies",
+                }
+            ):
+                raise DevbaseError("unsupported or duplicate pnpm section")
+            if key in (*tables, "importers") and value not in ("", "{}"):
+                raise DevbaseError(f"unsupported inline pnpm {key}")
+            section = key
+            sections[key] = value
+            continue
+        if not section or indent % 2 or sections[section]:
+            raise DevbaseError("invalid pnpm indentation")
+        if section in tables:
+            if indent > 2:
+                if not tables[section]:
+                    raise DevbaseError("missing pnpm package key")
+                if section == "snapshots":
+                    if indent == 4:
+                        snapshot_dependencies = key in ("dependencies", "optionalDependencies")
+                        if snapshot_dependencies and value not in ("", "{}"):
+                            raise DevbaseError("unsupported inline pnpm snapshot dependencies")
+                    elif snapshot_dependencies:
+                        if indent != 6 or not sep:
+                            raise DevbaseError("unsupported pnpm snapshot dependency")
+                        references.add(_pnpm_reference(key.strip("'\""), value))
+                continue
+            snapshot_dependencies = False
+            if not re.fullmatch(r"""(['"]?)[^'"]+\1""", key):
+                raise DevbaseError("invalid pnpm quoting")
+            key = key.strip("'\"")
+            if not sep or value not in ("", "{}") or (section, key) in seen:
+                raise DevbaseError(f"invalid or duplicate pnpm {section} entry")
+            seen.add((section, key))
+            tables[section].add(_pnpm_id(key))
+        elif section == "importers":
+            if indent == 2:
+                if not sep or value not in ("", "{}"):
+                    raise DevbaseError("unsupported pnpm importer")
+                group = ""
+            elif indent == 4:
+                if key not in {
+                    "dependencies",
+                    "devDependencies",
+                    "optionalDependencies",
+                    "packageManagerDependencies",
+                    "configDependencies",
+                } or value not in ("", "{}"):
+                    raise DevbaseError("unsupported pnpm dependency group")
+                group = key
+                manager |= key == "packageManagerDependencies"
+                project |= key in ("dependencies", "devDependencies", "optionalDependencies")
+            elif indent == 6 and group and not pending and not value and sep:
+                pending = key.strip("'\"")
+            elif indent == 8 and key == "version" and pending:
+                version = value.strip("'\"")
+                if not version.startswith("link:"):
+                    references.add(_pnpm_reference(pending, version))
+                pending = ""
+            elif indent != 8 or key != "specifier" or not pending:
+                raise DevbaseError("unsupported pnpm importer dependency")
+    if (
+        sections.get("lockfileVersion", "").strip("'\"") != "9.0"
+        or pending
+        or (project and manager)
+    ):
+        raise DevbaseError("unsupported or ambiguous pnpm document")
+    packages = tables["packages"]
+    if packages != tables["snapshots"] or not references <= packages:
+        raise DevbaseError("inconsistent pnpm packages, snapshots or importer references")
+    return ("package-manager" if manager else "project"), packages
+
+
+def _pnpm_documents(path: Path) -> dict[str, set[tuple[str, str]]]:
+    documents: dict[str, set[tuple[str, str]]] = {}
+    lines: list[str] = []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise DevbaseError("invalid pnpm lock encoding") from exc
+    for line in [*text.splitlines(), "---"]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line != "---":
+            lines.append(line)
+            continue
+        if lines:
+            scope, identities = _pnpm_document(lines)
+            if scope in documents:
+                raise DevbaseError(f"duplicate pnpm {scope} document")
+            documents[scope] = identities
+            lines = []
+    if "project" not in documents:
+        raise DevbaseError("missing pnpm project document")
+    return documents
+
+
+def _pnpm_inventory(path: Path, inventory: list[LicensePackage]) -> list[LicensePackage]:
+    documents = _pnpm_documents(path)
+    actual = {(p.name, p.version) for p in inventory if p.ecosystem == "npm"}
+    difference = documents["project"] ^ actual
+    if difference or any(p.ecosystem != "npm" for p in inventory):
+        names = ", ".join(f"{n}@{v}" for n, v in sorted(difference))
+        raise DevbaseError(f"pnpm project Trivy inventory mismatch: {names}; run `pnpm install`")
+    # Trivy 0.77.0 only reports the project. Tool records have no Trivy license evidence.
+    return [replace(p, scope="project") for p in inventory] + [
+        LicensePackage("npm", n, v, (), source="pnpm-lock", scope="package-manager")
+        for n, v in sorted(documents.get("package-manager", set()))
+    ]
+
+
+_SETUPTOOLS_EGG = (
+    "pkg_resources/tests/data/my-test-package_zipped-egg/my_test_package-1.0-py3.7.egg"
+)
+
+
+def _fixture_owner(
+    project: Path, artifact: LicensePackage, owners: set[tuple[str, str]]
+) -> dict[str, str] | None:
+    """Require a single local owner whose distribution also goes through policy evaluation."""
+    relative = Path(artifact.file_path)
+    if (
+        artifact.identity != "pypi:my-test-package@1.0"
+        or relative.is_absolute()
+        or relative.as_posix() != artifact.file_path
+        or ".." in relative.parts
+        or relative.parts.count(".venv") != 1
+        or not artifact.file_path.endswith("/" + _SETUPTOOLS_EGG)
+    ):
+        return None
+    root = Path(*relative.parts[: relative.parts.index(".venv")])
+    venv = project / root / ".venv"
+    egg = project / relative
+    site = egg.parents[len(Path(_SETUPTOOLS_EGG).parts) - 1]
+    lock = (root / "uv.lock").as_posix()
+    try:
+        primary = _python_site_packages(venv)
+        if not primary or site not in primary:
+            target = venv / egg.relative_to(venv).parts[0]
+            if not primary or site not in _python_site_packages(target):
+                return None
+        distributions = list(site.glob("setuptools-*.dist-info"))
+        if len(distributions) != 1:
+            return None
+        dist = distributions[0]
+        metadata, record = dist / "METADATA", dist / "RECORD"
+        if any(not p.is_file() or p.resolve(strict=True) != p for p in (metadata, record, egg)):
+            return None
+        owner = _python_package(metadata.read_text(encoding="utf-8"), metadata, "python-env")
+        if (
+            owner.name != "setuptools"
+            or dist.name != f"setuptools-{owner.version}.dist-info"
+            or (lock, owner.identity) not in owners
+        ):
+            return None
+        matches = []
+        with record.open(encoding="utf-8", newline="") as stream:
+            for row in csv.reader(stream, strict=True):
+                if len(row) != 3:
+                    return None
+                if Path(row[0]).as_posix() == _SETUPTOOLS_EGG:
+                    matches.append(row)
+        if len(matches) != 1 or matches[0][0] != _SETUPTOOLS_EGG:
+            return None
+        _, digest, size = matches[0]
+        if size != str(egg.stat().st_size) or size == "0":
+            return None
+        with egg.open("rb") as stream:
+            encoded = base64.urlsafe_b64encode(hashlib.file_digest(stream, "sha256").digest())
+        if digest != "sha256=" + encoded.decode("ascii").rstrip("="):
+            return None
+    except (OSError, ValueError, RuntimeError, csv.Error, DevbaseError):
+        return None
+    return {
+        "package": artifact.identity,
+        "path": artifact.file_path,
+        "owner": owner.identity,
+        "lock": lock,
+        "record": record.relative_to(project).as_posix(),
+        "digest": digest,
+        "size": size,
+    }
+
+
 def _trivy_inventory(project: Path, locks: set[str]) -> dict[str, list[LicensePackage]]:
     trivy_bin = shutil.which("trivy")
     if not trivy_bin:
@@ -714,6 +989,7 @@ def _trivy_inventory(project: Path, locks: set[str]) -> dict[str, list[LicensePa
             "fs",
             "--scanners",
             "license",
+            "--include-dev-deps",
             "--offline-scan",
             "--skip-db-update",
             "--skip-check-update",
@@ -786,7 +1062,17 @@ def _trivy_inventory(project: Path, locks: set[str]) -> dict[str, list[LicensePa
                 )
             if lock and not version:
                 raise DevbaseError(f"{lock}: missing Trivy version for {name}; check lock entries")
-            packages.append(LicensePackage(ecosystem, name, version, tokens, source="trivy"))
+            file_path = raw_package.get("FilePath")
+            if not isinstance(file_path, str) or result.get("Type") not in (
+                "python-pkg",
+                "python-egg",
+            ):
+                file_path = ""
+            packages.append(
+                LicensePackage(
+                    ecosystem, name, version, tokens, source="trivy", file_path=file_path
+                )
+            )
     return inventory
 
 
@@ -900,14 +1186,18 @@ def _cached_uv_package(cache: Path, locked: LicensePackage, wheels: Any) -> Lice
         package = _wheel_package(cache, pin.removeprefix("sha256:"))
         if (package.name, package.version) != (locked.name, locked.version):
             raise DevbaseError("wheel name or version mismatch")
-        if result is not None and result != package:
+        if result is not None and result.licenses != package.licenses:
             raise DevbaseError("conflicting wheel metadata")
+        if result is not None:
+            package = replace(
+                package, evidence=tuple(sorted(set(result.evidence + package.evidence)))
+            )
         result = package
     assert result is not None
     return result
 
 
-def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], dict[str, Any]]:
+def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], list[dict[str, Any]]]:
     try:
         entries = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8")).get("package")
     except (OSError, ValueError) as exc:
@@ -916,7 +1206,6 @@ def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], di
         raise DevbaseError("invalid uv.lock package list; restore the lock and run `uv sync`")
     local: set[str] = set()
     external: dict[str, LicensePackage] = {}
-    wheels: dict[str, Any] = {}
     for entry in entries:
         if not isinstance(entry, dict):
             raise DevbaseError("invalid uv.lock package; restore the lock and run `uv sync`")
@@ -938,8 +1227,36 @@ def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], di
             local.add(package.identity)
         else:
             external[package.identity] = package
-            wheels[package.identity] = entry.get("wheels")
-    return local, external, wheels
+    return local, external, entries
+
+
+def _uv_markers(entries: list[dict[str, Any]], package: LicensePackage) -> str:
+    """Report all candidate edges, without evaluating reachability on this host."""
+    evidence: set[str] = set()
+    for entry in entries:
+        owner = f"{entry['name']}@{entry.get('version', '')}"
+        if (_normalize_pypi_name(entry["name"]), entry.get("version")) == (
+            package.name,
+            package.version,
+        ):
+            for marker in entry.get("resolution-markers", []):
+                evidence.add(f"resolution: {marker}")
+        groups = [entry.get("dependencies", [])]
+        for field in ("optional-dependencies", "dev-dependencies"):
+            mapping = entry.get(field, {})
+            if isinstance(mapping, dict):
+                groups.extend(mapping.values())
+        for group in groups:
+            if not isinstance(group, list):
+                continue
+            for edge in group:
+                if (
+                    isinstance(edge, dict)
+                    and _normalize_pypi_name(str(edge.get("name"))) == package.name
+                    and edge.get("version", package.version) == package.version
+                ):
+                    evidence.add(f"incoming {owner}: {edge.get('marker', 'unconditional')}")
+    return "; ".join(sorted(evidence))
 
 
 def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[LicensePackage]:
@@ -949,7 +1266,7 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
     python_packages = [package for package in inventory if package.ecosystem == "pypi"]
     other_packages = [package for package in inventory if package.ecosystem != "pypi"]
     if (project / "uv.lock").is_file():
-        local, locked, wheels = _uv_packages(project)
+        local, locked, entries = _uv_packages(project)
         for package in python_packages:
             if package.identity not in local and package.identity not in locked:
                 raise DevbaseError(
@@ -961,21 +1278,34 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
             return other_packages + list(environment.values())
         venv = project / ".venv"
         cache = venv / "devbase-wheels"
-        if cache.exists() and any(
-            site.resolve().is_relative_to(venv) for site in _python_site_packages(venv)
-        ):
-            for package in python_packages:
-                key = (package.name, package.version)
-                if key not in environment:
-                    try:
-                        environment[key] = _cached_uv_package(
-                            cache, package, wheels[package.identity]
-                        )
-                    except DevbaseError as exc:
-                        raise DevbaseError(
-                            f"{package.identity}: {exc}; refresh .venv/devbase-wheels "
-                            "or stage target metadata with `uv sync`"
-                        ) from exc
+        primary = any(site.resolve().is_relative_to(venv) for site in _python_site_packages(venv))
+        failures = []
+        for entry in entries:
+            key = (_normalize_pypi_name(entry["name"]), entry.get("version", ""))
+            identity = f"pypi:{key[0]}@{key[1]}"
+            if identity not in locked or key in environment:
+                continue
+            package = locked[identity]
+            wheels = entry.get("wheels")
+            try:
+                if not primary:
+                    status = (
+                        "locked wheels require primary environment"
+                        if wheels
+                        else "no locked wheels"
+                    )
+                    raise DevbaseError(f"missing primary .venv; {status}")
+                environment[key] = _cached_uv_package(cache, package, wheels)
+            except DevbaseError as exc:
+                markers = _uv_markers(entries, package)
+                failures.append(f"{identity}: {exc}" + (f"; {markers}" if markers else ""))
+        if failures:
+            raise DevbaseError(
+                "Python dependency metadata missing in project .venv: "
+                + " | ".join(sorted(failures))
+                + "; check lock markers, run `uv sync` per target under .venv/<target> "
+                "or refresh all locked wheels in .venv/devbase-wheels"
+            )
     if python_packages:
         missing: list[str] = []
         for package in python_packages:
@@ -1003,7 +1333,10 @@ def _cargo_license_tokens(
     license_value: Any, license_file: Any, manifest_path: Any
 ) -> tuple[str, ...]:
     if isinstance(license_value, str) and license_value.strip():
-        return (license_value.strip(),)
+        value = license_value.strip()
+        if value in ("MIT/Apache-2.0", "Apache-2.0/MIT"):
+            return (value.replace("/", " OR "),)
+        return (value,)
     if isinstance(license_file, str) and license_file.strip() and manifest_path:
         try:
             license_path = Path(str(manifest_path)).parent / license_file
@@ -1225,9 +1558,13 @@ def _supplement_rust(project: Path, inventory: list[LicensePackage]) -> list[Lic
     return other_packages + list(metadata.values())
 
 
-def _build_license_inventory(project: Path, manifests: list[str]) -> list[LicensePackage]:
+def _build_license_inventory(
+    project: Path, manifests: list[str], fixtures: list[dict[str, str]] | None = None
+) -> list[LicensePackage]:
     locks = {path for path in manifests if Path(path).name in _LOCK_TYPES.values()}
     groups = _trivy_inventory(project, locks)
+    artifacts = [p for p in groups[""] if p.file_path]
+    groups[""] = [p for p in groups[""] if not p.file_path]
     packages: list[LicensePackage] = []
     for lock in sorted(groups):
         owner = (project / lock).parent if lock else project
@@ -1242,10 +1579,7 @@ def _build_license_inventory(project: Path, manifests: list[str]) -> list[Licens
                     owner, [p for p in inventory if p.identity not in local]
                 )
             elif name == "pnpm-lock.yaml":
-                if not inventory and _manifest_declares_dependencies(owner, name):
-                    raise DevbaseError(
-                        "empty Trivy inventory; check pnpm lock and run `pnpm install`"
-                    )
+                inventory = _pnpm_inventory(owner / name, inventory)
             else:
                 local = _local_project_identities(owner)
                 inventory = [p for p in inventory if p.identity not in local]
@@ -1256,7 +1590,16 @@ def _build_license_inventory(project: Path, manifests: list[str]) -> list[Licens
             packages.extend(replace(p, lock=lock) for p in inventory)
         except (DevbaseError, OSError) as exc:
             raise DevbaseError(f"{lock or '.'}: {exc}") from exc
-    return sorted(set(packages), key=lambda p: (p.identity, p.lock, p.licenses, p.source))
+    owners = {(p.lock, p.identity) for p in packages if p.source == "python-env"}
+    for artifact in sorted(artifacts, key=lambda p: p.file_path):
+        proof = _fixture_owner(project, artifact, owners)
+        if proof and fixtures is not None:
+            fixtures.append(proof)
+        else:
+            packages.append(artifact)
+    return sorted(
+        set(packages), key=lambda p: (p.identity, p.lock, p.licenses, p.source, p.file_path)
+    )
 
 
 def load_license_policy(policy_path: str | Path) -> dict[str, frozenset[str]]:
@@ -1593,7 +1936,8 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
         else:
             print("OK no dependency manifests found")
         return 0
-    packages = _build_license_inventory(project, manifests)
+    fixtures: list[dict[str, str]] = []
+    packages = _build_license_inventory(project, manifests, fixtures)
     if not packages:
         declaring = _declaring_manifests(project, manifests)
         if declaring:
@@ -1622,6 +1966,7 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
                     "schema_version": 1,
                     "ok": not failed,
                     "no_manifest": False,
+                    **({"bundled_fixtures": fixtures} if fixtures else {}),
                     "findings": [
                         {
                             "package": decision.package,
@@ -1631,6 +1976,13 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
                             "selected_license": decision.selected_license,
                             "reason": decision.detail,
                             **({"lock": package.lock} if package.lock else {}),
+                            **(
+                                {"scope": package.scope, "source": package.source}
+                                if package.scope
+                                else {}
+                            ),
+                            **({"evidence": package.evidence} if package.evidence else {}),
+                            **({"path": package.file_path} if package.file_path else {}),
                         }
                         for decision, package in zip(decisions, packages, strict=True)
                     ],
@@ -1639,8 +1991,16 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
             )
         )
     else:
+        for fixture in fixtures:
+            print("BUNDLED_FIXTURE " + " ".join(f"{key}={value}" for key, value in fixture.items()))
         for decision, package in zip(decisions, packages, strict=True):
             suffix = f" lock={package.lock}" if package.lock else ""
+            if package.file_path:
+                suffix += f" path={package.file_path}"
+            if package.scope:
+                suffix += f" scope={package.scope} source={package.source}"
+            if package.evidence:
+                suffix += " evidence=" + "; ".join(package.evidence)
             print(_format_license_decision(decision) + suffix)
         if not decisions:
             print("OK no dependency packages found")

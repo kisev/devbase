@@ -33,6 +33,10 @@ Instructions for agents working in the DevBase repository.
   `.venv/<target>`. Alternatively, keep the primary environment and stage every wheel for a missing version
   in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
   Never pool environments or skip a lock to make a gate pass.
+  Reconcile pnpm v9 project identities against Trivy including development dependencies. Keep package-manager
+  documents separate and fail closed on missing licenses. Show uv marker evidence without pruning versions.
+  Treat bundled license references separately from grants, limit legacy slash alternatives to Cargo, and require
+  same-environment setuptools RECORD proof before treating a test egg as a fixture.
 - **OpenSpec is required**: every behavior change goes through `openspec/changes/<name>/` with delta specs, design
   (for shared behavior), tasks and `openspec validate --all` passing. Read `openspec/config.yaml` and the change
   artifacts before editing. Before archiving or declaring a change ready, agents SHOULD run the advisory

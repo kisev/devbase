@@ -167,6 +167,12 @@ approve an overwrite resolution.
   with the original site-packages layout. Alternatively, keep the primary environment and stage every wheel
   for a missing version as `.venv/devbase-wheels/<sha256>.whl` under that owner. The offline check verifies
   all locked hashes and matching metadata. Missing or conflicting evidence fails the check.
+- Check incoming uv markers before requesting missing target metadata. If no wheels are locked, review the
+  resolution with the lock owner. Preserve every version. Review ambiguous bundled terms separately from grants.
+  Only a verified setuptools test egg with matching path, RECORD hash and size appears under `bundled_fixtures`.
+- For pnpm v9, reconcile development, transitive and platform project entries with Trivy. Review the separate
+  `package-manager` scope even when project coverage is complete. Absent licenses remain `UNKNOWN`.
+  The legacy `MIT/Apache-2.0` alternative applies only to Cargo declarations.
 - Bun is not supported by the license policy. `bun.lock`, `bun.lockb` and lockfile-less `package.json` fail closed.
   Use Node LTS `26.15.1` with npm and `package-lock.json`.
 

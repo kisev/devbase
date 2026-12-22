@@ -118,6 +118,14 @@ metadata by rebuilding from the same lock. Keep all versions in scope.
 Run `cargo fetch --locked` per Cargo workspace and `pnpm install --frozen-lockfile` per pnpm project during
 setup. Use the `lock` path in findings to locate the affected project. The check itself stays offline.
 
+For pnpm v9, compare `scope=project` with all development, transitive and platform entries. Trivy includes
+development dependencies automatically. Review `scope=package-manager` separately: Trivy 0.77.0 supplies no
+licenses for this document. `UNKNOWN` blocks the default policy even with complete project coverage.
+
+For `no locked wheels`, inspect every incoming marker and review the resolution with the lock owner. A missing
+cache file instead requires the named wheel. Keep all versions in scope. Review ambiguous bundled notices and
+check the path, owner and `RECORD` evidence of each `BUNDLED_FIXTURE`. Other installations still count.
+
 ### Bun and other tools
 
 `bun.lock` and `bun.lockb` remain unsupported and fail closed with the unsupported-manifest error. They are not turned

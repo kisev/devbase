@@ -180,8 +180,15 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
   root `*.dist-info/METADATA` entry (stored or deflated, up to 1 MiB) without extraction or execution.
   Normalized names and exact versions must match the lock. All wheels must agree on the license expression.
   Incomplete evidence fails the check. Installed denials and `UNKNOWN` cannot be replaced by cached licenses.
-- **pnpm**: Trivy supplies package licenses per lock. An empty inventory for a nonempty lock fails the check, even
-  when another lock succeeds. A missing license remains `UNKNOWN`.
+  Missing versions show incoming dependency markers and resolution markers when available. `no locked wheels`
+  requires target metadata or a lock correction. A missing cached file names the expected wheel. A contradictory
+  edge alone cannot prove that a version is unreachable, so every unresolved version blocks the check.
+- **pnpm**: the pack requests `--include-dev-deps` and compares Trivy with each generated v9 lock's `packages`
+  and `snapshots` by name and version. Peer variants share an identity. Development, transitive and platform
+  packages count even if unavailable on the host. A partial project inventory, ambiguous document or unsupported
+  key fails with the lock path. An empty project needs no packages. The separate `packageManagerDependencies`
+  document appears as `scope=package-manager` with `source=pnpm-lock`. Trivy 0.77.0 omits this document, so its
+  packages remain `UNKNOWN` and block by default. Project licenses come from Trivy (`scope=project`).
 - **Node `package-lock.json` via Trivy**: Trivy `0.77.0` runs offline with `--scanners license`, `--offline-scan`,
   `--skip-db-update`, `--skip-check-update`, `--skip-version-check`, `--format json` and a temporary cache directory,
   reading `Results[].Class == "lang-pkgs"` package inventory and `Licenses` metadata. Node `package-lock.json` v2/v3
@@ -196,6 +203,15 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
   dependencies fails with an actionable prerequisite naming `uv sync` (run `uv sync` to install dependencies into
   `.venv`), not per-package exceptions. Installed packages with missing, unlisted or malformed metadata remain
   `UNKNOWN` and fail closed.
+  Findings distinguish declaration headers, mapped classifiers and explicit bundled `License:` labels.
+  A historical GPL reference or an AGPL compatibility clause cannot establish the package grant. Ambiguous
+  bundles stay `UNKNOWN` even with a BSD classifier. Review bundled terms separately for installations and wheels.
+- **Setuptools fixtures**: a `my-test-package@1.0` test egg under `pkg_resources/tests/data` in a uv environment
+  appears separately as `BUNDLED_FIXTURE` (`bundled_fixtures` in JSON) only for the exact shipped path, an
+  evaluated setuptools owner and a unique matching `RECORD` path, size and SHA-256. The report includes the
+  owner and proof. Linked or unverified files and separate installations still require evaluation.
+- **Legacy Cargo declarations**: `MIT/Apache-2.0` and `Apache-2.0/MIT` mean alternatives (`OR`) only in Cargo
+  metadata. Other slash expressions stay unsupported. Explicit `AND`, `OR` and `WITH` keep their SPDX semantics.
 - **Rust (`cargo metadata --offline` / registry cache)**: when `Cargo.toml` or `Cargo.lock` exists, license metadata
   comes from `cargo metadata --offline --locked --format-version 1 --manifest-path <project>/Cargo.toml`. The
   crates.io fallback reads `$CARGO_HOME/registry/src/index.crates.io-*/<name>-<version>/Cargo.toml` (`license`

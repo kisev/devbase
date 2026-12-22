@@ -10,6 +10,13 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Fixed
+
+- License checks reconcile pnpm development, transitive and platform packages per lock and report package-manager
+  dependencies separately. Missing uv metadata now shows incoming markers and wheel availability.
+- License findings distinguish bundled notices from grants, recognize Cargo's legacy `MIT/Apache-2.0` alternative
+  and identify setuptools test eggs only after verifying ownership, path, size and hash.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

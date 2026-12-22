@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import io
@@ -323,6 +324,49 @@ class LicensePolicyTests(unittest.TestCase):
 
     # -- CLI Python tests ------------------------------------------------
 
+    def test_python_grants_and_bundled_notices(self) -> None:
+        project = self.project("notices")
+        classifier = "Classifier: License :: OSI Approved :: BSD License\n"
+        for header, expected in (
+            (
+                "License: BSD 3-Clause License\n Redistribution and use in source and binary forms\n"
+                " Python Software Foundation License Version 2\n"
+                " previously distributed under the GNU General Public License (GPL)",
+                "UNKNOWN",
+            ),
+            (
+                "License: Redistribution and use in source and binary forms\n"
+                " License: GPL-3.0-or-later WITH GCC-exception-3.1\n"
+                " License: LGPL-2.1-or-later\n"
+                " 13. Use with the GNU Affero General Public License Version 3",
+                "UNKNOWN",
+            ),
+            (
+                "License: GNU General Public License\n Version 3, 29 June 2007\n"
+                " 13. Use with the GNU Affero General Public License",
+                "GPL-3.0-only",
+            ),
+            ("License: MPL-2.0 AND MIT", "MPL-2.0 AND MIT"),
+            ("License-Expression: GPL-3.0-only", "GPL-3.0-only"),
+        ):
+            headers = classifier + header
+            wheel = self.cached_wheel(project, headers)
+            installed = DEVBASE._python_package(
+                "Name: HTTPX\nVersion: 2\n" + headers, project, "python-env"
+            )
+            for package in (installed, DEVBASE._wheel_package(wheel.parent, wheel.stem)):
+                self.assertEqual(package.licenses, (expected,))
+                decision = DEVBASE.evaluate_license_package(package, self.policy, self.config)
+                self.assertTrue(decision.failed)
+                self.assertIn(
+                    "classifier: License :: OSI Approved :: BSD License", package.evidence
+                )
+                if "GCC-exception" in header:
+                    self.assertIn(
+                        "bundled License: GPL-3.0-or-later WITH GCC-exception-3.1", package.evidence
+                    )
+                    self.assertIn("bundled License: LGPL-2.1-or-later", package.evidence)
+
     def test_python_offline_mit_and_apache_metadata_pass(self) -> None:
         project = self.project("python-pass")
         (project / "requirements.txt").write_text("demo==1.0.0\napache-demo==2.0.0\n", "utf-8")
@@ -577,6 +621,136 @@ class LicensePolicyTests(unittest.TestCase):
                 f"wheels = [{records}]\n"
             )
 
+    def test_setuptools_fixture_proof_precedes_deduplication(self) -> None:
+        project = self.project("eggs")
+        owner = project / "scripts"
+        result = self.uv_project(project, "scripts", "1")
+        site = self.install_metadata(owner, "1").parents[1]
+        dist = site / "setuptools-81.0.0.dist-info"
+        dist.mkdir()
+        metadata = dist / "METADATA"
+        declaration = "Name: setuptools\nVersion: 81.0.0\nLicense-Expression: MIT\n"
+        metadata.write_text(declaration)
+        egg = (
+            site
+            / "pkg_resources/tests/data/my-test-package_zipped-egg/my_test_package-1.0-py3.7.egg"
+        )
+        egg.parent.mkdir(parents=True)
+        egg.write_bytes(b"fixture")
+        digest = (
+            base64.urlsafe_b64encode(hashlib.sha256(egg.read_bytes()).digest()).decode().rstrip("=")
+        )
+        record = dist / "RECORD"
+        row = f"{egg.relative_to(site)},sha256={digest},7\n"
+        record.write_text(row)
+        item = {
+            "Name": "my-test-package",
+            "Version": "1.0",
+            "FilePath": egg.relative_to(project).as_posix(),
+            "Identifier": {"PURL": "pkg:pypi/my-test-package@1.0"},
+        }
+        eggs = [item]
+
+        def check():
+            tool = self.fake_trivy(
+                {
+                    "Results": [
+                        result,
+                        {
+                            "Class": "lang-pkgs",
+                            "Type": "python-pkg",
+                            "Target": "Python",
+                            "Packages": eggs,
+                        },
+                    ]
+                }
+            )
+            proc = self.run_license_check(
+                project,
+                extra_env={"PATH": f"{tool}:{os.environ['PATH']}"},
+                extra=("--format", "json"),
+            )
+            return json.loads(proc.stdout)
+
+        payload = check()
+        self.assertTrue(payload["ok"])
+        (proof,) = payload["bundled_fixtures"]
+        self.assertEqual(proof["path"], item["FilePath"])
+        self.assertEqual(proof["owner"], "pypi:setuptools@81.0.0")
+        self.assertEqual(proof["digest"], "sha256=" + digest)
+        eggs.append({**item, "FilePath": "other/my_test_package-1.0-py3.7.egg"})
+        self.assertFalse(check()["ok"])
+        eggs.pop()
+        extra = site / "my_test_package-1.0.dist-info"
+        extra.mkdir()
+        (extra / "METADATA").write_text(
+            "Name: my-test-package\nVersion: 1.0\nLicense: GPL-3.0-only\n"
+        )
+        self.assertIn("DENIED", [r["decision"] for r in check()["findings"]])
+        shutil.rmtree(extra)
+        for invalid in (
+            "",
+            row + row,
+            row.replace(",7", ",8"),
+            row.replace("sha256=", "sha1="),
+            row.replace("pkg_resources", "../pkg_resources"),
+        ):
+            record.write_text(invalid)
+            self.assertFalse(check()["ok"])
+        record.write_text(row)
+        metadata.write_text(declaration.replace("setuptools", "another"))
+        self.assertFalse(check()["ok"])
+        metadata.write_text(declaration)
+        egg.write_bytes(b"altered")
+        self.assertFalse(check()["ok"])
+        egg.unlink()
+        copied = project / "copy"
+        copied.write_bytes(b"fixture")
+        egg.symlink_to(copied)
+        self.assertFalse(check()["ok"])
+
+    def test_uv_missing_edges_without_cache(self) -> None:
+        project = self.project("markers")
+        self.uv_project(project, ".", "1")
+        self.install_metadata(project, "1")
+        self.lock_wheels(project)
+        with (project / "uv.lock").open("a") as stream:
+            stream.write("""[[package]]
+name = "torch"
+source = { virtual = "." }
+dependencies = [
+ { name = "httpx", version = "2", marker = "platform_system == 'Linux' and sys_platform == 'darwin'" },
+ { name = "httpx", version = "1", marker = "other_version" },
+]
+[[package]]
+name = "example"
+source = { virtual = "." }
+[package.optional-dependencies]
+extra = [{ name = "httpx", marker = "sys_platform == 'linux' or sys_platform == 'darwin'" }]
+""")
+        with self.assertRaises(DEVBASE.DevbaseError) as error:
+            DEVBASE._supplement_python(project, [])
+        detail = str(error.exception)
+        for fragment in (
+            "httpx@2: no locked wheels",
+            "incoming torch",
+            "incoming example",
+            "Linux",
+            "darwin",
+            "win32",
+            " or ",
+        ):
+            self.assertIn(fragment, detail)
+        self.assertNotIn("other_version", detail)
+        lock = project / "uv.lock"
+        lock.write_text(
+            lock.read_text().replace("wheels = []", 'wheels = [{hash = "sha256:' + "a" * 64 + '"}]')
+        )
+        with self.assertRaisesRegex(
+            DEVBASE.DevbaseError, "missing or linked wheel.*incoming torch"
+        ):
+            DEVBASE._supplement_python(project, [])
+
     def test_uv_wheels_cover_all_target_files_per_owner(self) -> None:
         project = self.project("owners")
         nested = project / "nested"
@@ -753,13 +927,111 @@ class LicensePolicyTests(unittest.TestCase):
                     "outside owner" if target == "nested/uv.lock" else "unresolved", proc.stderr
                 )
 
+    @unittest.skipUnless(shutil.which("trivy"), "requires pinned offline Trivy")
+    def test_pnpm_development_only_with_trivy(self) -> None:
+        project = self.project("development")
+        (project / "pnpm-lock.yaml").write_text("""lockfileVersion: '9.0'
+importers:
+  .:
+    devDependencies:
+      prettier:
+        specifier: 3.10.1
+        version: 3.10.1
+packages:
+  prettier@3.10.1: {}
+snapshots:
+  prettier@3.10.1: {}
+""")
+        proc = self.run_license_check(project, extra_env={"TRIVY_INCLUDE_DEV_DEPS": "false"})
+        self.assertIn("UNKNOWN npm:prettier@3.10.1", proc.stdout, proc.stderr)
+        self.assertEqual(proc.returncode, 1)
+
+    def test_pnpm_documents_and_partial_inventory(self) -> None:
+        project = self.project("scopes")
+        lock = project / "pnpm-lock.yaml"
+        manager = """---
+lockfileVersion: '9.0'
+importers:
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.30.1
+        version: 12.30.1
+packages:
+  pnpm@12.30.1: {}
+snapshots:
+  pnpm@12.30.1: {}
+"""
+        app = """---
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      alias:
+        specifier: npm:demo@1
+        version: demo@1.0.0
+    devDependencies:
+      dev:
+        specifier: 2
+        version: 2.0.0
+packages:
+  demo@1.0.0: {}
+  dev@2.0.0: {}
+  '@os/linux@3.0.0': {}
+snapshots:
+  demo@1.0.0(dev@2.0.0): {}
+  demo@1.0.0: {}
+  dev@2.0.0:
+    optionalDependencies:
+      '@os/linux': 3.0.0
+  '@os/linux@3.0.0': {}
+"""
+        lock.write_text(manager + app)
+        packages = [
+            {"Name": n, "Version": f"{i}.0.0", "Licenses": ["MIT"]}
+            for i, n in enumerate(("demo", "dev", "@os/linux"), 1)
+        ]
+        result = {"Class": "lang-pkgs", "Type": "pnpm", "Target": lock.name, "Packages": packages}
+
+        def run():
+            tool = self.fake_trivy({"Results": [result]})
+            return self.run_license_check(
+                project,
+                extra_env={"PATH": f"{tool}:{os.environ['PATH']}"},
+                extra=("--format", "json"),
+            )
+
+        proc = run()
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        rows = json.loads(proc.stdout)["findings"]
+        self.assertEqual(len(rows), 4)
+        (manager_row,) = [r for r in rows if r["scope"] == "package-manager"]
+        self.assertEqual(manager_row["decision"], "UNKNOWN")
+        self.assertEqual(manager_row["package"], "npm:pnpm@12.30.1")
+        packages.pop()
+        self.assertIn("@os/linux@3.0.0", run().stderr)
+        for bad in (
+            app + app,
+            app.replace("snapshots:", "snapshots: {}"),
+            app.replace("  dev@2.0.0: {}", ""),
+            app.replace("packages:", "packages: &anchor"),
+        ):
+            lock.write_text(bad)
+            self.assertRaises(DEVBASE.DevbaseError, DEVBASE._pnpm_documents, lock)
+        packages.clear()
+        lock.write_text("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+        self.assertEqual(run().returncode, 0)
+
     def test_pnpm_preserves_unknown_and_detects_empty_sibling_inventory(self) -> None:
         project = self.project("pnpm")
         results = []
         for directory, licenses in (("app", ["MIT"]), ("web", [])):
             (project / directory).mkdir()
             lock = f"{directory}/pnpm-lock.yaml"
-            (project / lock).write_text("packages:\n  demo@1.0.0: {}\n", encoding="utf-8")
+            (project / lock).write_text(
+                "lockfileVersion: '9.0'\npackages:\n  demo@1.0.0: {}\nsnapshots:\n  demo@1.0.0: {}\n",
+                encoding="utf-8",
+            )
             results.append(
                 {
                     "Target": lock,
@@ -780,6 +1052,28 @@ class LicensePolicyTests(unittest.TestCase):
         self.assertEqual(empty.returncode, 1)
         self.assertIn("web/pnpm-lock.yaml", empty.stderr)
         self.assertIn("pnpm install", empty.stderr)
+
+    def test_cargo_legacy_alternative_is_local(self) -> None:
+        legacy = "MIT/Apache-2.0"
+        for value, expected in (
+            (legacy, "ALLOWED"),
+            ("Apache-2.0/MIT", "ALLOWED"),
+            ("MIT AND MPL-2.0", "DENIED"),
+            ("MIT OR GPL-3.0-only", "ALLOWED"),
+            ("Apache-2.0 WITH Unknown-exception", "UNKNOWN"),
+            ("MIT/Apache-2.0 AND MIT", "UNKNOWN"),
+            ("MIT/GPL-3.0-only", "UNKNOWN"),
+        ):
+            tokens = DEVBASE._cargo_license_tokens(value, None, None)
+            package = DEVBASE.LicensePackage("cargo", "bitflags", "1.3.2", tokens)
+            result = DEVBASE.evaluate_license_package(package, self.policy, self.config)
+            self.assertEqual(result.decision, expected, value)
+        for ecosystem in ("npm", "pypi"):
+            package = DEVBASE.LicensePackage(ecosystem, "demo", "1", (legacy,))
+            self.assertEqual(
+                DEVBASE.evaluate_license_package(package, self.policy, self.config).decision,
+                "UNKNOWN",
+            )
 
     def test_cargo_workspace_uses_own_manifest_and_cache(self) -> None:
         project = self.make_cargo_project("workspaces")

@@ -13,6 +13,26 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## License inventory evidence on 2026-12-22
+
+The pack suite ran 39 tests covering allowed, denied, unknown, exception and prerequisite outcomes.
+Trivy 0.77.0 included a development-only dependency even with `TRIVY_INCLUDE_DEV_DEPS=false`.
+The second sync returned `No changes`. The first fast run found a missing level-one heading in the delta
+specification (MD041). After correction, fast passed without running license policy. Both pre-push and full
+ran the synced license check and 389 tests. OpenSpec validated all 16 items.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -p test_pack_license.py` | 0 | 11.656 |
+| `task dev:sync` (1) | 0 | 0.178 |
+| `task dev:sync` (2) | 0 | 0.187 |
+| `task dev:check` | 0 | 0.170 |
+| `task fast` (MD041) | 201 | 4.335 |
+| `task fast` | 0 | 8.791 |
+| `task pre-push` | 0 | 160.332 |
+| `task full` | 0 | 173.967 |
+| `openspec validate --all` | 0 | 0.734 |
+
 ## Toolchain refresh on 2026-12-22
 
 Fresh `MISE_DATA_DIR`, `CARGO_HOME` and `RUSTUP_HOME` directories isolated the install. The first `mise exec`
