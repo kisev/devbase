@@ -23,12 +23,13 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        python3 - <<'PY'
+        python3 -I -B - <<'PY'
         import hashlib
         import json
         import os
         import re
         import sys
+        import tempfile
         from pathlib import Path
 
         canonical_url = "https://github.com/kisev/devbase.git"
@@ -55,13 +56,13 @@ runs:
                 "run an explicit local DevBase sync/update"
             )
         schema_version = data.get("schema_version")
-        if isinstance(schema_version, bool) or schema_version != 3:
+        if not isinstance(schema_version, int) or schema_version != 3:
             fail(
                 "manifest schema_version must be 3 with base_source; legacy or unknown "
                 "provenance requires an explicit local DevBase sync/update"
             )
         base_source = data.get("base_source")
-        if not isinstance(base_source, dict):
+        if not isinstance(base_source, dict) or set(base_source) != {"url", "commit"}:
             fail(
                 "manifest base_source is missing or malformed; "
                 "run an explicit local DevBase sync/update"
@@ -78,6 +79,9 @@ runs:
                 "manifest base_source.commit must be a full 40- or 64-character lowercase "
                 "hexadecimal commit SHA; run an explicit local DevBase sync/update"
             )
+        digest = data.get("runtime_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            fail("invalid manifest runtime_sha256; run an explicit local DevBase sync/update")
         runner_temp = os.environ.get("RUNNER_TEMP")
         github_env = os.environ.get("GITHUB_ENV")
         if not runner_temp or not github_env:
@@ -85,7 +89,10 @@ runs:
         if "\r" in runner_temp or "\n" in runner_temp:
             fail("RUNNER_TEMP must be a single line")
         cache_key = hashlib.sha256(f"{url}\n{commit}".encode("utf-8")).hexdigest()
-        checkout = Path(runner_temp) / "devbase-base" / cache_key
+        if not Path(runner_temp).is_absolute():
+            fail("RUNNER_TEMP must be absolute")
+        Path(runner_temp).mkdir(parents=True, exist_ok=True)
+        checkout = tempfile.mkdtemp(prefix=f"devbase-base-{cache_key}-", dir=runner_temp)
         with open(github_env, "a", encoding="utf-8") as env_file:
             env_file.write(f"DEVBASE_BASE_URL={url}\n")
             env_file.write(f"DEVBASE_BASE_COMMIT={commit}\n")
@@ -99,51 +106,57 @@ runs:
         checkout="$DEVBASE_BASE_CHECKOUT"
         commit="$DEVBASE_BASE_COMMIT"
         url="$DEVBASE_BASE_URL"
-        mkdir -p "$(dirname "$checkout")"
-        if [ -d "$checkout/.git" ] && \
-          [ "$(git -C "$checkout" rev-parse HEAD 2>/dev/null || true)" = "$commit" ]; then
-          echo "Reusing cached DevBase base checkout at $commit"
-        else
-          rm -rf "$checkout"
-          mkdir -p "$checkout"
-          case "${#commit}" in
-            40) format=sha1 ;;
-            64) format=sha256 ;;
-            *) echo "Invalid DevBase commit length" >&2; exit 1 ;;
-          esac
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q --object-format="$format"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" remote add origin "$url"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" fetch -q --depth=1 \
-            --no-tags origin "$commit"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" checkout -q --detach "$commit"
-        fi
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+        case "${#commit}" in
+          40) format=sha1 ;;
+          64) format=sha256 ;;
+          *) echo "Invalid DevBase commit length" >&2; exit 1 ;;
+        esac
+        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q --object-format="$format"
+        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" remote add origin "$url"
+        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" fetch -q --depth=1 \
+          --no-tags origin "$commit"
+        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" checkout -q --detach "$commit"
         actual="$(git -C "$checkout" rev-parse HEAD)"
         if [ "$actual" != "$commit" ]; then
           echo "error: DevBase base checkout verification failed: expected $commit, got $actual" >&2
           exit 1
         fi
+        dirty="$(git -C "$checkout" status --porcelain --ignored --untracked-files=all)"
+        if [ -n "$dirty" ]; then
+          echo "error: dirty DevBase base checkout" >&2
+          exit 1
+        fi
+        for path in scripts/devbase.py remote/taskfile.yml; do
+          if [[ ! -f "$checkout/$path" || -L "$checkout/$path" || -L "$checkout/${path%/*}" ]]; then
+            echo "error: missing or linked DevBase entrypoint: $path" >&2
+            exit 1
+          fi
+        done
         echo "Verified DevBase base checkout at $commit"
-        python3 - "$checkout" <<'PY'
+        python3 -I -B - "$checkout" <<'PY'
         import os
         import sys
+        from pathlib import Path
 
         checkout = sys.argv[1]
-        if "\r" in checkout or "\n" in checkout:
-            raise SystemExit("Verified checkout path must be a single line")
+        if not Path(checkout).is_absolute() or "\r" in checkout or "\n" in checkout:
+            sys.exit("Invalid DevBase checkout path")
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
             env_file.write(f"DEVBASE_SOURCE={checkout}\n")
+            env_file.write(f"DEVBASE_TASKFILE={checkout}/remote/taskfile.yml\n")
         PY
     - name: Check managed DevBase files
       shell: bash
       run: |
         set -euo pipefail
-        python3 .devbase/devbase.py check --project . --devbase "$DEVBASE_BASE_CHECKOUT"
+        python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" check --project . --devbase "$DEVBASE_SOURCE"
     - name: Verify pinned DevBase sync is a no-op
       if: ${{ inputs.verify-sync == 'true' }}
       shell: bash
       run: |
         set -euo pipefail
-        output="$(python3 .devbase/devbase.py sync --project . --devbase "$DEVBASE_BASE_CHECKOUT")"
+        output="$(python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" sync --project . --devbase "$DEVBASE_SOURCE")"
         printf '%s\n' "$output"
         if [ "$output" != "No changes" ]; then
           echo "error: pinned CI sync requires a clean no-op state;" >&2

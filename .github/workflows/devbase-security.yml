@@ -28,9 +28,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          python3 -I -B - <<'PY'
           import json
-          import re
           import sys
           from pathlib import Path
 
@@ -38,21 +37,20 @@ jobs:
               "dev:check-security-secrets": "security.secrets",
               "dev:check-security-vulnerabilities": "security.vulnerabilities",
           }
-          components = json.loads(Path(".devbase/manifest.json").read_text())["components"]
-          if not isinstance(components, list):
-              raise SystemExit("Invalid DevBase manifest components")
-          taskfile = Path(".devbase/taskfile.yml")
-          text = taskfile.read_text(encoding="utf-8") if taskfile.is_file() else ""
+          manifest = json.loads(Path(".devbase/manifest.json").read_text())
+          components, keys = manifest.get("components"), manifest.get("check_keys")
+          if not isinstance(components, list) or not isinstance(keys, list):
+              raise SystemExit("Invalid DevBase manifest selection")
           missing = [
               name
               for name, component in required_tasks.items()
-              if component not in components or re.search(rf"(?m)^  {re.escape(name)}:\s*$", text) is None
+              if component not in components or component not in keys
           ]
           if missing:
               print(
                   "error: optional security profile prerequisite is missing: "
                   + ", ".join(missing)
-                  + " require selected components and generated tasks in .devbase/taskfile.yml; "
+                  + " require selected components and executable check keys; "
                   + "select the optional security profile and run task dev:sync",
                   file=sys.stderr,
               )
@@ -80,11 +78,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          task dev:check-security-secrets
+          task --offline dev:check-security-secrets
       - name: Run vulnerability scanning task offline
         env:
           TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
         shell: bash
         run: |
           set -euo pipefail
-          task dev:check-security-vulnerabilities
+          task --offline dev:check-security-vulnerabilities

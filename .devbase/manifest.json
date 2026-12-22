@@ -1,10 +1,26 @@
 {
-  "base_fingerprint": "f8c3187ea5cd976405faa7f9737c1eda5d0c300f96dd69b07711c3d333109a81",
-  "base_revision": "05d23b606c374120df5ac5e1e4ecb772f9de8460c979b216847596a58cc7c2ec",
+  "base_fingerprint": "7d47a48adf17bae78eb4eb473184892a2c707f9510fdd06f192f2a6ff5a436c9",
+  "base_revision": "b6c20f4b9d82a918f34a2856faffdbd18b477c72f028a1e5b706cb1cc36a0e34",
   "base_source": {
-    "commit": "05d23b606c374120df5ac5e1e4ecb772f9de8460c979b216847596a58cc7c2ec",
+    "commit": "b6c20f4b9d82a918f34a2856faffdbd18b477c72f028a1e5b706cb1cc36a0e34",
     "url": "https://github.com/kisev/devbase.git"
   },
+  "check_keys": [
+    "core.sync-check",
+    "core.lefthook-validate",
+    "core.license-policy",
+    "docs.ryl-check",
+    "docs.ryl-format",
+    "docs.tombi-lint",
+    "docs.tombi-format",
+    "docs.markdownlint",
+    "docs.mdformat",
+    "python.ruff-check",
+    "python.ruff-format",
+    "python.ty",
+    "ci.actionlint",
+    "ci.zizmor"
+  ],
   "components": [
     "core.sync",
     "core.taskfile",
@@ -22,37 +38,8 @@
     "ci.zizmor",
     "ci.github"
   ],
+  "config_fingerprint": "7e347bb29d07ebb12058ca0692c79e8482bb264e439e4577c6ec92f5ebaf1ca4",
   "files": {
-    ".devbase/devbase.py": {
-      "profile": "core",
-      "sha256": "bfe73f222746a2cbdc54fcb7dad8eff16aed23818300f89ca87d045a8983cc15",
-      "source": "scripts/devbase.py",
-      "tool": "devbase-script"
-    },
-    ".devbase/lefthook.yml": {
-      "profile": "core",
-      "sha256": "1d54f699a8141be4b8e6edfaf0948ee26b3fbbdd5815a1ce54e75f3cca6d68ff",
-      "source": "stacks/core/files/.devbase/lefthook.yml.tmpl",
-      "tool": "lefthook"
-    },
-    ".devbase/packs/licenses/license-policy.toml": {
-      "profile": "core",
-      "sha256": "bfba2e6b1937542f1f8dc6b310fe994a93b4db1035c6bd23f6df7749a54cc6e3",
-      "source": "packs/licenses/license-policy.toml",
-      "tool": "devbase-script"
-    },
-    ".devbase/packs/licenses/license_policy.py": {
-      "profile": "core",
-      "sha256": "cb48ab4d795d2401c1871eb2fcf8dfd2e0345dd3287e5d97df8e4131db69a934",
-      "source": "packs/licenses/license_policy.py",
-      "tool": "devbase-script"
-    },
-    ".devbase/taskfile.yml": {
-      "profile": "core",
-      "sha256": "d7a6018a1a6de249db39a554f7fdd58c9bb4ce6d5e85278ac0b818d5dd33c7ff",
-      "source": "stacks/core/files/.devbase/taskfile.yml.tmpl",
-      "tool": "taskfile"
-    },
     ".editorconfig": {
       "profile": "core",
       "sha256": "962fd6bbede15bad4f2b15bdae9b680d5fd1fd72f8ee2bbf2062aa35c842a38a",
@@ -61,7 +48,7 @@
     },
     ".github/actions/devbase-setup/action.yml": {
       "profile": "ci",
-      "sha256": "c44fd86102afc370e7b972cf583aa6be7c0a516663945f70da57da332fad229b",
+      "sha256": "c7721a01e01afcd1e413213f6049c68727d2edd003a919d40aee28f61df7e834",
       "source": "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
       "tool": "github-actions"
     },
@@ -73,25 +60,25 @@
     },
     ".github/workflows/devbase-fast.yml": {
       "profile": "ci",
-      "sha256": "b479fa76013cad938a920b1bc6633524db30a920259d99259f8cc3a5b6df5be5",
+      "sha256": "b290108dc8c2b531cfbf69f5b0d95a5a5f96f2a61be05c6131252901252af4d4",
       "source": "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-full.yml": {
       "profile": "ci",
-      "sha256": "77e5b5adbdff0e0cc9e82c7e78c14a73756c42c21b49ee97513f5561d6141ce2",
+      "sha256": "9ed4e530efdb0b7355234308f7bfcdf785b09147b4476cffb15b8cf90e2ae86a",
       "source": "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-pre-push.yml": {
       "profile": "ci",
-      "sha256": "cb3fef0d87187d21c65ebd11c448f707e11ea4ad7f3bd519b57f41fa29618573",
+      "sha256": "96f273242e85f36a8bb7f633c8891f83c61b041017a7d2b98be2a330d7ddc259",
       "source": "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-security.yml": {
       "profile": "ci",
-      "sha256": "fe58d57345bbf89e6f90cc877b52f4224116f76099ba9a161f288cfa9f8218c6",
+      "sha256": "f00a85bb4e5c43ab6c85014e5bc76a0b20b08dc9986584282b9af48c1d796402",
       "source": "stacks/ci/files/.github/workflows/devbase-security.yml.tmpl",
       "tool": "github-actions"
     },
@@ -142,5 +129,6 @@
     "core",
     "ci"
   ],
+  "runtime_sha256": "d96135f391c2a5bfb7449bdd13f9ca5244ac0836f73a41b21d499ec794374378",
   "schema_version": 3
 }
