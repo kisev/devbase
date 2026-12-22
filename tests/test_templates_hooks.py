@@ -152,8 +152,7 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         "shfmt": (
             "shell.shfmt",
             "shfmt",
-            r"find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune "
-            r"-o -type f -name '*.sh' -print0 | xargs -0 -r shfmt -d",
+            "python3 .devbase/devbase.py check-shfmt",
             ("fast", "full"),
         ),
     },
@@ -872,7 +871,7 @@ class HookSnippetTests(unittest.TestCase):
         "docs.markdownlint": ("markdownlint-cli2 {staged_files}",),
         "docs.mdformat": ("mdformat --check --exclude 'skills/**' {staged_files}",),
         "shell.shellcheck": ("shellcheck {staged_files}",),
-        "shell.shfmt": ("shfmt -d {staged_files}",),
+        "shell.shfmt": ("python3 .devbase/devbase.py check-shfmt --staged",),
         "python.ruff": (
             "ruff check --force-exclude {staged_files}",
             "ruff format --check --force-exclude {staged_files}",

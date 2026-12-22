@@ -24,7 +24,7 @@
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
 | `docs.mdformat` | `docs` | `.mdformat.toml` | `docs.mdformat` -> `dev:check-docs-mdformat` | `mdformat` |
 | `shell.shellcheck` | `shell` | `.shellcheckrc` | `shell.shellcheck` -> `dev:check-shell-shellcheck` | `shellcheck` |
-| `shell.shfmt` | `shell` | нет (использует `.shellcheckrc`, если выбран) | `shell.shfmt` -> `dev:check-shell-shfmt` | `shfmt` |
+| `shell.shfmt` | `shell` | нет (читает `.editorconfig`) | `shell.shfmt` -> `dev:check-shell-shfmt` | `shfmt` |
 | `python.ruff` | `python` | `ruff.toml` | `python.ruff-check`, `python.ruff-format` -> `dev:check-python-ruff-check`, `dev:check-python-ruff-format` | `ruff-check`, `ruff-format` |
 | `python.ty` | `python` | `ty.toml` | `python.ty` -> `dev:check-python-ty` (`ty check .`) | нет (типы работают в уровнях) |
 | `python.uv` | `python` | нет (проект владеет `pyproject.toml`/`uv.lock`) | `python.uv-lock` -> `dev:check-python-uv-lock` (`uv lock --check`, `fast`/`full`) | `uv-lock` на `pyproject.toml`/`uv.lock` |

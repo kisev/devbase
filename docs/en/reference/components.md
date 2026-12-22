@@ -25,7 +25,7 @@ and components are defined by the engine and the profile check/template files un
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
 | `docs.mdformat` | `docs` | `.mdformat.toml` | `docs.mdformat` -> `dev:check-docs-mdformat` | `mdformat` |
 | `shell.shellcheck` | `shell` | `.shellcheckrc` | `shell.shellcheck` -> `dev:check-shell-shellcheck` | `shellcheck` |
-| `shell.shfmt` | `shell` | none (uses `.shellcheckrc` if selected) | `shell.shfmt` -> `dev:check-shell-shfmt` | `shfmt` |
+| `shell.shfmt` | `shell` | none (reads `.editorconfig`) | `shell.shfmt` -> `dev:check-shell-shfmt` | `shfmt` |
 | `python.ruff` | `python` | `ruff.toml` | `python.ruff-check`, `python.ruff-format` -> `dev:check-python-ruff-check`, `dev:check-python-ruff-format` | `ruff-check`, `ruff-format` |
 | `python.ty` | `python` | `ty.toml` | `python.ty` -> `dev:check-python-ty` (`ty check .`) | none (types run in tiers) |
 | `python.uv` | `python` | none (project owns `pyproject.toml`/`uv.lock`) | `python.uv-lock` -> `dev:check-python-uv-lock` (`uv lock --check`, `fast`/`full`) | `uv-lock` on `pyproject.toml`/`uv.lock` |

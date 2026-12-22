@@ -13,6 +13,22 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Shell formatting on 2026-12-22
+
+`python3 -m unittest discover -s tests -p test_shell_shfmt.py -v` passed five tests in 9.007 s (exit 0).
+The fixture runs `task --offline dev:check-shell-shfmt` and
+`lefthook run pre-commit --job shfmt --no-auto-install --no-tty`
+with Task 3.55.0, Lefthook 2.3.3 and shfmt 3.15.0. It covers both matchers,
+partial staging in an alternate index, exclusions, project indentation and repeated sync. Before the fix,
+the Task check failed on untracked dependency scripts and excluded files (inner command exit 123).
+The new remote also passed a separate compatibility check with the actual engine from
+`050f18096b29ba0fb629de01c06def12da96635b0759f2abad8395070755b6f1`: each malformed script failed once
+and each corrected script passed, at the root and three directories deep.
+
+`task dev:sync` reported `No changes` in 0.146 s. `task fast` took 8.534 s, `task pre-push` 161.434 s
+and `task full` 164.672 s. All four commands exited 0. Both longer gates ran 394 tests and validated
+17 OpenSpec items with `openspec validate --all`.
+
 ## License inventory evidence on 2026-12-22
 
 The pack suite ran 39 tests covering allowed, denied, unknown, exception and prerequisite outcomes.

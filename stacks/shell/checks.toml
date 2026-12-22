@@ -14,5 +14,5 @@ id = "shfmt"
 component = "shell.shfmt"
 tool = "shfmt"
 description = "Check shell script formatting"
-command = '''find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune -o -type f -name '*.sh' -print0 | xargs -0 -r shfmt -d'''
+command = "python3 .devbase/devbase.py check-shfmt"
 tiers = ["fast", "full"]

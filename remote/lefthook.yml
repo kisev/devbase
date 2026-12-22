@@ -110,8 +110,18 @@ pre-commit:
           shellcheck {staged_files}
         fi
     - name: shfmt
-      glob: "*.sh"
+      glob: ["*.sh", "**/*.sh"]
       run: |
-        if [ -f .devbase/devbase.py ] && python3 .devbase/devbase.py component-enabled shell.shfmt; then
-          shfmt -d {staged_files}
+        if [ -f .devbase/devbase.py ]; then
+          commands=$(python3 .devbase/devbase.py --help) || exit 1
+          case "$commands" in
+            *",check-shfmt,"*|*"{check-shfmt,"*|*",check-shfmt}"*)
+              python3 .devbase/devbase.py check-shfmt --staged -- {staged_files}
+              ;;
+            *)
+              if python3 .devbase/devbase.py component-enabled shell.shfmt; then
+                shfmt -d -- {staged_files}
+              fi
+              ;;
+          esac
         fi

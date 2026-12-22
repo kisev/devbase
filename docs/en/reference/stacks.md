@@ -22,6 +22,42 @@ exclude_components = ["typescript.vitest"]
 extensions = []
 ```
 
+## Shell formatting
+
+Select `shell.shfmt` independently to keep project indentation without adding ShellCheck. For a new consumer
+with its own `.editorconfig`, use:
+
+```toml
+[devbase]
+profiles = ["core"]
+components = ["shell.shfmt"]
+exclude_components = ["core.editorconfig"]
+
+[overrides]
+exclude = ["**/generated/*.sh"]
+
+[overrides.paths]
+shfmt = ["vendor/**"]
+```
+
+`task dev:check-shell-shfmt` checks the working copies of tracked regular `.sh` files in `fast` and `full`.
+Use `git add` to include new scripts. Untracked dependencies, symlinks and scripts under `.agents`, `.git`
+or `.devbase` are skipped. The pre-commit job reads changed script bytes from the active Git index, including
+partial staging. Both modes use the visible project EditorConfig settings. The check never writes files.
+
+Global and shfmt exclusions add up. Match paths from the project root, case sensitively. `*`, `?` and character
+classes match within one segment. `**` matches zero or more segments. To restrict a check further, pass literal
+project-relative paths after `--`. Absolute paths and `..` are invalid.
+
+```bash
+python3 .devbase/devbase.py check-shfmt -- "tools/build app.sh"
+python3 .devbase/devbase.py check-shfmt --staged -- "tools/build app.sh"
+```
+
+Review exclusions before `task dev:sync`. A newer floating Lefthook remote keeps the legacy command until
+the synced engine supports scoped checks. A previously managed `.editorconfig` can be removed by sync when
+its component is excluded. Save any settings you want to keep before changing ownership.
+
 ## Python: uv, ruff, ty and pytest
 
 The `python` profile contains `python.ruff`, `python.ty`, `python.uv` and `python.pytest`.

@@ -17,6 +17,7 @@ import sys
 import time
 import tomllib
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -1759,6 +1760,88 @@ def cmd_tier(project: Path, devbase_override: str | None, tier: str) -> int:
     return 0
 
 
+def _shfmt_path(value: str) -> str:
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise DevbaseError(f"expected a project-relative shfmt path: {value!r}")
+    return path.as_posix()
+
+
+def _matches_shfmt_path(parts: tuple[str, ...], pattern: str) -> bool:
+    """Track matched path prefixes. Only a whole ** segment can cross slashes."""
+    offsets = {0}
+    for segment in pattern.split("/"):
+        if not offsets:
+            return False
+        if segment == "**":
+            offsets = set(range(min(offsets), len(parts) + 1))
+        else:
+            offsets = {i + 1 for i in offsets if i < len(parts) and fnmatchcase(parts[i], segment)}
+    return len(parts) in offsets
+
+
+def cmd_check_shfmt(project: Path, staged: bool, files: list[str]) -> int:
+    config = load_config(project / CONFIG_REL)
+    if "shell.shfmt" not in effective_components(config):
+        return 0
+    requested = {_shfmt_path(name) for name in files}
+    excludes = [_shfmt_path(pattern) for pattern in _patterns_for(config, "shfmt")]
+
+    def git(*args: str) -> bytes:
+        # Preserve alternate indexes and never fetch missing blobs in a partial clone.
+        return subprocess.check_output(
+            ["git", *args], cwd=project, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+        )
+
+    try:
+        if staged:
+            changed = git(
+                "diff",
+                "--cached",
+                "--relative",
+                "--no-renames",
+                "--name-only",
+                "--diff-filter=ACMRTU",
+                "-z",
+                "--",
+            )
+            candidates = {os.fsdecode(name) for name in changed.split(b"\0") if name}
+            requested = requested & candidates if requested else candidates
+            if not requested:
+                return 0
+        failed = False
+        for entry in git("ls-files", "--stage", "-z", "--").split(b"\0"):
+            if not entry:
+                continue
+            metadata, raw_name = entry.split(b"\t", 1)
+            name = os.fsdecode(raw_name)
+            if not name.endswith(".sh") or (requested and name not in requested):
+                continue
+            parts = Path(name).parts
+            if {".agents", ".devbase", ".git"}.intersection(parts[:-1]) or any(
+                _matches_shfmt_path(parts, pattern) for pattern in excludes
+            ):
+                continue
+            mode, oid, stage = metadata.split()
+            if stage != b"0":
+                raise DevbaseError(f"unmerged script: {name}")
+            if mode not in (b"100644", b"100755"):
+                continue
+            if staged:
+                data = git("cat-file", "blob", oid.decode("ascii"))
+            else:
+                path = project / name
+                if path.resolve() != path or not path.is_file():
+                    continue
+                data = path.read_bytes()
+            result = subprocess.run(["shfmt", "-d", "--filename", name], cwd=project, input=data)
+            if result.returncode:
+                failed = True
+        return int(failed)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise DevbaseError(f"shfmt check: {exc}") from exc
+
+
 def cmd_component_enabled(project: Path, names: list[str]) -> int:
     config_path = project / CONFIG_REL
     if not config_path.is_file():
@@ -1825,6 +1908,11 @@ def main(argv: list[str] | None = None) -> int:
     for tier in TIERS:
         _add_common_options(subparsers.add_parser(tier, help=f"Run the {tier} tier"), suppress=True)
 
+    shfmt_parser = subparsers.add_parser("check-shfmt", help="Check tracked shell formatting")
+    _add_common_options(shfmt_parser, suppress=True)
+    shfmt_parser.add_argument("--staged", action="store_true", help="Read changed index blobs")
+    shfmt_parser.add_argument("files", nargs="*", metavar="FILE")
+
     enabled_parser = subparsers.add_parser(
         "component-enabled", help="Exit 0 when any named component is selected"
     )
@@ -1849,6 +1937,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_setup(project, devbase, remote=remote)
         if args.command in TIERS:
             return cmd_tier(project, devbase, args.command)
+        if args.command == "check-shfmt":
+            return cmd_check_shfmt(project, args.staged, args.files)
         if args.command == "component-enabled":
             return cmd_component_enabled(project, list(args.components))
     except DevbaseError as exc:

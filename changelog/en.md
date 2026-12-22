@@ -10,6 +10,11 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Changed
+
+- `shell.shfmt` checks tracked scripts only. Its task and staged hook share path exclusions, including nested
+  paths with spaces. The hook checks indexed content even when the working copy differs.
+
 ### Fixed
 
 - License checks reconcile pnpm development, transitive and platform packages per lock and report package-manager
