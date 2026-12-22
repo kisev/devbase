@@ -16,6 +16,8 @@ Instructions for agents working in the DevBase repository.
   `remote/taskfile.yml`. Treat the project and Task include as executable inputs. Review checksums separately.
   `task dev:setup` initializes missing config and gates on adoption. It restores the exact manifest commit on clones
   and installs the Git preflight (`task --offline dev:hook`) before Lefthook. Only `task dev:sync` follows updates.
+  Verify executable pre-commit and project pre-push wrappers. Add no commit-msg job beyond project configuration.
+  Preserve Git arguments, stdin and project jobs. Test hook installation only in disposable Git repositories.
   Migrate old projects explicitly after replacing both entrypoints, then run setup. Protect edited legacy files.
   Keep only config, gates and manifest under `.devbase/`. Verify the external private runtime before execution.
   `dev:check-*` resolves selected checks only. Project tasks override `fast`, `pre-push` and `full`. Nested tasks

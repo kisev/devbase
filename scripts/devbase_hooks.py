@@ -1,5 +1,6 @@
 """Install and run the offline Lefthook entrypoint against a verified runtime."""
 
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,48 @@ from pathlib import Path
 REMOTE = "remote/lefthook.yml"
 URL = "https://github.com/kisev/devbase.git"
 HOOK = b"#!/bin/sh\nexec task --offline dev:hook\n"
+ACTIVE = "DEVBASE_ACTIVE_HOOK"
+MIGRATION = "DEVBASE_HOOK_MIGRATION"
+# Lefthook 2.3.3 Linux/mise template with the two identical executable paths
+# and the final hook name substituted. Match no other shell fragments.
+STOCK = "98368b7a6b6962c6d95bc2c3c737f09864b55757727c4125a1ccadea769e9e44"
+
+
+def _stock(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        return False
+    data = path.read_bytes()
+    binaries = re.findall(
+        rb"/[a-zA-Z0-9_./+-]+/installs/(?:aqua-evilmartians-)?lefthook/"
+        rb"2\.3\.3/lefthook_2\.3\.3_Linux_x86_64",
+        data,
+    )
+    if len(binaries) != 2 or binaries[0] != binaries[1] or b"/../" in binaries[0]:
+        return False
+    trailer = b'call_lefthook run "' + path.name.encode() + b'" "$@"\n'
+    if not data.endswith(trailer):
+        return False
+    normalized = data.removesuffix(trailer).replace(binaries[0], b"PATH")
+    return hashlib.sha256(normalized + b'call_lefthook run "HOOK" "$@"\n').hexdigest() == STOCK
+
+
+def _wrapper(name: str) -> bytes:
+    if name == "pre-commit":
+        return HOOK
+    return f"""#!/bin/sh
+if [ -n "${{DEVBASE_ACTIVE_HOOK:-}}" ]; then
+  echo "Recursive DevBase hook: {name}" >&2
+  exit 1
+fi
+export DEVBASE_ACTIVE_HOOK={name}
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+flags=$(unset GIT_INDEX_FILE; exec task --offline dev:hook-check </dev/null) || exit 1
+case "$flags" in
+  --force) exec lefthook run {name} --no-auto-install --force -- "$@" ;;
+  "") exec lefthook run {name} --no-auto-install -- "$@" ;;
+  *) echo "Unexpected DevBase preflight output" >&2; exit 1 ;;
+esac
+""".encode()
 
 
 def _paths(project: Path) -> tuple[Path, Path]:
@@ -33,10 +76,10 @@ def _paths(project: Path) -> tuple[Path, Path]:
         raise ValueError("DevBase hooks require a Git worktree")
     common, hooks, root = map(Path, result.stdout.splitlines())
     if root != project.resolve() or hooks != common / "hooks" or common.resolve() != common:
-        raise ValueError("Expected local Git hooks directory and project worktree")
+        raise ValueError(f"Expected local Git hooks directory and project worktree: {hooks}")
     if hooks.is_symlink():
-        raise ValueError("Refusing linked hooks directory")
-    return common, hooks / "pre-commit"
+        raise ValueError(f"Refusing linked hooks directory: {hooks}")
+    return common, hooks
 
 
 def _check_file(path: Path, expected: bytes, *, install: bool, executable: bool = False) -> None:
@@ -79,7 +122,22 @@ def _stage_fixed(value: object) -> bool:
     return isinstance(value, list) and any(_stage_fixed(v) for v in value)
 
 
-def _launcher(project: Path, ref: str) -> tuple[str, bool]:
+def _unfiltered_push(group: dict) -> bool:
+    # Lefthook otherwise skips even unconditional jobs when HEAD matches upstream.
+    # Never force a group with project filters, file templates or unknown options.
+    jobs = group.get("jobs", [])
+    return (
+        bool(jobs)
+        and not group.keys() - {"jobs", "parallel", "piped"}
+        and all(
+            not job.keys() - {"name", "run", "use_stdin", "env", "fail_text"}
+            and not re.search(r"\{[^}]*files[^}]*\}", job.get("run", ""))
+            for job in jobs
+        )
+    )
+
+
+def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
     result = subprocess.run(
         ["lefthook", "dump", "--format", "json"],
         cwd=project,
@@ -105,7 +163,87 @@ def _launcher(project: Path, ref: str) -> tuple[str, bool]:
         jobs = [job for job in group.get("jobs", []) if job.get("name") == name]
         if jobs != [{"name": name, "run": f"task --offline dev:{task}"}]:
             raise ValueError(f"Missing or invalid Lefthook job {name}; run task dev:setup")
-    return data.get("glob_matcher", ""), _stage_fixed(group)
+    names = ["pre-commit", *(n for n in ("commit-msg", "pre-push") if n in data)]
+    force_push = _unfiltered_push(data.get("pre-push", {}))
+    return data.get("glob_matcher", ""), _stage_fixed(group), names, force_push
+
+
+def _siblings(project: Path) -> None:
+    records = subprocess.check_output(["git", "worktree", "list", "--porcelain", "-z"], cwd=project)
+    for record in records.split(b"\0\0"):
+        if not record.startswith(b"worktree "):
+            continue
+        sibling = Path(os.fsdecode(record.split(b"\0", 1)[0][9:]))
+        if sibling == project.resolve():
+            continue
+        for name in (
+            "taskfile.yml",
+            "lefthook.yml",
+            ".devbase/manifest.json",
+            ".devbase/config.toml",
+        ):
+            path = sibling / name
+            if (
+                path.parent.is_symlink()
+                or path.is_symlink()
+                or not path.is_file()
+                or not (project / name).is_file()
+                or path.read_bytes() != (project / name).read_bytes()
+            ):
+                raise ValueError(f"Incompatible shared worktree: {path}; use an independent clone")
+
+
+def _install(hooks: Path, names: list[str], mode: str) -> None:
+    old = []
+    for name in names:
+        path = hooks / name
+        if _stock(path):
+            old.append(path)
+        elif path.exists() or path.is_symlink():
+            _check_file(path, _wrapper(name), install=False, executable=True)
+    if mode == "preview":
+        for name in names:
+            path = hooks / name
+            action = "migrate" if path in old else "keep" if path.exists() else "install"
+            print(f"{action} {path}")
+        return
+    if old and mode != "approve":
+        raise ValueError(
+            f"Stock Lefthook wrapper {old[0]}; review with {MIGRATION}=preview task dev:setup"
+        )
+    if old:
+        backup = Path(tempfile.mkdtemp(dir=hooks, prefix="devbase-previous-"))
+        print(f"Previous Git hooks: {backup}")
+        for path in old:
+            saved = path.rename(backup / path.name)
+            if not _stock(saved):
+                with suppress(FileExistsError):
+                    os.link(saved, path, follow_symlinks=False)
+                raise ValueError(f"Hook changed during migration: {path}; review {backup}")
+            _check_file(path, _wrapper(path.name), install=True, executable=True)
+    for name in names:
+        _check_file(hooks / name, _wrapper(name), install=True, executable=True)
+
+
+def _setup(project: Path, common: Path, hooks: Path, source: Path, ref: str) -> None:
+    mode = os.environ.get(MIGRATION, "")
+    if mode not in ("", "preview", "approve"):
+        raise ValueError(f"Expected {MIGRATION}=preview or approve")
+    hook = hooks / "pre-commit"
+    if (hook.exists() or hook.is_symlink()) and not _stock(hook):
+        _check_file(hook, HOOK, install=False, executable=True)
+    _siblings(project)
+    lock = common / "devbase-setup.lock"
+    try:
+        lock.mkdir()
+    except FileExistsError as exc:
+        raise ValueError(f"Review concurrent hook installation: {lock}") from exc
+    try:
+        if ref:
+            _remote(common, source, ref, True)
+        _install(hooks, _launcher(project, ref)[2], mode)
+    finally:
+        lock.rmdir()
 
 
 def run(command: str, project: Path, source: Path, ref: str, config: str) -> int:
@@ -116,17 +254,23 @@ def run(command: str, project: Path, source: Path, ref: str, config: str) -> int
         raise ValueError("DevBase requires Lefthook to be enabled")
     if "devbase-" in os.environ.get("LEFTHOOK_EXCLUDE", ""):
         raise ValueError("Do not exclude the DevBase launcher from Lefthook")
-    common, hook = _paths(project)
-    install = command == "install"
-    if install and (hook.exists() or hook.is_symlink()):
-        _check_file(hook, HOOK, install=False, executable=True)
-    if ref:
-        _remote(common, source, ref, install)
-    matcher, stage_fixed = _launcher(project, ref)
-    if install:
-        _check_file(hook, HOOK, install=True, executable=True)
+    common, hooks = _paths(project)
+    if command == "install":
+        _setup(project, common, hooks, source, ref)
         return 0
+    if ref:
+        _remote(common, source, ref, False)
+    matcher, stage_fixed, names, force_push = _launcher(project, ref)
+    # The standalone staged runner also serves isolated component checks before Git setup.
+    if command != "staged":
+        for name in names:
+            _check_file(hooks / name, _wrapper(name), install=False, executable=True)
     if command == "hook-check":
+        active = os.environ.get(ACTIVE)
+        if active and active not in names:
+            raise ValueError(f"No configured Lefthook group for installed hook: {active}")
+        if active == "pre-push" and force_push:
+            print("--force")
         return 0
     args = ["lefthook", "run", "pre-commit", "--no-auto-install"]
     # Lefthook otherwise stashes partial changes even for read-only jobs, which
@@ -134,7 +278,10 @@ def run(command: str, project: Path, source: Path, ref: str, config: str) -> int
     if command == "staged" or not stage_fixed:
         args.append("--no-stage-fixed")
     if command == "hook":
-        return subprocess.run(args, cwd=project, check=False).returncode
+        if os.environ.get(ACTIVE):
+            raise ValueError("Recursive DevBase hook: pre-commit")
+        env = dict(os.environ, DEVBASE_ACTIVE_HOOK="pre-commit")
+        return subprocess.run(args, cwd=project, env=env, check=False).returncode
     # LEFTHOOK_CONFIG still merges lefthook-local.yml. Tag the rendered
     # jobs to avoid replaying personal jobs. --job fails on unmatched globs.
     config, count = re.subn(

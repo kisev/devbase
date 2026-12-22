@@ -58,6 +58,32 @@ Unexpected files, links or modified bytes block execution. Use setup to recover 
    coordinate with the worktree owners. Preserve their jobs and resolve the conflict before retrying setup.
    To roll back, restore the reviewed project revision with its matching setup. Never mix layouts.
 
+## Migrate shared Git hooks
+
+After reviewed sync, check `git worktree list` and `git rev-parse --git-path hooks`. Stop other
+Git operations. Align `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and the manifest in all
+linked worktrees. Run this preview in each worktree to warm its Task cache and inspect each action:
+
+```bash
+DEVBASE_HOOK_MIGRATION=preview task dev:setup
+```
+
+Preview runs normal setup through runtime and native launcher preparation but leaves Git wrappers
+unchanged. Only the reviewed Lefthook 2.3.3 Linux x86-64 template with matching binary paths and
+hook name qualifies. Resolve custom files, links and old remote checkouts with their owners.
+Use independent clones for incompatible worktrees. Never run the Lefthook installer over these hooks.
+
+After all owners approve, run the first command once. Run the second in every worktree:
+
+```bash
+DEVBASE_HOOK_MIGRATION=approve task dev:setup
+task --offline dev:hook-check
+```
+
+Setup prints the private backup directory under Git hooks. Keep it until checks pass. To roll back,
+stop Git operations, review the current wrappers, restore the saved files with their modes and
+restore the matching project revision in every worktree. Preserve intervening edits separately.
+
 ## Update a migrated project
 
 1. **Choose the DevBase ref in the remote includes.**

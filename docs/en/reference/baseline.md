@@ -13,6 +13,34 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Installed Git hooks on 2026-12-22
+
+Two disposable clones used the same local upstream `9c92f2c2ebb222fd209ff1960f3714b7fc4ea34f`
+through Git URL substitution and separate empty caches. Times are wall seconds for one run per column.
+The first two columns after the component measure `task -y dev:setup`. The last measures
+`task --offline dev:hook-check`. All six commands exited 0.
+
+| Component | First setup | Repeat setup | Warm check |
+| --- | --- | --- | --- |
+| `shell.shfmt` | 0.504 | 0.531 | 0.309 |
+| `docs.tombi` | 0.499 | 0.522 | 0.283 |
+
+Both clones ran the project pre-commit job, rejected an invalid message, ran push verification once
+and failed offline verification after removal of `pre-push`. Git network protocols were disabled
+after setup. These are local fixture timings. No remote push or production checkout was involved.
+
+The first pre-push run exposed four standalone staged fixtures without installed wrappers and an
+ambiguous commit convention sentence. All five tests passed after correction. The final serial runs
+below each included 442 tests in pre-push and full. Sync preview returned `No changes`.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task dev:sync -- --dry-run` | 0 | 0.298 |
+| `task fast` | 0 | 14.552 |
+| `task pre-push` | 0 | 323.191 |
+| `task full` | 0 | 323.231 |
+| `openspec validate --all` | 0 | 0.821 |
+
 ## Compact gate tiers and reviewed Cargo licenses on 2026-12-22
 
 The fixture reduced 48 task entries to 16. The ordered prefixes stayed at 6, 10 and 16 tasks.

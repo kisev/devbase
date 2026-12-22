@@ -54,6 +54,9 @@ exist, and never create artifacts that belong to another reviewed change.
    manifest commit on a clone. Only setup installs the Git preflight (`task --offline dev:hook`).
    Only `task dev:sync` follows updates. For a legacy project, replace both entrypoints, review the dry run,
    sync explicitly and then run setup. Stop on conflicting hooks or shared checkouts and preserve local work.
+   Verify executable `pre-commit` and configured `commit-msg` and `pre-push` with `task --offline dev:hook-check`.
+   Follow `docs/en/how-to/update-base.md` in DevBase for stock wrappers.
+   Require explicit owner approval before migration in a shared Git directory.
    Use `task --offline dev:check` to detect drift, stale content or outdated provenance without writes.
 5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
    check declared by a selected component in `stacks/<profile>/checks.toml` is available as

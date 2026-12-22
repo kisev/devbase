@@ -36,6 +36,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Setup installs configured `commit-msg` and `pre-push` hooks alongside `pre-commit`.
+  Offline hook verification now detects missing, modified and non-executable wrappers.
 - Both Tombi hooks now reach nested TOML files with Lefthook's `doublestar` matcher.
   [Native overrides](../docs/en/reference/stacks.md) let projects lint vendored files without checking their layout.
 - License checks reconcile pnpm development, transitive and platform packages per lock and report package-manager

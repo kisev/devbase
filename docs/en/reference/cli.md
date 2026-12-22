@@ -59,6 +59,12 @@ Selected `ci.actionlint`/`ci.zizmor` components add generated `dev:check-ci-acti
 On first adoption setup acquires the selected ref and initializes missing config and gates.
 With a thin manifest it restores the exact commit and verifies `runtime_sha256` without changing project files.
 Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
+Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
+Offline hook-check verifies the bytes and executable status of every required Git wrapper.
+The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.
+Use `use_stdin: true` for a job reading push updates. Native job filters still apply.
+For simple unfiltered push jobs, setup's wrapper forces execution even when the upstream diff is empty.
+Groups with filters, file templates or unfamiliar options keep Lefthook's native file selection.
 The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
 
 ### `sync [--dry-run] [--resolve overwrite]`

@@ -236,6 +236,8 @@ and `full` aliases. Nested Task calls run offline.
 
 Only `task dev:setup` installs the Git preflight. Never run Lefthook's installer separately.
 The installed `pre-commit` runs `task --offline dev:hook` before Lefthook, even for empty commits.
+Setup installs configured `commit-msg` and `pre-push` too. Run `task --offline dev:hook-check`
+to verify the actual executable wrappers. Use `use_stdin: true` for jobs that consume push input.
 It checks the runtime, selection, cached launcher bytes and effective jobs. Missing inputs block the commit.
 Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.
 The native remote cache holds only the shared YAML launcher. It calls `task --offline dev:staged`.

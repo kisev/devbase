@@ -114,7 +114,7 @@ class RuntimeHooks(unittest.TestCase):
                 self.install()
         self.assertFalse(self.hook.exists())
 
-    def setup_consumer(self, component: str = "shell.shfmt") -> Path:
+    def setup_consumer(self, component: str = "shell.shfmt", *, clone: bool = False) -> Path:
         upstream = self.home / "upstream"
         for name in ("remote", "scripts", "core", "templates/hooks", "stacks", "packs/licenses"):
             shutil.copytree(
@@ -135,21 +135,159 @@ class RuntimeHooks(unittest.TestCase):
             f'[devbase]\ncomponents = ["{component}"]\n'
             'exclude_components = ["core.lefthook", "core.license"]\n'
         )
-        with patch.dict(
-            os.environ,
-            GIT_ALLOW_PROTOCOL="file",
-            GIT_CONFIG_COUNT="1",
-            GIT_CONFIG_KEY_0=f"url.{upstream.as_uri()}.insteadOf",
-            GIT_CONFIG_VALUE_0=devbase_hooks.URL,
-        ):
-            self.call("task", "-y", "dev:setup")
+        if clone:
+            with self.entry.open("a") as entry:
+                entry.write(
+                    "commit-msg:\n  jobs:\n    - name: header\n"
+                    "      run: echo message >> calls && grep '^test:' {1}\n"
+                    "pre-push:\n  jobs:\n    - name: verification\n      use_stdin: true\n"
+                    "      run: echo {1} {2} >> calls && cat >> calls && task --offline verify\n"
+                )
+            with (self.project / "taskfile.yml").open("a") as tasks:
+                tasks.write(
+                    "tasks:\n  verify:\n    cmds:\n      - echo verify >> calls && test ! -f reject\n"
+                )
+            self.call("git", "add", ".")
+            self.call("git", "commit", "-qm", "test: create consumer")
+            target = self.home / "clone"
+            with patch.dict(os.environ, GIT_ALLOW_PROTOCOL="file"):
+                self.call("git", "clone", "-q", str(self.project), str(target))
+            self.project = target
+            self.entry = target / "lefthook.yml"
+            self.hook = target / ".git/hooks/pre-commit"
+            self.launcher = target / ".git/info/lefthook-remotes/devbase-main/remote/lefthook.yml"
+        self.setup_task()
+        if clone:
+            self.setup_task()
         self.trace.write_text("")
-        manifest = json.loads((state / "manifest.json").read_bytes())
+        manifest = json.loads((self.project / ".devbase/manifest.json").read_bytes())
         return (
             self.home
             / "cache/devbase"
             / manifest["base_source"]["commit"]
             / manifest["runtime_sha256"]
+        )
+
+    def setup_task(self, *, fail: bool = False, cwd: Path | None = None) -> str:
+        with patch.dict(
+            os.environ,
+            GIT_ALLOW_PROTOCOL="file",
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0=f"url.{(self.home / 'upstream').as_uri()}.insteadOf",
+            GIT_CONFIG_VALUE_0=devbase_hooks.URL,
+        ):
+            try:
+                return self.call("task", "-y", "dev:setup", fail=fail, cwd=cwd)
+            finally:
+                self.trace.write_text("")
+
+    def test_shared_stock_migration(self) -> None:
+        self.setup_consumer(clone=True)
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: shared project")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        # Generate the previous stock files in an unrelated, disposable repository.
+        legacy = self.home / "legacy"
+        self.call("git", "init", "-q", str(legacy))
+        names = ("pre-commit", "commit-msg", "pre-push")
+        (legacy / "lefthook.yml").write_text(
+            "".join(f"{n}:\n  jobs:\n    - run: echo ok\n" for n in names)
+        )
+        self.call("lefthook", "install", cwd=legacy)
+        paths = [self.hook.with_name(name) for name in names]
+        for path in paths:
+            shutil.copy2(legacy / ".git/hooks" / path.name, path)
+        originals = [p.read_bytes() for p in paths]
+        self.assertIn("preview", self.setup_task(fail=True))
+        self.call("task", "--offline", "dev:hook-check", fail=True)
+        with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="preview"):
+            self.assertEqual(self.setup_task().count("migrate "), 3)
+            self.assertEqual(self.setup_task(cwd=linked).count("migrate "), 3)
+        self.assertEqual(originals, [p.read_bytes() for p in paths])
+        with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="approve"):
+            sibling = linked / "taskfile.yml"
+            sibling.write_text("version: '3'\n")
+            self.assertIn(str(sibling), self.setup_task(fail=True))
+            sibling.write_bytes((self.project / sibling.name).read_bytes())
+            checkout = self.launcher.parents[1] / ".git"
+            checkout.mkdir()
+            self.assertIn(str(checkout.parent), self.setup_task(fail=True))
+            checkout.rmdir()
+            self.assertEqual(originals, [p.read_bytes() for p in paths])
+            push = paths[-1]
+            push.write_bytes(originals[-1] + b"# custom\n")
+            self.assertIn(str(push), self.setup_task(fail=True))
+            self.assertEqual(push.read_bytes(), originals[-1] + b"# custom\n")
+            push.unlink()
+            push.symlink_to(legacy / ".git/hooks/pre-push")
+            self.assertIn(str(push), self.setup_task(fail=True))
+            self.assertTrue(push.is_symlink())
+            push.unlink()
+            shutil.copy2(legacy / ".git/hooks/pre-push", push)
+            self.assertEqual(originals, [p.read_bytes() for p in paths])
+            self.setup_task()
+        (backup,) = self.hook.parent.glob("devbase-previous-*")
+        self.assertEqual(originals, [(backup / n).read_bytes() for n in names])
+        for project in (self.project, linked):
+            self.call("task", "--offline", "dev:hook-check", cwd=project)
+            self.call("git", "commit", "--allow-empty", "-qm", "test: ready", cwd=project)
+            self.call("git", "hook", "run", "pre-push", "--", "fixture", "remote", cwd=project)
+            self.assertTrue((project / "calls").read_text().endswith("fixture remote\nverify\n"))
+
+    def test_clone_dispatch_and_verify(self) -> None:
+        runtime = self.setup_consumer(clone=True)
+        git = ("git", "hook", "run")
+        self.call(*git, "pre-push", "--", "fixture", "unchanged")
+        calls = self.project / "calls"
+        self.assertEqual(calls.read_text(), "fixture unchanged\nverify\n")
+        calls.unlink()
+        original = self.entry.read_text()
+        self.entry.write_text(original.replace("use_stdin: true", "glob: '*.rs'"))
+        self.call(*git, "pre-push", "--", "fixture", "filtered")
+        self.assertFalse(calls.exists())
+        self.entry.write_text(original)
+        self.call("git", "add", ".devbase")
+        self.call("git", "commit", "-qm", "test: adopt DevBase")
+        message = self.project / "message file"
+        message.write_text("test: accept\n")
+        self.call(*git, "commit-msg", "--", message.name)
+        message.write_text("reject\n")
+        self.call(*git, "commit-msg", "--", message.name, fail=True)
+        refs = self.project / "refs"
+        refs.write_text(
+            "refs/heads/main "
+            + self.call("git", "rev-parse", "HEAD").strip()
+            + " refs/heads/main "
+            + "0" * 40
+            + "\n"
+        )
+        push = (*git, f"--to-stdin={refs}", "pre-push", "--", "fixture", "remote path")
+        self.call(*push)
+        (self.project / "reject").touch()
+        self.call(*push, fail=True)
+        with patch.dict(os.environ, DEVBASE_ACTIVE_HOOK="pre-push"):
+            self.assertIn("Recursive", self.call(*push, fail=True))
+        check = ("task", "--offline", "dev:hook-check")
+        for name in ("pre-commit", "commit-msg", "pre-push"):
+            path = self.hook.with_name(name)
+            original = path.read_bytes()
+            path.unlink()
+            self.assertIn(name, self.call(*check, fail=True))
+            path.write_bytes(original + b"# changed\n")
+            path.chmod(0o755)
+            self.assertIn(name, self.call(*check, fail=True))
+            path.write_bytes(original)
+            path.chmod(0o644)
+            self.assertIn(name, self.call(*check, fail=True))
+            path.chmod(0o755)
+        self.call(*check)
+        shutil.rmtree(runtime)
+        self.call(*push, fail=True)
+        self.assertEqual(
+            (self.project / "calls").read_text(),
+            "project\nmessage\nmessage\nmessage\n"
+            + ("fixture remote path\n" + refs.read_text() + "verify\n") * 2,
         )
 
     def test_linked_worktree_empty_commit_and_direct_guard(self) -> None:
