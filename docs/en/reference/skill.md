@@ -107,6 +107,8 @@ belong to another reviewed change.
 
 The skill's **Update an existing consumer** section connects source and revision review,
 [shared hook migration](../how-to/update-base.md), sync, setup and focused regression checks.
+Use private WIP copies and check link counts in every tree. Review [staged inputs](stacks.md)
+and reconcile all independent results before advancing the project manifest or CI pins.
 Run each required final gate once on frozen inputs. Report centralized fixes by revision and
 remaining project work separately. Record agent time, calls, retries and manual intervention.
 Separate cold acquisition from warm checks. Avoid estimating effort from line counts.

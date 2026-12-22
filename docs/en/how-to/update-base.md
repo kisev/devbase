@@ -31,6 +31,27 @@ Keep `XDG_CACHE_HOME` outside the project. Its default is `~/.cache`. DevBase ve
 `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` before running cached code.
 Unexpected files, links or modified bytes block execution. Use setup to recover a damaged entry.
 
+## Rehearse before changing project pins
+
+Freeze local edits. Record HEAD, index entries, status, file modes and hashes privately.
+Start with `git clone --no-local --no-hardlinks` at that exact commit in private storage.
+Check that the Git directory, hooks and caches are independent. Create a second tree
+with `git worktree add --detach` inside this test repository only.
+
+For each tree, review `git diff --cached --binary HEAD` and `git diff --binary` locally.
+Transfer only approved paths through private patches. Apply the first with `git apply --index`
+and the second with `git apply` in the matching clone. Include deletions and renames.
+Copy reviewed untracked additions from `git ls-files --others --exclude-standard -z`
+as separate files with their modes. Exclude secrets, ignored data and external links.
+Recreate dependencies privately. Compare both diffs and the file inventory again.
+Stop on mismatches. Leave the original index, stash and hooks untouched.
+
+Rehearse the following update and migration in the clone first. Require a second actual
+`task dev:sync` to exit 0 with `No changes`. A dry run cannot establish completion.
+Collect results from every regression owner, including [partial staging](../reference/stacks.md)
+and CI binding. Keep the live manifest and CI pins frozen until all results agree and
+owners authorize promotion. Stop on failure, interruption or a changed target.
+
 ## Migrate a pilot project
 
 1. Save local edits. Replace both project-owned entrypoints using the [tutorial](../tutorials/getting-started.md).
@@ -59,6 +80,20 @@ Unexpected files, links or modified bytes block execution. Use setup to recover 
    To roll back, restore the reviewed project revision with its matching setup. Never mix layouts.
 
 ## Migrate shared Git hooks
+
+Check `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and `.devbase/manifest.json`
+in every tree. Require identical bytes, regular files, no symbolic links in the path
+and exactly one physical link per file (`st_nlink == 1`). An alias outside the project
+also counts. Preserve conflicting files and coordinate with the owners.
+
+To identify stock hooks without installing anything, render the reviewed Lefthook
+`v2.3.3` source `internal/templates/hook.tmpl` with Go `text/template` in scratch space.
+Use Linux x86-64, no executable suffix, no extra roots, the pinned mise executable path
+and each configured hook name. Compare complete bytes and executable modes locally.
+For the fixture, `_stock` normalizes the two identical binary paths and final hook name.
+The expected SHA-256 is `98368b7a6b6962c6d95bc2c3c737f09864b55757727c4125a1ccadea769e9e44`.
+Extra project roots add lookup commands. Treat those variants as unknown even at the
+same version. Never run a candidate wrapper to identify it.
 
 Before any shared setup, inspect `git worktree list --porcelain`, `git rev-parse --git-common-dir`
 and `git rev-parse --git-path hooks`. Rehearse updates in an independent clone if any tree is
@@ -146,7 +181,8 @@ restore the matching project revision in every worktree. Preserve intervening ed
 
 5. **Verify and commit.**
 
-   - Re-run `task dev:measure` and the project gates.
+   - Run each required project gate once on frozen inputs. Reserve `task dev:measure`
+     for timing investigations. It repeats checks and cannot certify a gate.
    - Run the license policy check in `pre-push`/`full` with its offline Python `.venv`/Rust cargo cache prerequisites.
    - Commit the reviewed diff. Rollback is a normal `git revert`.
 

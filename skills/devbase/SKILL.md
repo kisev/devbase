@@ -86,11 +86,19 @@ including setup previews. Never update a consumer from the DevBase checkout.
    `git rev-parse --git-path hooks`, local overrides and existing Lefthook checkouts. Compare
    `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and `.devbase/manifest.json` byte for byte
    across linked trees. Stop on missing, linked or differing inputs, unknown hooks or old checkouts.
-   Preserve them for owner review. Rehearse in an independent clone with no shared Git directory.
+   Require regular files with `st_nlink == 1` on both sides. Check for symlink parents too.
+   Preserve conflicts for owner review. Use an independent clone with no shared Git directory.
+   Freeze WIP. Transfer reviewed staged and unstaged changes separately, including deletions,
+   then copy approved untracked additions privately. Exclude secrets, ignored data and external links.
+   Compare the complete wrapper to the pinned Linux template rendered without extra roots in scratch
+   space. Project roots add binary lookups. Never install over live hooks to identify a variant.
+   Follow the [rehearsal guide](https://github.com/kisev/devbase/blob/main/docs/en/how-to/update-base.md).
+   Perform steps 3–5 in the disposable project first.
 3. **Review and sync.** Serialize Task calls. Compare `task dev:sync -- --dry-run` with the intended
    component changes. Preserve project jobs and local edits. After approval run `task dev:sync`,
-   inspect the diff, manifest commit, fingerprints and runtime digest, then repeat the preview for
-   `No changes`. Recheck every sibling before setup. A fresh clone restoring the recorded revision
+   inspect the diff, manifest commit, fingerprints and runtime digest, then repeat the actual sync.
+   Require exit 0 and `No changes`. A dry run alone is insufficient. Recheck every sibling before setup.
+   A fresh clone restoring the recorded revision
    uses `task dev:setup` alone. Setup does not select an update.
 4. **Install safely.** Only on compatible trees, run `DEVBASE_HOOK_MIGRATION=preview task dev:setup`
    in each. Preview can populate caches. For reviewed stock migration, stop Git activity and obtain
@@ -102,7 +110,14 @@ including setup previews. Never update a consumer from the DevBase checkout.
    and a failing push job with aligned HEAD. Check selected schema exclusions, per-lock license evidence
    and CI revision binding where applicable. Keep project coverage until parity is proven. Distinguish
    upstream defects from missing evidence and real policy denials. Stop rollout on regressions.
-6. **Accept and report.** Freeze inputs, run each required final gate once in project order, and record
+   Review [staged inputs](https://github.com/kisev/devbase/blob/main/docs/en/reference/stacks.md).
+   Only split destinations are replaced. Ignored links can be writable. Keep `TMPDIR` and logs
+   outside the checkout. Explicit `stage_fixed` uses native Lefthook handling. A staged deletion
+   needs no working copy, but another job may still require that path.
+6. **Promote only after independent verification.** Collect and reconcile all regression owners'
+   results. Keep the live manifest and CI pins frozen on pending, failed or interrupted runs.
+   With authorization, repeat the reviewed update on compatible trees and verify CI binding.
+7. **Accept and report.** Freeze inputs, run each required final gate once in project order, and record
    failures and skipped work. Follow workflow step 6 for baseline and Verify. Do not add a duplicate
    full suite or `dev:measure` for reporting. List centralized fixes by DevBase revision, remaining
    project work, blockers and owners. Report agent costs using elapsed time, command counts, retries,

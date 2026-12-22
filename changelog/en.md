@@ -45,6 +45,9 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- `LEFTHOOK_VERBOSE=1` keeps [hook diagnostics](../docs/en/reference/cli.md) without breaking JSON inspection.
+- Shared hook setup now rejects hard-linked configuration and entrypoint files in
+  either worktree before proposing or applying a migration.
 - Read-only pre-commit jobs now check staged content during partial commits and report
   missing working files before Lefthook filters them out.
 - Each required lock must contribute external dependencies. License checks now verify the BSD grant for

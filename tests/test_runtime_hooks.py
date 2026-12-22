@@ -199,6 +199,36 @@ class RuntimeHooks(unittest.TestCase):
         for path in paths:
             shutil.copy2(legacy / ".git/hooks" / path.name, path)
         originals = [p.read_bytes() for p in paths]
+        before_hooks = [(p.read_bytes(), p.stat().st_mode, p.stat().st_ino) for p in paths]
+        for name in (
+            "lefthook.yml",
+            "taskfile.yml",
+            ".devbase/config.toml",
+            ".devbase/manifest.json",
+        ):
+            target = linked / name
+            alias = linked / "alias"
+            original_bytes = target.read_bytes()
+            alias.hardlink_to(target)
+            for current in (self.project, linked):
+                for mode in ("", "preview", "approve"):
+                    with (
+                        self.subTest(name=name, cwd=current, mode=mode),
+                        patch.dict(os.environ, DEVBASE_HOOK_MIGRATION=mode),
+                    ):
+                        output = self.setup_task(cwd=current, fail=True)
+                        self.assertIn(name, output)
+                        if current == self.project or not name.startswith(".devbase/"):
+                            self.assertIn(f"Incompatible shared worktree: {target}", output)
+                        self.assertNotIn("Stock Lefthook wrapper", output)
+                        self.assertFalse(list(self.hook.parent.glob("devbase-previous-*")))
+                        self.assertEqual(
+                            before_hooks,
+                            [(p.read_bytes(), p.stat().st_mode, p.stat().st_ino) for p in paths],
+                        )
+                        self.assertTrue(alias.samefile(target))
+                        self.assertEqual(target.read_bytes(), original_bytes)
+            alias.unlink()
         for mode in ("preview", "approve"):
             for path, original in zip(paths, originals, strict=True):
                 with self.subTest(mode=mode, hook=path.name):
@@ -342,6 +372,63 @@ class RuntimeHooks(unittest.TestCase):
         self.install()
         shutil.rmtree(runtime)
         self.call(*commit, fail=True)
+
+    def test_verbose_hook_inspection(self) -> None:
+        with patch.dict(os.environ, LEFTHOOK_VERBOSE="1"):
+            self.setup_consumer(clone=True)
+        hook = ("git", "hook", "run", "pre-commit")
+        path = self.project / "verbose.sh"
+        calls = self.project / "calls"
+        self.entry.write_text(
+            self.entry.read_text().replace(
+                "echo project >> calls", "echo ${LEFTHOOK_VERBOSE:-off} >> calls"
+            )
+        )
+        for verbose in ("off", "1"):
+            with self.subTest(verbose=verbose), patch.dict(os.environ):
+                if verbose == "1":
+                    os.environ["LEFTHOOK_VERBOSE"] = verbose
+                self.assertEqual(self.call("git", "diff", "--cached", "--name-only"), "")
+                self.call("task", "--offline", "dev:hook-check")
+                self.call(*hook)
+                self.assertFalse(calls.exists())
+                path.write_text("echo valid\n")
+                self.call("git", "add", path.name)
+                output = self.call(*hook)
+                self.assertEqual("[lefthook] git:" in output, verbose == "1")
+                path.write_text("echo  invalid\n")
+                self.call("git", "add", path.name)
+                self.assertIn("echo invalid", self.call(*hook, fail=True))
+                self.assertEqual(calls.read_text().splitlines(), [verbose] * 2)
+                calls.unlink()
+                self.call("git", "reset", "-q", "--", path.name)
+        with patch.dict(os.environ, LEFTHOOK_VERBOSE="1"):
+            self.entry.write_text(self.entry.read_text().replace("devbase-guard", "wrong-guard"))
+            self.assertIn("invalid Lefthook job devbase-guard", self.call(*hook, fail=True))
+            self.assertFalse(calls.exists())
+
+    def test_invalid_lefthook_dump(self) -> None:
+        self.setup_consumer(clone=True)
+        binary = self.home / "lefthook"
+        with patch.dict(os.environ, PATH=f"{self.home}:{os.environ['PATH']}", LEFTHOOK_VERBOSE="1"):
+            for output, code, message in (
+                ("trace {}", 0, "Invalid JSON from lefthook dump"),
+                ("{", 0, "Invalid JSON from lefthook dump"),
+                ("[]", 0, "Expected a JSON object from lefthook dump"),
+                ("{}", 1, "Cannot load project Lefthook configuration"),
+            ):
+                binary.write_text(
+                    "#!/bin/sh\n"
+                    'test "$*" = "dump --format json" || exit 2\n'
+                    'test -z "${LEFTHOOK_VERBOSE+x}" || exit 3\n'
+                    f"echo fixture-diagnostic >&2\necho '{output}'\nexit {code}\n"
+                )
+                binary.chmod(0o755)
+                error = self.call("git", "hook", "run", "pre-commit", fail=True)
+                self.assertIn(message, error)
+                self.assertIn("fixture-diagnostic", error)
+                self.assertNotIn("trace {}", error)
+                self.assertFalse((self.project / "calls").exists())
 
     def test_bound_git_index_and_cold_task_cache(self) -> None:
         self.setup_consumer()

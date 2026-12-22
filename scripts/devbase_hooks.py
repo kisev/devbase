@@ -143,16 +143,24 @@ def _unfiltered_push(group: dict) -> bool:
 
 
 def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
+    # Lefthook 2.3.3 writes verbose Git traces to stdout before the JSON.
+    env = os.environ.copy()
+    env.pop("LEFTHOOK_VERBOSE", None)
     result = subprocess.run(
         ["lefthook", "dump", "--format", "json"],
         cwd=project,
-        text=True,
+        env=env,
         stdout=subprocess.PIPE,
         check=False,
     )
     if result.returncode:
         raise ValueError("Cannot load project Lefthook configuration")
-    data = json.loads(result.stdout)
+    try:
+        data = json.loads(result.stdout)
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid JSON from lefthook dump --format json") from None
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object from lefthook dump --format json")
     if data.get("no_auto_install") is not True:
         raise ValueError("Lefthook requires no_auto_install: true")
     if ref:
@@ -189,7 +197,12 @@ def _siblings(project: Path) -> None:
         ):
             local, other = project / name, sibling / name
             for path in (other, local):
-                if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+                if (
+                    path.parent.is_symlink()
+                    or path.is_symlink()
+                    or not path.is_file()
+                    or path.stat().st_nlink != 1
+                ):
                     raise ValueError(
                         f"Incompatible shared worktree: {path} is missing, linked or not a file; "
                         "use an independent clone"

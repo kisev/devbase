@@ -61,6 +61,8 @@ With a thin manifest it restores the exact commit and verifies `runtime_sha256` 
 Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
 Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
 Offline hook-check verifies the bytes and executable status of every required Git wrapper.
+DevBase removes `LEFTHOOK_VERBOSE` only for `lefthook dump --format json`. With `LEFTHOOK_VERBOSE=1`,
+hook jobs still emit verbose diagnostics. A failed dump or invalid JSON blocks dispatch before jobs.
 The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.
 Use `use_stdin: true` for a job reading push updates. Native job filters still apply.
 For simple unfiltered push jobs, setup's wrapper forces execution even when the upstream diff is empty.

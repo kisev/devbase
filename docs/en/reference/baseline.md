@@ -13,6 +13,24 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Shared input links and verbose Lefthook on 2026-12-22
+
+On `9953931`, setup suggested stock migration despite a sibling `lefthook.yml`
+with two hard links. With both fixes,
+`unshare -Urn python3 -B -m unittest tests.test_runtime_hooks tests.test_devbase_skill tests.test_docs_examples`
+passed 62 tests in 36.817 s (exit 0). The migration test rejected 24 combinations
+of four files, two initiating trees and three modes before migrating regular inputs.
+Verbose jobs retained diagnostics. Invalid dump output blocked dispatch.
+
+In a separate disposable project a split Python file triggered a successful installed
+hook. Ruff wrote three cache files through the ignored `.ruff_cache` link. The working
+file was unchanged. This observation covers one tool and fixture.
+
+Serial run, all exits 0: `task dev:sync -- --dry-run` 0.121 s, `task dev:sync` 0.114 s
+(manifest only), repeat preview 0.108 s (`No changes`), `task fast` 6.618 s,
+`task pre-push` 164.235 s, `task full` 167.802 s and `openspec validate --all`
+0.643 s (36 items). Each heavy gate passed 467 tests in 156.344 and 160.527 s respectively.
+
 ## Staged inputs and shared hook migration on 2026-12-22
 
 On `d3c67ea` with both changes, `task dev:sync` updated only the manifest and

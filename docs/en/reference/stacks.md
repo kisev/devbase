@@ -30,10 +30,16 @@ filters apply. Restore its working copy or stage the deletion. Renames require o
 destination. Tree checks still read working files.
 
 Read-only jobs run in place when staged files match. For partial edits DevBase copies
-the project into a temporary directory, links ignored dependencies and supplies the
-indexed bytes and executable modes at the same relative paths. This includes project
-jobs in the installed hook. Write persistent job logs outside the checkout. Explicit
-`stage_fixed` projects retain Lefthook's native stash and re-stage behavior.
+visible project files and the active index into a temporary directory. Only split
+destinations receive indexed bytes and executable modes. Other local edits remain
+visible. Independent jobs can still require a staged deletion, such as a package manifest.
+
+The view shares Git metadata and can link ignored data back to writable originals.
+Even `ruff check` can populate an existing ignored `.ruff_cache` through a link.
+Use trusted jobs, private dependencies and disposable caches. Keep `TMPDIR` and
+persistent logs outside the checkout. Explicit `stage_fixed` projects retain
+Lefthook's native stash and re-stage behavior. For timing comparisons keep staged
+blobs and jobs identical and change only the unstaged bytes.
 
 ## Keep your Tombi rules
 
