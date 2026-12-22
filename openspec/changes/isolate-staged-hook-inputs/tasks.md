@@ -12,7 +12,17 @@
 
 ## 2. Serialized integration
 
-- [ ] 2.1 After 1.2 and handoff, integrate the reviewed migration and skill patch,
+- [x] 2.1 After 1.2 and handoff, integrate the reviewed migration and skill patch,
   sequencing shared files under one owner. Verify both changes, sync `.devbase/manifest.json`,
   run one serial gate cycle and OpenSpec validation, update baseline and record Verify.
   Commit locally with hooks and verify the resulting revision pin.
+
+## Advisory verification
+
+At `9ff68e1`, 3/3 tasks, 2/2 requirements and 4/4 scenarios covered.
+`scripts/devbase_hooks.py:276-396` implements destination checks and the private view.
+`tests/test_runtime_hooks.py:319-477` exercises empty preflight, mixed paths, alternate
+indexes, recovery, native fixing and split reads. `tests/test_tombi_uv.py:171-212`
+checks the nested schema and working-tree distinction. The design matches the code.
+The independent pinned CI sync reported `No changes`. See the bilingual baseline for
+gate results and timing scope. No critical findings, warnings, suggestions or skipped checks.
