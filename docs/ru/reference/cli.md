@@ -135,7 +135,8 @@ Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `b
 
 ### `gates`
 
-`gates` валидирует `.devbase/gates.toml` (`required`, `fast`, `pre-push`, `full` и `[profile_checks]`).
+`gates` проверяет `.devbase/gates.toml` (`required`, `fast`, `pre-push`, `full` и `[profile_checks]`)
+или [компактную запись](gates.md) с `required` и `[tier_end]`.
 
 Он отклоняет маппинги, которые:
 

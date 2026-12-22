@@ -13,6 +13,47 @@
 После архивации `openspec validate --all` сообщает `Totals: 15 passed, 0 failed (15 items)`.
 `full` остаётся обязательным гейтом merge.
 
+## Компактные уровни проверок и лицензии Cargo 2026-12-22
+
+В тестовом проекте 48 записей задач заменили на 16. Порядок и длина уровней сохранились: 6, 10 и 16 задач.
+Во временном Taskfile с пустыми операциями обёртка Task за 2.515 с зарегистрировала 64 разных процесса:
+32 при запуске уровней и 32 при измерении. Каждый вызов получил `--offline` и имя одной задачи.
+В `task pre-push` и `task full` прошли по 440 тестов, проверка 158 пакетов npm и 26 объектов OpenSpec.
+Повторная проверка синхронизации показала `No changes`. Время указано в секундах.
+
+| Команда | Код | Секунды |
+| --- | --- | --- |
+| `python3 -B -m unittest discover -s tests -p test_compact_gates.py` | 0 | 0.284 |
+| `python3 -B -m unittest discover -s tests -p test_pack_license.py -k unicode -k cargo -k overrides` | 0 | 0.553 |
+| `task dev:sync` | 0 | 0.235 |
+| `task dev:sync -- --dry-run` | 0 | 0.219 |
+| `task dev:check` | 0 | 0.219 |
+| `openspec validate --all` | 0 | 0.735 |
+| `task fast` | 0 | 12.459 |
+| `task pre-push` | 0 | 248.265 |
+| `task full` | 0 | 248.619 |
+| `python3 -I -B packs/licenses/license_policy.py licenses --project "$generated" --format json` | 1 | 0.879 |
+
+Последняя команда повторно проверила описанный ниже проект Tauri с прежней суммой SHA-256 `Cargo.lock`:
+`9fb664b89da8358497221e02c06fad8af60b54a25058056663bd743a6d76617d`.
+Совпали все 377 внешних пакетов Cargo. Только 23 решения изменились с `UNKNOWN` на `ALLOWED`:
+18 лицензий Unicode, одно выражение с `AND` и четыре старые записи с косой чертой. Разрешены 372 крейта,
+неопределённых лицензий нет. Пять отказов по MPL-2.0 по-прежнему блокируют проект: `cssparser`,
+`cssparser-macros`, `dtoa-short`, `option-ext` и `selectors`. Все 158 пакетов npm остались разрешены.
+
+### Рекомендательная проверка двух изменений
+
+| Изменение | Задачи | Требования | Сценарии | Проектирование и реализация |
+| --- | --- | --- | --- | --- |
+| `compact-gate-tiers` | 1/1 | 2/2 | 6/6 | Согласованы |
+| `recognize-reviewed-cargo-licenses` | 1/1 | 2/2 | 4/4 | Согласованы |
+
+`scripts/devbase.py:1474` разворачивает уровни перед обоими путями валидации. `tests/test_compact_gates.py:52`
+проверяет эквивалентность явным массивам. `packs/licenses/license-policy.toml:23` задаёт точную версию Unicode.
+`packs/licenses/license_policy.py:1615` обрабатывает пары с косой чертой только для Cargo.
+Тесты `tests/test_pack_license.py:234` и `:1207` проверяют границы разрешения и другие экосистемы.
+Замечаний и пропущенных проверок нет.
+
 ## Лицензии, обязательные lock-файлы, инструменты потребителей и Tauri 2026-12-22
 
 Проверенная сумма SHA-256 `remote/taskfile.yml`:

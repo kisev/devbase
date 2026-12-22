@@ -135,7 +135,8 @@ duration. It does not change source files.
 
 ### `gates`
 
-`gates` validates `.devbase/gates.toml` (`required`, `fast`, `pre-push`, `full` and `[profile_checks]`).
+`gates` validates `.devbase/gates.toml` (`required`, `fast`, `pre-push`, `full` and `[profile_checks]`)
+or the [compact form](gates.md) with `required` and `[tier_end]`.
 
 It rejects mappings that:
 

@@ -12,6 +12,9 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- Projects with nested [verification tiers](../docs/en/reference/gates.md) can list tasks once in
+  `required` and name the last task of each shorter tier in `[tier_end]`.
+- License checks accept `Unicode-3.0` and recognize four reviewed legacy Cargo license pairs.
 - License checks can require specific workspace locks with `license.inventory.required_locks`.
 - `docs.tombi` can now use a [project-owned `tombi.toml`](../docs/en/reference/stacks.md) while keeping both
   offline checks and staged hooks. Sync preserves the file when ownership changes.

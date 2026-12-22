@@ -81,7 +81,7 @@ fail closed as `unknown`:
 
 | Tier | Default action | Licenses |
 | --- | --- | --- |
-| `allow` | pass | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `BlueOak-1.0.0`, `PSF-2.0`, `Python-2.0` |
+| `allow` | pass | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `BlueOak-1.0.0`, `Unicode-3.0`, `PSF-2.0`, `Python-2.0` |
 | `deny-strong` | fail | `AGPL-1.0-only`, `AGPL-1.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-1.0-only`, `GPL-1.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `SSPL-1.0`, `OSL-3.0` |
 | `deny-weak` | fail by default (explicit exception required) | `LGPL-2.0-only`, `LGPL-2.0-or-later`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-1.0`, `MPL-1.1`, `MPL-2.0`, `EPL-1.0`, `EPL-2.0`, `EUPL-1.1`, `EUPL-1.2`, `CDDL-1.0`, `CDDL-1.1`, `CPL-1.0` |
 | `unknown` | fail closed | missing license metadata, non-SPDX/unparseable expression, or any ID/expression not listed above |
@@ -91,6 +91,11 @@ fail closed as `unknown`:
 
 `BlueOak-1.0.0` permits modification and distribution. When distributing copies or portions, include the
 [license text](https://blueoakcouncil.org/license/1.0.0.md) or a link to it. Other versions remain unlisted.
+
+Only [Unicode-3.0](https://spdx.org/licenses/Unicode-3.0.html) is approved in its family. Include the copyright
+and permission notice with all copies of the data files or software, or in the accompanying documentation.
+Outside that notice, using a copyright holder's name in advertising or promotion requires their prior written
+authorization.
 
 ## SPDX expression evaluation
 
@@ -115,7 +120,7 @@ copyright_holder = "Example Organization"
 copyright_year = "2026"
 
 [license.policy]
-allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+allow = ["Unicode-DFS-2016"]
 deny = ["CC0-1.0"]
 
 [[license.policy.exceptions]]
@@ -223,8 +228,9 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
   appears separately as `BUNDLED_FIXTURE` (`bundled_fixtures` in JSON) only for the exact shipped path, an
   evaluated setuptools owner and a unique matching `RECORD` path, size and SHA-256. The report includes the
   owner and proof. Linked or unverified files and separate installations still require evaluation.
-- **Legacy Cargo declarations**: `MIT/Apache-2.0` and `Apache-2.0/MIT` mean alternatives (`OR`) only in Cargo
-  metadata. Other slash expressions stay unsupported. Explicit `AND`, `OR` and `WITH` keep their SPDX semantics.
+- **Legacy Cargo declarations**: only the complete pairs `MIT/Apache-2.0`, `Apache-2.0/MIT`, `Unlicense/MIT`
+  and `BSD-3-Clause/MIT` mean alternatives (`OR`) in Cargo metadata. Spaces or tabs around `/` are optional.
+  Other slash expressions stay unsupported. Explicit `AND`, `OR` and `WITH` keep their SPDX semantics.
 - **Rust (`cargo metadata --offline` / registry cache)**: when `Cargo.toml` or `Cargo.lock` exists, license metadata
   comes from `cargo metadata --offline --locked --format-version 1 --manifest-path <project>/Cargo.toml`. The
   crates.io fallback reads `$CARGO_HOME/registry/src/index.crates.io-*/<name>-<version>/Cargo.toml` (`license`

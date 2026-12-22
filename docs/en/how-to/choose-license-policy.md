@@ -155,7 +155,7 @@ copyright_holder = "Example Organization"
 copyright_year = "2026"
 
 [license.policy]
-allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+allow = ["Unicode-DFS-2016"]
 deny = ["CC0-1.0"]
 
 [[license.policy.exceptions]]
@@ -164,6 +164,7 @@ license = "GPL-3.0-only"
 reason = "Approved legal exception for internal compatibility; review 2026-12-19"
 ```
 
+- `Unicode-3.0` is already allowed. The example assumes a separate project review of `Unicode-DFS-2016`.
 - `allow` accepts reviewed SPDX IDs or expressions while canonical deny and unknown rules remain in force.
 - `deny` adds stricter project denials. A project denial applies before allow and exceptions.
 - `[[license.policy.exceptions]]` matches `package` (`ecosystem:name@version` or an explicitly written wildcard such as

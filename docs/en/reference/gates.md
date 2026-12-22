@@ -32,6 +32,36 @@ closed when it is missing.
 `fast` never runs the license policy check, tests, `vitest`, `pytest`, `nextest`, `cargo-deny`, `govulncheck` or
 security checks.
 
+## Compact tiers
+
+When `fast` and `pre-push` are prefixes of `full`, list the tasks once in `.devbase/gates.toml`.
+For example, a core project with its own `test` and `build` tasks can use:
+
+```toml
+required = [
+  "dev:check-core-sync-check",
+  "dev:check-core-lefthook-validate",
+  "dev:check-core-license-policy",
+  "test",
+  "build",
+]
+
+[tier_end]
+fast = "dev:check-core-lefthook-validate"
+pre-push = "test"
+```
+
+Both endpoints are inclusive. This runs 2, 4 and 5 tasks respectively. `full` always runs the entire list.
+The endpoints may coincide. `fast` cannot end after `pre-push`. Keep checks limited to `pre-push` and
+`full` between the endpoints, and `full`-only checks after both. Use unique task names, without flags,
+assignments or recursive gate calls. Never mix `[tier_end]` with tier arrays.
+
+Only this form infers mappings for selected checks whose generated tasks appear in `required`.
+For a project wrapper, add `[profile_checks]` after the endpoints and map the check to its task in
+`required`. Explicit mappings take priority. A different generated `dev:check-*` task cannot
+stand in for a selected check. Missing checks fail validation.
+Keep explicit arrays and mappings for independent tiers, repeated tasks or a different order.
+
 ## `[profile_checks]`
 
 Keys keep the form `<profile>.<check_id>` and map to a task that runs in `full`. Validation checks only selected

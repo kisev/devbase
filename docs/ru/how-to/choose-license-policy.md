@@ -161,7 +161,7 @@ copyright_holder = "Example Organization"
 copyright_year = "2026"
 
 [license.policy]
-allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+allow = ["Unicode-DFS-2016"]
 deny = ["CC0-1.0"]
 
 [[license.policy.exceptions]]
@@ -170,6 +170,7 @@ license = "GPL-3.0-only"
 reason = "Approved legal exception for internal compatibility; review 2026-12-19"
 ```
 
+- `Unicode-3.0` уже разрешена. В примере проект отдельно проверил `Unicode-DFS-2016`.
 - `allow` принимает проверенные SPDX-идентификаторы или выражения, сохраняя канонические запреты и правила `UNKNOWN`.
 - `deny` добавляет более строгие проектные запреты. Проектный запрет применяется раньше `allow` и исключений.
 - `[[license.policy.exceptions]]` сопоставляет `package` (`ecosystem:name@version` или явно записанный шаблон вроде

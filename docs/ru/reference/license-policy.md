@@ -84,7 +84,7 @@ Trivy `0.77.0` как обязательный инструмент при вы�
 
 | Уровень | Действие по умолчанию | Лицензии |
 | --- | --- | --- |
-| `allow` | пропуск | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `BlueOak-1.0.0`, `PSF-2.0`, `Python-2.0` |
+| `allow` | пропуск | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `BlueOak-1.0.0`, `Unicode-3.0`, `PSF-2.0`, `Python-2.0` |
 | `deny-strong` | ошибка | `AGPL-1.0-only`, `AGPL-1.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-1.0-only`, `GPL-1.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `SSPL-1.0`, `OSL-3.0` |
 | `deny-weak` | ошибка по умолчанию (нужно явное исключение) | `LGPL-2.0-only`, `LGPL-2.0-or-later`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-1.0`, `MPL-1.1`, `MPL-2.0`, `EPL-1.0`, `EPL-2.0`, `EUPL-1.1`, `EUPL-1.2`, `CDDL-1.0`, `CDDL-1.1`, `CPL-1.0` |
 | `unknown` | fail closed | отсутствующие метаданные лицензии, не-SPDX/неразбираемое выражение или любой ID/выражение, не перечисленные выше |
@@ -94,6 +94,11 @@ Trivy `0.77.0` как обязательный инструмент при вы�
 
 `BlueOak-1.0.0` разрешает изменение и распространение. При передаче копий или частей программы приложите
 [текст лицензии](https://blueoakcouncil.org/license/1.0.0.md) или ссылку на него. Другие версии в список не входят.
+
+В семействе Unicode одобрена только [Unicode-3.0](https://spdx.org/licenses/Unicode-3.0.html). Включите
+уведомление об авторских правах и предоставленных разрешениях во все копии файлов данных или программы
+либо в сопроводительную документацию. За пределами уведомления использовать имя правообладателя в рекламе
+или для продвижения можно только с его предварительного письменного разрешения.
 
 ## Вычисление SPDX-выражений
 
@@ -119,7 +124,7 @@ copyright_holder = "Example Organization"
 copyright_year = "2026"
 
 [license.policy]
-allow = ["Unicode-3.0", "Unicode-DFS-2016"]
+allow = ["Unicode-DFS-2016"]
 deny = ["CC0-1.0"]
 
 [[license.policy.exceptions]]
@@ -234,8 +239,9 @@ SPDX AND/OR/WITH, проектных переопределений, исклю�
   проверенном владельце setuptools и единственной записи `RECORD` с верными путём, размером и SHA-256.
   Отчёт содержит владельца и доказательства. Симлинки, неподтверждённые файлы и отдельные установки
   по-прежнему проходят проверку лицензий.
-- **Старые декларации Cargo**: `MIT/Apache-2.0` и `Apache-2.0/MIT` обозначают выбор (`OR`) только в метаданных
-  Cargo. Другие выражения с косой чертой не поддерживаются. `AND`, `OR` и `WITH` сохраняют смысл по SPDX.
+- **Старые декларации Cargo**: только полные пары `MIT/Apache-2.0`, `Apache-2.0/MIT`, `Unlicense/MIT`
+  и `BSD-3-Clause/MIT` обозначают выбор (`OR`) в метаданных Cargo. Вокруг `/` допустимы пробелы и табуляция.
+  Другие выражения с косой чертой не поддерживаются. `AND`, `OR` и `WITH` сохраняют смысл по SPDX.
 - **Rust (`cargo metadata --offline` / кэш реестра)**: когда существует `Cargo.toml` или `Cargo.lock`, метаданные
   лицензий берутся из `cargo metadata --offline --locked --format-version 1 --manifest-path <project>/Cargo.toml`.
   Для crates.io резервный источник — `$CARGO_HOME/registry/src/index.crates.io-*/<name>-<version>/Cargo.toml`

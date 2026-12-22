@@ -208,8 +208,8 @@ window. Add permissions narrowly.
 
 `src-tauri/icons/` contains only `src-tauri/icons/README.md` with no binary placeholder icons. Generate the expected
 icons from a project-owned square PNG with `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
-Check the generated Cargo lock separately. The current Tauri 2 graph includes MPL-2.0 crates and unlisted
-expressions that block the default license gate even when all npm dependencies pass.
+Check the generated Cargo lock separately. Five MPL-2.0 crates in the tested Tauri 2 graph
+block the default license gate even though all npm dependencies pass.
 
 Signing keys stay outside the repository in environment variables or CI secret stores. Use
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` plus platform signing secrets for macOS

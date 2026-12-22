@@ -35,6 +35,8 @@ Instructions for agents working in the DevBase repository.
   Require complete reviewed texts and matching classifiers for ambiguous Python grants, backed
   by installed RECORD paths, hashes and sizes or a verified wheel. Never infer OR from classifiers.
   Only `BlueOak-1.0.0` is approved in its family. Distribute copies or portions with its text or a link.
+  Only `Unicode-3.0` is approved in its family. Preserve the copyright and permission notice in copies or
+  documentation. Normalize only the four reviewed slash pairs in the Cargo adapter.
   Prepare each workspace separately, including installed metadata for alternate Python versions under the lock owner's
   `.venv/<target>`. Alternatively, keep the primary environment and stage every wheel for a missing version
   in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
@@ -196,6 +198,8 @@ Instructions for agents working in the DevBase repository.
   the documented Python/Rust components and TypeScript/Go profiles; unrelated expansion (bootstrap templates, docs-site,
   skills and other optional capabilities) belongs to separate reviewed changes.
 - Do not weaken required gates. `full` remains the merge gate; no LLM/OCR review in `pre-commit` or `pre-push`.
+  Compact `[tier_end]` gates expand inclusive prefixes of `required` and infer exact selected mappings only.
+  Keep explicit arrays independent and run each task in a separate offline process.
   Every required check declared by a selected component in `stacks/<profile>/checks.toml` must map under
   `[profile_checks]` to a task that appears in `full`; validation checks only selected components' checks, and sync
   generates `dev:check-<profile>-<id>` tasks and per-component hook jobs only for selected components. The license

@@ -13,6 +13,46 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Compact gate tiers and reviewed Cargo licenses on 2026-12-22
+
+The fixture reduced 48 task entries to 16. The ordered prefixes stayed at 6, 10 and 16 tasks.
+A temporary Taskfile with no-op tasks and a logging wrapper around Task recorded 64 distinct process IDs
+in 2.515 s: 32 for tier execution and 32 for measurement, each with `--offline` and one task name.
+Both `task pre-push` and `task full` passed 440 tests, 158 npm checks and 26 OpenSpec items.
+Sync preview reported `No changes`. Times are wall seconds.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -B -m unittest discover -s tests -p test_compact_gates.py` | 0 | 0.284 |
+| `python3 -B -m unittest discover -s tests -p test_pack_license.py -k unicode -k cargo -k overrides` | 0 | 0.553 |
+| `task dev:sync` | 0 | 0.235 |
+| `task dev:sync -- --dry-run` | 0 | 0.219 |
+| `task dev:check` | 0 | 0.219 |
+| `openspec validate --all` | 0 | 0.735 |
+| `task fast` | 0 | 12.459 |
+| `task pre-push` | 0 | 248.265 |
+| `task full` | 0 | 248.619 |
+| `python3 -I -B packs/licenses/license_policy.py licenses --project "$generated" --format json` | 1 | 0.879 |
+
+The last command rechecked the Tauri render below with unchanged `Cargo.lock` SHA-256
+`9fb664b89da8358497221e02c06fad8af60b54a25058056663bd743a6d76617d`.
+All 377 external Cargo identities matched. Only 23 decisions changed from unknown to allowed:
+18 Unicode grants, one conjunction and four legacy slash declarations. Of 377 crates, 372 passed,
+none were unknown and five MPL-2.0 denials still blocked the project: `cssparser`, `cssparser-macros`,
+`dtoa-short`, `option-ext` and `selectors`. All 158 npm decisions remained allowed.
+
+### Advisory review of the two changes
+
+| Change | Tasks | Requirements | Scenarios | Design and implementation |
+| --- | --- | --- | --- | --- |
+| `compact-gate-tiers` | 1/1 | 2/2 | 6/6 | Consistent |
+| `recognize-reviewed-cargo-licenses` | 1/1 | 2/2 | 4/4 | Consistent |
+
+`scripts/devbase.py:1474` expands prefixes before both validation paths. `tests/test_compact_gates.py:52`
+checks equivalence with explicit arrays. `packs/licenses/license-policy.toml:23` lists the exact Unicode grant.
+`packs/licenses/license_policy.py:1615` limits slash conversion to Cargo. Tests at `tests/test_pack_license.py:234`
+and `:1207` cover grant boundaries and other ecosystems. No findings or skipped checks.
+
 ## License evidence, required locks, consumer tooling and Tauri on 2026-12-22
 
 The reviewed `remote/taskfile.yml` SHA-256 is

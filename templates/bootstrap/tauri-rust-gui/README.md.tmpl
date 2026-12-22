@@ -58,8 +58,8 @@ npm run check              # oxlint, oxfmt --check, tsc --noEmit and Vitest
 Tauri 2 icons are generated from a project-owned square PNG, not committed as binaries in this template; see
 `src-tauri/icons/README.md` and run `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
 
-Review the resolved Cargo lock separately. The current Tauri 2 dependency graph includes MPL-2.0 crates
-and unlisted expressions that block the default license gate even when all npm dependencies pass.
+Review the resolved Cargo lock separately. Five MPL-2.0 crates in the tested Tauri 2 graph
+block the default license gate even though all npm dependencies pass.
 
 Code-signing and updater-signing material must stay outside the repository in environment variables or CI secrets:
 

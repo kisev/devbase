@@ -1617,8 +1617,15 @@ def _cargo_license_tokens(
 ) -> tuple[str, ...]:
     if isinstance(license_value, str) and license_value.strip():
         value = license_value.strip()
-        if value in ("MIT/Apache-2.0", "Apache-2.0/MIT"):
-            return (value.replace("/", " OR "),)
+        left, _, right = value.partition("/")
+        pair = (left.rstrip(" \t"), right.lstrip(" \t"))
+        if pair in {
+            ("MIT", "Apache-2.0"),
+            ("Apache-2.0", "MIT"),
+            ("Unlicense", "MIT"),
+            ("BSD-3-Clause", "MIT"),
+        }:
+            return (" OR ".join(pair),)
         return (value,)
     if isinstance(license_file, str) and license_file.strip() and manifest_path:
         try:

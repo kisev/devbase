@@ -231,9 +231,21 @@ class LicensePolicyTests(unittest.TestCase):
                 self.assertEqual(result.decision, decision)
                 self.assertEqual(result.tier, tier)
 
+    def test_unicode_exact_version_and_conjunctions(self) -> None:
+        self.assert_decision("Unicode-3.0", "ALLOWED", "allow")
+        for value in ("Unicode", "Unicode-3.1", "Unicode-3.0.0", "Unicode-DFS-2016", "unicode-3.0"):
+            self.assert_decision(value, "UNKNOWN", "unknown")
+        conjunction = "(MIT OR Apache-2.0) AND Unicode-3.0"
+        self.assert_decision(conjunction, "ALLOWED", "allow")
+        self.assert_decision(
+            conjunction, "DENIED", "project-deny", config=self.make_config(deny=["Unicode-3.0"])
+        )
+        self.assert_decision("Unicode-3.0 AND MPL-2.0", "DENIED", "deny-weak")
+        self.assert_decision("MIT AND Unicode-3.1", "UNKNOWN", "unknown")
+
     def test_overrides_allow_deny_exception_and_precedence(self) -> None:
-        allow_config = self.make_config(allow=["Unicode-3.0"])
-        package = DEVBASE.LicensePackage("npm", "demo", "1.0.0", ("Unicode-3.0",))
+        allow_config = self.make_config(allow=["Unicode-DFS-2016"])
+        package = DEVBASE.LicensePackage("npm", "demo", "1.0.0", ("Unicode-DFS-2016",))
         result = DEVBASE.evaluate_license_package(package, self.policy, allow_config)
         self.assertEqual(result.decision, "ALLOWED")
 
@@ -1193,10 +1205,27 @@ snapshots:
         self.assertIn("pnpm install", empty.stderr)
 
     def test_cargo_legacy_alternative_is_local(self) -> None:
-        legacy = "MIT/Apache-2.0"
+        for value in ("MIT/Apache-2.0", "Apache-2.0 / MIT", "Unlicense/MIT", "BSD-3-Clause/MIT"):
+            tokens = DEVBASE._cargo_license_tokens(value, None, None)
+            self.assertEqual(tokens, (value.replace(" ", "").replace("/", " OR "),))
+            for ecosystem in ("npm", "pypi"):
+                package = DEVBASE.LicensePackage(ecosystem, "demo", "1", (value,))
+                self.assertEqual(
+                    DEVBASE.evaluate_license_package(package, self.policy, self.config).decision,
+                    "UNKNOWN",
+                )
         for value, expected in (
-            (legacy, "ALLOWED"),
+            ("MIT/Apache-2.0", "ALLOWED"),
             ("Apache-2.0/MIT", "ALLOWED"),
+            ("Apache-2.0 / MIT", "ALLOWED"),
+            ("Unlicense/MIT", "ALLOWED"),
+            ("BSD-3-Clause\t/ MIT", "ALLOWED"),
+            ("MIT/Unlicense", "UNKNOWN"),
+            ("MIT/BSD-3-Clause", "UNKNOWN"),
+            ("BSD-3-Clause/MIT AND MIT", "UNKNOWN"),
+            ("Unlicense/MIT/Apache-2.0", "UNKNOWN"),
+            ("Apache-2.0\n/ MIT", "UNKNOWN"),
+            ("MIT/Unicode-3.0", "UNKNOWN"),
             ("MIT AND MPL-2.0", "DENIED"),
             ("MIT OR GPL-3.0-only", "ALLOWED"),
             ("Apache-2.0 WITH Unknown-exception", "UNKNOWN"),
@@ -1207,12 +1236,6 @@ snapshots:
             package = DEVBASE.LicensePackage("cargo", "bitflags", "1.3.2", tokens)
             result = DEVBASE.evaluate_license_package(package, self.policy, self.config)
             self.assertEqual(result.decision, expected, value)
-        for ecosystem in ("npm", "pypi"):
-            package = DEVBASE.LicensePackage(ecosystem, "demo", "1", (legacy,))
-            self.assertEqual(
-                DEVBASE.evaluate_license_package(package, self.policy, self.config).decision,
-                "UNKNOWN",
-            )
 
     def test_cargo_workspace_uses_own_manifest_and_cache(self) -> None:
         project = self.make_cargo_project("workspaces")

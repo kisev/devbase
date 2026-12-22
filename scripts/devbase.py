@@ -1471,7 +1471,68 @@ def cmd_sync(
 # Gates and measurement
 
 
-def load_gates_file(project: Path) -> dict[str, Any]:
+def _expand_gate_prefixes(data: dict[str, Any], checks: list[ProfileCheck]) -> dict[str, Any]:
+    extra = data.keys() - {"required", "tier_end", "profile_checks"}
+    if extra:
+        raise DevbaseError(f"gates: unexpected keys with [tier_end]: {', '.join(sorted(extra))}")
+    tasks = data.get("required")
+    if not isinstance(tasks, list) or not tasks:
+        raise DevbaseError("gates: compact 'required' must be a non-empty array")
+    ends: dict[str, int] = {}
+    for index, name in enumerate(tasks, 1):
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[\w.][\w.:-]*", name)
+            or name.removeprefix("dev:") in TIERS
+            or name == "dev:measure"
+        ):
+            raise DevbaseError(f"gates: invalid compact task at position {index}")
+        if name in ends:
+            raise DevbaseError(f"gates: duplicate compact task '{name}'")
+        ends[name] = index
+
+    boundaries = data["tier_end"]
+    if not isinstance(boundaries, dict) or boundaries.keys() != {"fast", "pre-push"}:
+        raise DevbaseError("gates: [tier_end] requires exactly 'fast' and 'pre-push'")
+    for tier, name in boundaries.items():
+        if not isinstance(name, str) or name not in ends:
+            raise DevbaseError(f"gates: tier_end.{tier} must name a required task")
+    fast = ends[boundaries["fast"]]
+    push = ends[boundaries["pre-push"]]
+    if fast > push:
+        raise DevbaseError("gates: tier_end.fast must not follow tier_end.pre-push")
+
+    mapping = data.get("profile_checks", {})
+    if not isinstance(mapping, dict):
+        raise DevbaseError("gates: [profile_checks] must be a table")
+    for key, value in mapping.items():
+        if not key.strip() or not isinstance(value, str) or value not in ends:
+            raise DevbaseError(f"gates: profile check '{key}' must map to a required task")
+    for check in checks:
+        if check.task_name in ends:
+            mapping.setdefault(check.key, check.task_name)
+        mapped = mapping.get(check.key)
+        if mapped and mapped.startswith("dev:check-") and mapped != check.task_name:
+            raise DevbaseError(f"gates: '{check.key}' cannot use another generated check")
+        if "fast" in check.tiers:
+            continue
+        # Check both the wrapper and the generated task if both are scheduled.
+        lower, upper = (fast, push) if "pre-push" in check.tiers else (push, len(tasks))
+        for task in {check.task_name, mapped}:
+            if task in ends and not lower < ends[task] <= upper:
+                raise DevbaseError(
+                    f"gates: '{check.key}' must run in {', '.join(check.tiers)} only"
+                )
+    return {
+        "required": tasks,
+        "fast": tasks[:fast],
+        "pre-push": tasks[:push],
+        "full": tasks,
+        "profile_checks": mapping,
+    }
+
+
+def load_gates_file(project: Path, checks: list[ProfileCheck]) -> dict[str, Any]:
     gates_path = project / GATES_REL
     if not gates_path.is_file():
         raise DevbaseError(f"gates config not found: {gates_path}")
@@ -1481,7 +1542,7 @@ def load_gates_file(project: Path) -> dict[str, Any]:
         raise DevbaseError(f"invalid gates config {gates_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise DevbaseError(f"invalid gates config {gates_path}: root must be a TOML table")
-    return data
+    return _expand_gate_prefixes(data, checks) if "tier_end" in data else data
 
 
 def validate_gates_data(
@@ -1553,7 +1614,7 @@ def _load_gate_context(
     config = validate_config(config, source)
     profiles = canonical_profiles(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
-    data = load_gates_file(project)
+    data = load_gates_file(project, profile_checks)
     return data, profile_checks
 
 
@@ -1683,7 +1744,7 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     gates_path = project / GATES_REL
     if gates_path.exists():
         try:
-            gates_data = load_gates_file(project)
+            gates_data = load_gates_file(project, profile_checks)
             for error in validate_gates_data(gates_data, profile_checks):
                 issues.append(f"GATES: {error}")
         except DevbaseError as exc:

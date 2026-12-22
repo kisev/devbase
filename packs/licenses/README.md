@@ -62,6 +62,10 @@ reason reporting.
 `BlueOak-1.0.0` is allowed. Distribute copies or portions with the
 [license text](https://blueoakcouncil.org/license/1.0.0.md) or a link to it.
 
+Only [Unicode-3.0](https://spdx.org/licenses/Unicode-3.0.html) is allowed in its family. Include the copyright
+and permission notice with every copy of the data files or software, or in the associated documentation.
+Outside that notice, advertising or promotion using the holder's name requires prior written authorization.
+
 ## Prerequisites and fail-closed behavior
 
 Optional `[license.inventory]` in `.devbase/config.toml` accepts only `required_locks`, a nonempty list of
@@ -100,7 +104,8 @@ must contain packages. Additional locks remain in scope. See the [example](../..
   Multiple classifiers never establish an alternative grant on their own.
 - Rust: metadata comes from `cargo metadata --offline` or the local cargo
   registry cache; missing metadata names `cargo fetch --locked`.
-  `MIT/Apache-2.0` is an alternative grant only in Cargo metadata.
+  Only Cargo metadata accepts the complete alternative pairs `MIT/Apache-2.0`, `Apache-2.0/MIT`,
+  `Unlicense/MIT` and `BSD-3-Clause/MIT`, with optional spaces or tabs around `/`.
 - Unsupported dependency manifests, including `bun.lock`, `bun.lockb` and
   `package.json` without a supported JavaScript lockfile, fail closed with
   deterministic text/JSON errors.
