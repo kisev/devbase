@@ -53,16 +53,13 @@ DevBase развивается через OpenSpec. Его `openspec/specs/` —
 Локальная копия DevBase, символическая ссылка или путь `source` не требуются. Ref по умолчанию — `main`. Теги релиза
 становятся обычной формой после релиза, а полный commit SHA необязателен.
 
-Перед сообщением результата движок разрешает переданную копию базы (`source`, `--devbase DIR` или `DEVBASE_HOME`) и
-пересчитывает `base_fingerprint`.
+`task dev:setup` настраивает новый проект, а в существующем клоне восстанавливает `base_source.commit`.
+Эта команда устанавливает офлайн-хук Git. Закреплённую версию обновляет только `task dev:sync`.
+Движок использует проверенные локальные файлы и сам не загружает `base_source`.
+CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
 
-Удалённые `dev:setup`/`dev:sync`/`dev:check` загружают выбранный ref во временный каталог или кэш инструмента и
-передают `--devbase <checkout>` с `--remote`.
-
-Удалённый `dev:check` по-прежнему сообщает об изменённых или отсутствующих управляемых файлах и падает fail-closed на
-ошибках гейтов. Более новый commit upstream `main` нормален и сам по себе не валит проверку. Явный `task dev:sync` —
-проверенный процесс обновления, записывающий обновлённые управляемые файлы и происхождение.
-
+`task --offline dev:check` пересчитывает `base_fingerprint`, состав проверок и ожидаемые файлы по проверенным
+данным. Обновления `main` применяет только `task dev:sync`. При расхождениях проверка завершается ошибкой.
 Для закреплённого ref или явной локальной копии `dev:check` сообщает `STALE_BASE` или устаревшее происхождение
 fail-closed без записи. Закреплённый CI sync (`--devbase` без удалённой семантики) падает fail-closed до записи при
 несовпадении отпечатка или commit либо при дрейфе и требует чистого no-op.
@@ -167,8 +164,7 @@ Apache-2.0) и быть записаны в toolchain и доказательс�
    - Ref по умолчанию — `main`. Теги релиза становятся обычной формой после релиза, а полный commit SHA
      необязателен.
    - Локальная копия DevBase, символическая ссылка или путь `source` не требуются.
-   - `DEVBASE_SOURCE` — необязательное переопределение для офлайн-тестов и разработки DevBase.
-   - `--devbase DIR` или `DEVBASE_HOME` переопределяет переданную CI-копию.
+   - CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
    - Тег может разрешиться в полный commit при sync. Записывается только разрешённый commit SHA.
 
 4. Проверьте и закоммитьте сгенерированные управляемые файлы и `.devbase/manifest.json` (`schema_version = 3`,
@@ -179,11 +175,9 @@ Apache-2.0) и быть записаны в toolchain и доказательс�
    - Неизвестные или неподдерживаемые версии падают fail-closed с указанием пути к манифесту и версии.
    - Проектные файлы остаются нетронутыми sync: исходники, документация, корневой `taskfile.yml`, корневой
      `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml` и `mise.toml`.
-   - Sync записывает только артефакты выбранных компонентов, задания хуков и задачи `dev:check-<profile>-<id>` в
-     управляемом `.devbase/taskfile.yml`.
+   - Состав проверок определяется при запуске.
    - Исходные шаблоны и проверки лежат только в `stacks/`.
-   - License pack лежит в `packs/licenses/` и материализуется в `.devbase/packs/licenses/` для выбранных лицензионных
-     компонентов.
+   - Выбранные файлы `packs/licenses/` хранятся вне проекта.
    - Корневые конфигурационные файлы — материализованные управляемые файлы, записанные в манифесте.
 
 5. Сопоставьте существующие обязательные проверки с `fast`/`pre-push`/`full` в `.devbase/gates.toml`, сохраняя каждую
@@ -204,7 +198,8 @@ Apache-2.0) и быть записаны в toolchain и доказательс�
    и длительности в доказательства принятия проекта. Одних юнит-тестов недостаточно, чтобы доказать установку и запуск
    инструментов профиля.
 
-   - Запустите `python3 .devbase/packs/licenses/license_policy.py licenses --project .` в контексте `pre-push`/`full` и
+   - Запустите `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+     в контексте `pre-push`/`full` и
      запишите результат офлайн-политики лицензий, включая любое явное исключение.
    - Отсутствие метаданных Python `.venv` (`uv sync`) или кэша Rust cargo (`cargo fetch --locked`) не влияет на commit
      и `fast`. Оно валит `pre-push`/`full` явным предусловием и никогда не даёт ложный зелёный результат.
@@ -243,14 +238,10 @@ runtime.
 
 ## Обновление содержимого базы
 
-`task dev:check` получает выбранную базу для удалённых проверок. В не удалённом режиме он пересчитывает
-`base_fingerprint` из переданной локальной/CI-копии перед отчётом и падает fail-closed при несовпадении записанного и
-текущего отпечатков до любой записи или `OK`.
+`task --offline dev:check` пересчитывает `base_fingerprint`, состав проверок и ожидаемые файлы по проверенным
+данным. Обновления `main` применяет только `task dev:sync`. При расхождениях проверка завершается ошибкой.
 
-В удалённой семантике более новый commit upstream `main` нормален и сам по себе не валит проверку. Изменённые или
-отсутствующие управляемые файлы по-прежнему падают fail-closed.
-
-В не удалённом режиме команда сообщает
+При расхождении движок сообщает
 `STALE_BASE recorded <fingerprint> current <fingerprint>`, когда записанный `base_fingerprint` проекта отличается от
 текущих выбранных входов DevBase. Она останавливается там и никогда не переписывает файлы.
 
@@ -342,8 +333,7 @@ include Taskfile и lefthook и запускают `task dev:setup` без ло�
 конфигурационные файлы и `LICENSE` — материализованные управляемые файлы в `.devbase/manifest.json`, а не исходники
 шаблонов.
 
-Проверки компонентов объявлены в `stacks/<profile>/checks.toml` с полем `component`. Sync генерирует их как задачи
-`dev:check-<profile>-<id>` в `.devbase/taskfile.yml` только для выбранных компонентов.
+При запуске `dev:check-<profile>-<id>` используются выбранные записи `stacks/<profile>/checks.toml`.
 
 Сопоставление задач, принадлежащих DevBase:
 
@@ -351,7 +341,7 @@ include Taskfile и lefthook и запускают `task dev:setup` без ло�
 | --- | --- | --- |
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (сопоставлено с `core.sync-check`) |
 | `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (сопоставлено с `core.lefthook-validate`) |
-| `dev:check-core-license-policy` | `pre-push`, `full` | `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (сопоставлено с `core.license-policy`) |
+| `dev:check-core-license-policy` | `pre-push`, `full` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` (сопоставлено с `core.license-policy`) |
 | `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (сопоставлено с `ci.actionlint`) |
 | `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (сопоставлено с `ci.zizmor`) |
 | `dev:check-docs-ryl-check` | `fast`, `pre-push`, `full` | `ryl check .` |
@@ -404,7 +394,7 @@ Skill — только рекомендации. Он не добавляет п
 DevBase проверяет себя через:
 
 ```bash
-task hooks                 # install local lefthook hooks in the DevBase checkout
+task dev:setup             # install the offline Git preflight
 task fast                  # fast inner-loop gate
 task pre-push              # pre-push gate
 task full                  # full merge gate
@@ -489,7 +479,7 @@ Baseline покрывает каждую обязательную команду
 - `actionlint -no-color -shellcheck= -pyflakes=` и
   `zizmor --offline --format plain --no-progress --color never .github/workflows` для выбранных CI-проверок.
 - офлайн-проверку политики лицензий через
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` в `pre-push`/`full`.
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` в `pre-push`/`full`.
 - набор юнит-тестов, `openspec validate --all`, `lefthook validate` и проверку no-op sync/check.
 - shellcheck/shfmt, когда выбраны shell-компоненты.
 

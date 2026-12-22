@@ -7,8 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = (sys.executable, ".devbase/devbase.py", "check-shfmt")
+ENGINE = (sys.executable, "-I", "-B", str(ROOT / "scripts/devbase.py"), "check-shfmt")
 TASK = ("task", "--offline", "dev:check-shell-shfmt")
 HOOK = ("lefthook", "run", "pre-commit", "--job", "shfmt", "--no-auto-install", "--no-tty")
 DEEP = "a/b/c/two words.sh"
@@ -41,7 +43,14 @@ class ShfmtTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LEFTHOOK"))}
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", NO_COLOR="1")
+        self.env.update(
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+            NO_COLOR="1",
+            XDG_CACHE_HOME=self.enterContext(tempfile.TemporaryDirectory()),
+            DEVBASE_RUNTIME=str(ROOT),
+            DEVBASE_SOURCE=str(ROOT),
+        )
         self.call("git", "init", "-q")
         self.call("git", "config", "user.name", "Fixture")
         self.call("git", "config", "user.email", "fixture@example.org")
@@ -50,7 +59,7 @@ class ShfmtTests(unittest.TestCase):
         self.put(".editorconfig", EDITOR)
         self.put(
             "taskfile.yml",
-            "version: '3'\nincludes:\n  dev: {taskfile: .devbase/taskfile.yml, flatten: true}\n",
+            f"version: '3'\nincludes:\n  dev:\n    taskfile: {ROOT}/remote/taskfile.yml\n    flatten: true\n",
         )
         source = (sys.executable, str(ROOT / "scripts/devbase.py"))
         self.call(*source, "setup", "--remote", "--devbase", str(ROOT))
@@ -89,26 +98,20 @@ class ShfmtTests(unittest.TestCase):
         self.call(*ENGINE, "--staged", "--", DEEP, fails=True)
 
     def test_partial_staging(self) -> None:
-        for remote in (True, False):
-            for matcher in ("", "glob_matcher: doublestar\n"):
-                config = (
-                    (ROOT / "remote/lefthook.yml").read_text()
-                    if remote
-                    else "extends: [.devbase/lefthook.yml]\n"
-                )
-                self.put("lefthook.yml", matcher + config)
-                for path in ("root.sh", DEEP):
-                    with self.subTest(remote=remote, matcher=matcher, path=path):
-                        for index, disk in [(BAD, GOOD), (GOOD, BAD)]:
-                            self.put(path, index)
-                            self.call("git", "add", path)
-                            self.put(path, disk)
-                            self.call(*ENGINE, "--staged", fails=index == BAD)
-                            result = self.call(*HOOK, fails=index == BAD)
-                            self.assertEqual(result.count("+    echo ok"), int(index == BAD))
-                            self.assertEqual(self.call("git", "show", ":" + path), index)
-                            self.assertEqual((self.root / path).read_text(), disk)
-                        self.put(path, GOOD)
+        for matcher in ("", "glob_matcher: doublestar\n"):
+            self.put("lefthook.yml", matcher + devbase.render_hooks(ROOT, ["shell.shfmt"]))
+            for path in ("root.sh", DEEP):
+                with self.subTest(matcher=matcher, path=path):
+                    for index, disk in [(BAD, GOOD), (GOOD, BAD)]:
+                        self.put(path, index)
+                        self.call("git", "add", path)
+                        self.put(path, disk)
+                        self.call(*ENGINE, "--staged", fails=index == BAD)
+                        result = self.call(*HOOK, fails=index == BAD)
+                        self.assertEqual(result.count("+    echo ok"), int(index == BAD))
+                        self.assertEqual(self.call("git", "show", ":" + path), index)
+                        self.assertEqual((self.root / path).read_text(), disk)
+                    self.put(path, GOOD)
         self.env.pop("GIT_INDEX_FILE")
         self.assertEqual(self.call("git", "ls-files"), "")
 
@@ -122,12 +125,8 @@ class ShfmtTests(unittest.TestCase):
         self.put("vendor/bad.sh", BAD)
         (self.root / "link.sh").symlink_to("vendor/bad.sh")
         self.call("git", "add", "vendor/bad.sh", "link.sh")
-        for config in [
-            (ROOT / "remote/lefthook.yml").read_text(),
-            "extends: [.devbase/lefthook.yml]\n",
-        ]:
-            self.put("lefthook.yml", config)
-            self.call(*HOOK)
+        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
+        self.call(*HOOK)
         self.call(*TASK)
         self.env["GIT_INDEX_FILE"] = str(self.root / "vendor/bad.sh")
         self.call(*ENGINE, "--staged", fails=True)
@@ -138,7 +137,7 @@ class ShfmtTests(unittest.TestCase):
         self.put("bin/shfmt", "#!/bin/sh\necho invoked >> calls\nexit 7\n")
         (self.root / "bin/shfmt").chmod(0o755)
         self.env.update(PATH=str(self.root / "bin") + os.pathsep + self.env["PATH"], COLUMNS="36")
-        self.put("lefthook.yml", (ROOT / "remote/lefthook.yml").read_text())
+        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
         self.call(*HOOK)
         self.call(*TASK)
         self.assertFalse((self.root / "calls").exists())
@@ -150,24 +149,11 @@ class ShfmtTests(unittest.TestCase):
         self.call(*HOOK, fails=True)
         self.assertEqual((self.root / "calls").read_text(), "invoked\n")
 
-    def test_legacy_remote_and_selection(self) -> None:
-        self.put(
-            "lefthook.yml",
-            "glob_matcher: doublestar\n" + (ROOT / "remote/lefthook.yml").read_text(),
-        )
+    def test_unselected_and_missing_runtime(self) -> None:
         self.put(DEEP, BAD)
         self.call("git", "add", DEEP)
-        self.put(".devbase/config.toml", CONFIG.replace('["shell.shfmt"]', "[]"))
-        self.call(*HOOK)
-        self.put(".devbase/config.toml", CONFIG)
-        # Model only the previous engine's two public operations used by this job.
-        self.put(
-            ".devbase/devbase.py",
-            """import sys
-if sys.argv[1:] == ["--help"]:
-    print("{sync,check,component-enabled}")
-elif sys.argv[1:] != ["component-enabled", "shell.shfmt"]:
-    sys.exit(2)
-""",
-        )
+        self.assertNotIn("name: shfmt", devbase.render_hooks(ROOT, ["core.lefthook"]))
+        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
         self.assertEqual(self.call(*HOOK, fails=True).count("+    echo ok"), 1)
+        self.env["DEVBASE_RUNTIME"] = str(self.root / "missing")
+        self.assertIn("devbase.py", self.call(*HOOK, fails=True))

@@ -48,11 +48,10 @@ drift и конфликтов. Существующий неуправляемы
 
 ## License pack и интеграция
 
-Отдельный license pack берётся из `packs/licenses/` и материализуется для выбранных лицензионных компонентов в
-`.devbase/packs/licenses/`:
+В проверенной среде вне проекта хранятся следующие файлы:
 
 - `packs/licenses/license_policy.py` — standalone CLI на стандартной библиотеке Python; вычислитель лицензий
-  зависимостей, сверка инвентаря и валидация политики живут здесь, а не в `.devbase/devbase.py`.
+  зависимостей, сверка инвентаря и валидация политики живут здесь, а не в `scripts/devbase.py`.
 - `packs/licenses/license-policy.toml` — каноническая таблица уровней политики (версия схемы 1), входит в отпечаток
   содержимого при выборе.
 - `packs/licenses/LICENSE.tmpl` — шаблон канонического артефакта лицензии MIT, рендеримый лёгким компонентом
@@ -63,7 +62,8 @@ drift и конфликтов. Существующий неуправляемы
 
 - проверку `core.license-policy` в `stacks/core/checks.toml`, рендеримую как сгенерированную задачу
   `dev:check-core-license-policy` с командой
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` только в уровнях `pre-push` и `full`. Она
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+  только в уровнях `pre-push` и `full`. Она
   **не** входит в `fast`;
 - отсутствие хука `pre-commit`. Коммиты и `fast` остаются независимыми от метаданных лицензий зависимостей и не требуют
   состояния Python `.venv` или кэша Rust cargo;
@@ -313,13 +313,13 @@ JSON-режим печатает объект ниже и выходит с ко
 ## Поведение CLI
 
 ```text
-python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
 ```
 
-CLI лицензий предоставляется отдельным license pack, а не `.devbase/devbase.py`; `devbase.py` предоставляет только
+CLI лицензий предоставляется отдельным license pack, а не `scripts/devbase.py`; `devbase.py` предоставляет только
 `sync`, `check`, `measure` и `gates`. `--project DIR` по умолчанию — текущий каталог; `--policy PATH` выбирает
 альтернативную таблицу политики и по умолчанию использует `license-policy.toml` рядом со скриптом pack. У CLI license
-pack нет опции `--devbase`; `--devbase DIR` принадлежит только `.devbase/devbase.py` и переопределяет `[devbase] source`
+pack нет опции `--devbase`; `--devbase DIR` принадлежит только `scripts/devbase.py` и переопределяет `[devbase] source`
 переданной локальной/CI-копией базы. `--format text` — вывод по умолчанию, детерминированный и отсортированный по
 идентичности пакета. Каждая текстовая находка имеет форму
 `DECISION package license-expression tier=<tier> [selected=<branch>] [reason=<reason>]`, с решениями `ALLOWED`,

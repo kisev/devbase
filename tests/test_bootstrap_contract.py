@@ -238,7 +238,7 @@ def render_args(
     project: str = "sample-project",
     holder: str = "Sample Holder",
     year: str = "2026",
-    devbase_source: str = LONG_SOURCE,
+    devbase_source: str | None = LONG_SOURCE,
     force: bool = False,
 ) -> list[str]:
     command = [
@@ -252,11 +252,11 @@ def render_args(
         holder,
         "--year",
         year,
-        "--devbase-source",
-        devbase_source,
         "--output",
         str(output),
     ]
+    if devbase_source is not None:
+        command.extend(["--devbase-source", devbase_source])
     if force:
         command.append("--force")
     return command
@@ -274,7 +274,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -764,6 +764,74 @@ class RendererCliContractTests(unittest.TestCase):
 
 
 class CommonSkeletonContractTests(unittest.TestCase):
+    def test_every_stack_renders_without_source_and_accepts_pinned_ci_include(self) -> None:
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        source = Path(fixture.name)
+        for directory in ("remote", "core", "stacks", "templates/hooks", "packs/licenses"):
+            shutil.copytree(
+                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
+            )
+        (source / "scripts").mkdir()
+        for script in ("devbase.py", "devbase_hooks.py"):
+            shutil.copy2(REPO / "scripts" / script, source / "scripts")
+        git_env = {k: v for k, v in offline_env().items() if not k.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "test: freeze runtime"]):
+            git = run_command(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", *args],
+                source,
+                git_env,
+            )
+            self.assertEqual(git.returncode, 0, combined(git))
+
+        for template in load_bootstrap_module().available_templates():
+            with self.subTest(template=template), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                project = root / "project"
+                env = git_env.copy()
+                env["XDG_CACHE_HOME"] = str(root / "cache")
+                render = run_command(
+                    render_args(REPO, template, project, devbase_source=None), REPO, env
+                )
+                self.assertEqual(render.returncode, 0, combined(render))
+                config = tomllib.loads((project / ".devbase/config.toml").read_text())
+                self.assertNotIn("source", config["devbase"])
+                with (project / "lefthook.yml").open("a") as hooks:
+                    hooks.write("    - name: project-check\n      run: 'true'\n")
+                before = snapshot_tree(project)
+                sync = run_command(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        str(source / "scripts/devbase.py"),
+                        "sync",
+                        "--project",
+                        ".",
+                        "--devbase",
+                        str(source),
+                        "--remote",
+                    ],
+                    project,
+                    env,
+                )
+                self.assertEqual(sync.returncode, 0, combined(sync))
+                after = snapshot_tree(project)
+                for path, content in before.items():
+                    self.assertEqual(after[path], content, path)
+                env.update(
+                    CI="true",
+                    DEVBASE_SOURCE=str(source),
+                    DEVBASE_TASKFILE=str(source / "remote/taskfile.yml"),
+                )
+                for args in (["dev:sync"], ["dev:sync", "--", "--dry-run"], ["devbase-check"]):
+                    result = run_command(["task", "--offline", *args], project, env)
+                    self.assertEqual(result.returncode, 0, combined(result))
+                    if args[0] == "dev:sync":
+                        self.assertEqual(result.stdout.strip(), "No changes")
+                    self.assertEqual(snapshot_tree(project), after)
+
     def _render_common(self, root: Path, *, template: str = "base") -> Path:
         make_actual_common_source(root, template=template)
         project = root / "project"
@@ -865,7 +933,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             project = self._render_common(root)
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
             self.assertIn(
-                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
                 taskfile,
             )
             self.assertIn("flatten: true", taskfile)
@@ -873,7 +941,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertNotIn("remotes:", taskfile)
             self.assertNotIn("core.secrets", taskfile)
             self.assertNotIn("core.vulnerabilities", taskfile)
-            self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
+            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
             self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
 
             fast_calls = task_calls(task_block(taskfile, "fast"))
@@ -906,7 +974,10 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
             self.assertIn("ref: main", lefthook)
             self.assertIn("configs:", lefthook)
-            self.assertIn("- remote/lefthook.yml", lefthook)
+            self.assertIn("configs: [remote/lefthook.yml]", lefthook)
+            self.assertIn("no_auto_install: true", lefthook)
+            self.assertIn("name: devbase-guard", lefthook)
+            self.assertIn("run: task --offline dev:hook-check", lefthook)
             self.assertNotIn("extends:", lefthook)
             self.assertNotIn(".devbase/lefthook.yml", lefthook)
             self.assertNotIn("commit-msg", lefthook)

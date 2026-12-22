@@ -1,17 +1,17 @@
 # Project-owned Taskfile for @@PROJECT_NAME@@. Shared DevBase tasks are included
-# remotely from GitHub on ref main by default; replace the ref with a release tag or commit SHA to pin.
+# from GitHub by default. CI sets DEVBASE_TASKFILE to the verified local include.
 version: '3'
 
 includes:
   devbase:
-    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
 
 tasks:
   hooks:
-    desc: Install local lefthook git hooks
+    desc: Restore the DevBase runtime and install Git hooks
     cmds:
-      - lefthook install
+      - task: dev:setup
 
   test:
     desc: Run @@PROJECT_NAME@@ frontend and Rust tests
@@ -32,7 +32,7 @@ tasks:
   devbase-check:
     desc: Check DevBase managed files, content fingerprint and gates
     cmds:
-      - task dev:check
+      - task --offline dev:check
 
   lefthook-validate:
     desc: Validate lefthook configuration
@@ -42,33 +42,33 @@ tasks:
   fast:
     desc: Fast gate (sync, hook validation, CI, rustfmt and TypeScript checks)
     cmds:
-      - task devbase-check
-      - task lefthook-validate
-      - task dev:check-ci-actionlint
-      - task dev:check-ci-zizmor
-      - task dev:check-rust-rustfmt
-      - task dev:check-typescript-oxlint
-      - task dev:check-typescript-oxfmt-format
-      - task dev:check-typescript-tsc
+      - task --offline devbase-check
+      - task --offline lefthook-validate
+      - task --offline dev:check-ci-actionlint
+      - task --offline dev:check-ci-zizmor
+      - task --offline dev:check-rust-rustfmt
+      - task --offline dev:check-typescript-oxlint
+      - task --offline dev:check-typescript-oxfmt-format
+      - task --offline dev:check-typescript-tsc
 
   pre-push:
     desc: Pre-push gate (fast/CI checks, Rust/TypeScript checks, tests and license policy)
     cmds:
-      - task fast
-      - task test
-      - task dev:check-core-license-policy
-      - task dev:check-rust-clippy
-      - task dev:check-rust-nextest
-      - task dev:check-rust-deny
-      - task dev:check-typescript-vitest
+      - task --offline fast
+      - task --offline test
+      - task --offline dev:check-core-license-policy
+      - task --offline dev:check-rust-clippy
+      - task --offline dev:check-rust-nextest
+      - task --offline dev:check-rust-deny
+      - task --offline dev:check-typescript-vitest
 
   full:
     desc: Full merge gate (all required checks, tests and license policy)
     cmds:
-      - task fast
-      - task dev:check-core-license-policy
-      - task test
-      - task dev:check-rust-clippy
-      - task dev:check-rust-nextest
-      - task dev:check-rust-deny
-      - task dev:check-typescript-vitest
+      - task --offline fast
+      - task --offline dev:check-core-license-policy
+      - task --offline test
+      - task --offline dev:check-rust-clippy
+      - task --offline dev:check-rust-nextest
+      - task --offline dev:check-rust-deny
+      - task --offline dev:check-typescript-vitest

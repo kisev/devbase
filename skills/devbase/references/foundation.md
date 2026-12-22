@@ -26,8 +26,8 @@ Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `types
 Optional profiles are `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci` and `security`.
 
 `.devbase/config.toml` selects effective components. Remote adoption omits `source` and uses remote Taskfile and
-lefthook includes with `task dev:setup`. Local self-hosted DevBase uses `source = "."`. `--devbase`/`DEVBASE_HOME` or
-the remote-task `DEVBASE_SOURCE` override are optional for CI, tests and DevBase development:
+lefthook includes with `task dev:setup`. Local self-hosted DevBase uses `source = "."`.
+Example consumer selection:
 
 ```toml
 [devbase]
@@ -70,27 +70,50 @@ rather than duplicating shared requirements.
 
 ## Remote adoption and sync/check
 
-Consumers attach DevBase from GitHub:
+Review the project and Task include as executable inputs before running Task. Review checksum changes separately.
+Merge this into root `taskfile.yml`, preserving project tasks:
 
-- root `taskfile.yml` includes
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`;
-- root `lefthook.yml` uses `remotes` with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-  `configs: [remote/lefthook.yml]`;
-- `task dev:setup` obtains the selected ref temporarily and syncs managed files.
+```yaml
+version: '3'
+
+includes:
+  devbase:
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
+    flatten: true
+```
+
+Keep project jobs alongside the guard in root `lefthook.yml`:
+
+```yaml
+no_auto_install: true
+remotes:
+  - git_url: https://github.com/kisev/devbase.git
+    ref: main
+    configs: [remote/lefthook.yml]
+
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check
+```
 
 No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release tags become
-normal after a release. A full commit SHA is optional. Tool-managed Task and lefthook caches are not project-owned
-files.
+normal after a release. Match both refs. For a full commit SHA, use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default and the same
+SHA as the Lefthook ref. Keep tool caches outside Git.
 
 The engine `scripts/devbase.py` is standard-library only. It operates offline on a supplied checkout without fetching
 `base_source` itself.
 
-- `task dev:setup` creates a default config when missing. It fetches the selected ref in a temporary directory or tool
-  cache and syncs. `task dev:sync` is the explicit reviewed update flow. Both update selected managed files and write
-  `.devbase/manifest.json`. They run only with explicit operator permission.
-- `task dev:check` writes nothing and validates managed files and provenance fail-closed. Remote checks obtain the
-  selected base temporarily. A newer upstream `main` commit is normal and does not fail the check by itself. Modified
-  or missing managed files still fail closed. Drift, outdated content or provenance mismatch in non-remote mode
+- On first adoption, `task dev:setup` initializes missing config and gates, syncs the selected ref and installs
+  the Git preflight. On a clone, setup restores the exact manifest commit without changing tracked files.
+  If that commit is unavailable or conflicts with a SHA pin, stop. Never substitute a newer `main`.
+- Run setup again to recover a missing Task include, launcher or damaged runtime. The include checks the private
+  `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` inventory before executing cached code.
+  Use an absolute external cache root (default `~/.cache`). Links, unexpected files or changed bytes block execution.
+- Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run` first. Run setup after a ref change.
+- `task dev:check` writes nothing. Use `task --offline dev:check` with the locked runtime.
+  Modified or missing managed files still fail closed. Drift, outdated content or provenance mismatch in pinned mode
   reports `STALE_BASE` or outdated provenance non-zero. An offline manifest-only check is rejected because it cannot
   recompute the base fingerprint.
 - `--devbase DIR` or `DEVBASE_HOME` overrides the optional `[devbase] source`. Local self-hosted DevBase uses
@@ -98,14 +121,28 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
 - Pinned CI sync (`dev:sync --devbase <checkout>` without remote semantics) fails closed before writes unless commit,
   fingerprint and tree/manifest form a clean no-op (`No changes`). Any drift or mismatch requires the explicit reviewed
   update flow.
-- Explicit sync upgrades legacy manifest versions. Hooks stay offline against local config. The engine stays offline
-  against the supplied checkout.
+
+### Migrate a pilot project
+
+1. Save edits and replace both project-owned entrypoints as shown above. Inspect the Git common directory
+   shared by linked worktrees. If an existing `pre-commit` hook, custom `core.hooksPath` or Lefthook checkout
+   conflicts, stop. Coordinate with all owners, preserve their jobs and resolve ownership before retrying setup.
+   Never delete or overwrite a shared checkout or hook automatically.
+2. With explicit operator permission, run `task dev:sync -- --dry-run` and inspect the planned removals.
+   Sync retires only regular, manifest-owned legacy engine, Taskfile, hook and license files matching recorded
+   hashes. Edited, linked or unowned legacy files require manual reconciliation even with `--resolve overwrite`.
+3. Run `task dev:sync`, then `task dev:setup`. Keep only `config.toml`, `gates.toml` and `manifest.json`
+   under `.devbase/`. Preserve unrelated files and review the diff.
+4. Verify with `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline full`.
+   To roll back, restore the reviewed project revision and its matching setup together.
 
 ## Manifest and provenance
 
 `.devbase/manifest.json` uses `schema_version = 3` and records:
 
 - `components`: the effective selected component list, so the project knows which DevBase specs and checks apply.
+- `check_keys` and `config_fingerprint`: selected checks and the effective configuration fingerprint.
+- `runtime_sha256`: the revision-bound digest of the private runtime inventory.
 - `base_source`: pinned public HTTPS `url = "https://github.com/kisev/devbase.git"` with no credentials or tokens, and
   an exact full commit SHA (40 lowercase hex characters, or 64 for SHA-256 repositories). Tags may resolve to a full
   commit at sync time, but only the resolved commit is stored. Moving refs are never stored.
@@ -116,12 +153,13 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
   without changing base content does not change `base_fingerprint` and never makes a project stale by itself.
 - `files`: managed destinations with source, tool, profile and content hash.
 
-Legacy v1/v2 manifests without `base_source` are outdated and require explicit local sync to upgrade. Unknown or
+Legacy v1/v2 manifests and schema 3 without runtime evidence require explicit local sync to upgrade. Unknown or
 unsupported manifest versions fail closed naming the manifest path and version.
 
 Pinned CI setup validates the public HTTPS URL and full lowercase commit. It checks out exactly that commit into a cache
 keyed by URL and commit, verifies HEAD, and rejects legacy, missing, malformed or credential-bearing provenance before
-writing.
+writing. Before Task loads, CI sets `DEVBASE_SOURCE` to this verified checkout and `DEVBASE_TASKFILE`
+to its absolute `remote/taskfile.yml` path. CI never runs local hook setup.
 
 ## License pack and core boundary
 
@@ -145,9 +183,10 @@ approve an overwrite resolution.
 
 `core.license-policy` is a non-mandatory component in the `core` preset:
 
-- Generated task `dev:check-core-license-policy` runs
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in `pre-push` and `full` (not `fast`). It
-  has no `pre-commit` hook and no commit hook.
+- Run `dev:check-core-license-policy` through the selected gate mapping.
+  It runs in `pre-push` and `full` (not `fast`) with no commit hook.
+  The verified runtime supplies the command:
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
 - It maps under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`. That task must
   appear in `full`.
 - Tiers are `allow`, `deny-strong`, `deny-weak` and `unknown`. Missing, unparseable or unlisted licenses fail closed as
@@ -187,17 +226,24 @@ selected checks. No security or stack component replaces or duplicates this auth
 - `pre-push` adds scoped unit tests, static checks and the offline license policy check.
 - `full` is the complete mandatory merge gate and includes every required check mapped from selected components.
 - Moving a check to a heavier tier is allowed. Dropping or weakening a required check is not.
-- Every required check declared by a selected component in `stacks/<profile>/checks.toml` is generated as
+- Every required check declared by a selected component in `stacks/<profile>/checks.toml` is available as
   `dev:check-<profile>-<id>`. It must map under `[profile_checks]`, keyed `<profile>.<check_id>`, to a task that
   appears in `full`.
 - Validation checks only selected components' checks. It fails naming missing mappings or checks absent from `full`.
 
-Hooks are rendered per selected component into `.devbase/lefthook.yml`. Consuming projects point their project-owned
-root `lefthook.yml` at the remote DevBase `remotes` config (`configs: [remote/lefthook.yml]`).
+`dev:check-*` resolves only selected checks from the verified catalog. Project tasks override `fast`, `pre-push`
+and `full` aliases. Nested Task calls run offline.
 
-Remote lefthook jobs are deterministic and file-scoped. They check selected components before running and skip
-unselected tools, including core jobs when `core.lefthook` is excluded. They run offline against local config with
-lefthook's tool-managed remote config clone. They contain no generative LLM/OCR review and no license policy hook. The
+Only `task dev:setup` installs the Git preflight. Never run Lefthook's installer separately.
+The installed `pre-commit` runs `task --offline dev:hook` before Lefthook, even for empty commits.
+It checks the runtime, selection, cached launcher bytes and effective jobs. Missing inputs block the commit.
+Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.
+The native remote cache holds only the shared YAML launcher. It calls `task --offline dev:staged`.
+DevBase renders selected jobs into a private temporary config with `DEVBASE_RUNTIME` set to the absolute source.
+Keep the original Git bindings and active staged index during checks. Never fetch at hook time.
+
+Remote Lefthook jobs are deterministic and file-scoped. Excluding `core.lefthook` skips its core jobs while
+retaining other selected components. Hooks contain no generative LLM/OCR review and no license policy hook. The
 existing staged `secret-scan` job in `core.lefthook` remains the only commit-level secret hook.
 
 ## Tool admission
@@ -273,8 +319,7 @@ enable it with `openspec config profile` and `openspec update`.
 No secrets belong in files, fixtures, examples, docs, logs or commits. Keep credentials only in environment variables
 and never print them. Tests and fixtures must run offline without network dependencies or secret material.
 
-Hooks stay offline against local config with no hook-time base fetch or generative review. Remote setup tasks acquire
-the selected ref explicitly and only with operator permission.
+Hooks stay offline against local config with no hook-time base fetch or generative review.
 
 Do not weaken gates, bypass checks or manipulate provenance. Do not modify consuming repositories (`vibe`, `gitlaw`,
 `skills` or others) from DevBase. Ask the operator before any mutating command, commit, push, tag, resolution/overwrite

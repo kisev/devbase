@@ -2,7 +2,7 @@
 
 **Language:** English | [Русский](../../ru/reference/manifest.md)
 
-`task dev:sync` writes `.devbase/manifest.json` and commits it with the managed files. Never hand-edit it.
+Review `.devbase/manifest.json` with the managed files after `task dev:sync`. Never hand-edit it.
 
 The manifest is the managed boundary and provenance record.
 
@@ -15,6 +15,9 @@ The manifest is the managed boundary and provenance record.
     "url": "https://github.com/kisev/devbase.git",
     "commit": "<full 40-char lowercase commit SHA>"
   },
+  "runtime_sha256": "<64 lowercase hexadecimal digits>",
+  "config_fingerprint": "<normalized config hash>",
+  "check_keys": ["core.sync-check", "core.lefthook-validate", "core.license-policy"],
   "base_fingerprint": "<content fingerprint over selected base inputs>",
   "base_revision": "<diagnostic git HEAD>",
   "profiles": ["core"],
@@ -60,10 +63,11 @@ Fields:
 - `base_revision` is the git HEAD of the DevBase source at sync time. It is diagnostic metadata only. Advancing git HEAD
   without changing base content does not change `base_fingerprint` and does not make a project stale.
 
-Selected license components record their managed license pack files under `.devbase/packs/licenses/`
-(`license_policy.py` and `license-policy.toml`) as managed destinations. The pack source
-`packs/licenses/LICENSE.tmpl` renders the root `LICENSE` managed destination and is not copied under
-`.devbase/packs/licenses/`.
+`runtime_sha256` binds the exact commit to sorted paths and hashes of the verified inputs, including both
+remote entrypoints, engine, hook adapter, selected templates, checks, tools and pack files. It contains
+64 lowercase hexadecimal digits. Schema 3 without this field is outdated.
+`license_policy.py` and `license-policy.toml` remain together in the external runtime.
+`packs/licenses/LICENSE.tmpl` renders the root `LICENSE` and is not copied under `.devbase/`.
 
 ## Schema compatibility and explicit upgrade
 
@@ -86,8 +90,10 @@ Consumers adopt DevBase with:
 
 This requires no local DevBase checkout, symlink or `source` path.
 
-Remote `dev:setup`/`dev:sync`/`dev:check` fetch the selected ref into a temporary directory or tool cache and pass
-`--devbase <checkout>` with `--remote`.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 - The default ref is `main`.
 - Release tags become normal after a release.
@@ -95,19 +101,10 @@ Remote `dev:setup`/`dev:sync`/`dev:check` fetch the selected ref into a temporar
 
 ### Check and sync behavior
 
-Remote sync records `config_fingerprint` (SHA-256 of normalized project config) and `check_keys` (selected
-check IDs). Run `task dev:sync` once to upgrade an older remote manifest. Floating checks use these inputs,
-the gate mapping and recorded file hashes. A changed `license.copyright_holder` requires sync even if upstream
-also changed. Tag and SHA checks compare against the exact checkout.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
-Before reporting `check` or `sync` results, the engine resolves the supplied base checkout (`source`, `--devbase DIR` or
-`DEVBASE_HOME`). It validates the source commit and recomputes `base_fingerprint` from selected base inputs in that
-checkout. It compares the result with the manifest.
-
-Under remote semantics, `dev:check` still fails closed on modified or missing managed files, gate errors, and malformed
-or outdated manifests. A newer upstream `main` commit is normal and does not fail the check by itself.
-
-Without remote semantics (pinned ref or explicit local checkout), `dev:check` reports
+`config_fingerprint` covers normalized settings. `check_keys` records selected checks. A mismatch can produce
 `STALE_BASE recorded <recorded> current <current>` with recorded and current fingerprints. Outdated provenance also fails
 closed. The command exits non-zero and never writes files.
 
@@ -135,11 +132,7 @@ the content fingerprint.
 Uncommitted local content is represented by `base_fingerprint` while `base_source.commit` remains the exact HEAD. A
 commit that changes only `HEAD` with unchanged content does not create `STALE_BASE`.
 
-The engine operates on the supplied checkout and does not fetch `base_source` itself. Remote tasks are the explicit
-local acquisition path. Hooks run offline against local config with lefthook's tool-managed remote config cache.
-
-An offline manifest-only check that validates the manifest without a local base checkout is rejected. It cannot detect
-base drift or recompute the fingerprint. Verification always needs a supplied checkout.
+An offline manifest-only check cannot detect base drift. Verification requires the runtime or verified source.
 
 ## CI source checkout contract
 

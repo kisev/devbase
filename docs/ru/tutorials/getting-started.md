@@ -11,8 +11,7 @@ DevBase, символическая ссылка или путь `source` не �
 ## Предварительные требования
 
 - Сетевой доступ к GitHub, когда удалённые задачи загружают выбранный ref DevBase (по умолчанию `main`), и `git`.
-- Python 3.12+ для инструмента DevBase (только стандартная библиотека). После настройки проект использует
-  управляемую копию `.devbase/devbase.py`.
+- Python 3.12+ (только стандартная библиотека).
 - `task` для контракта Taskfile и `lefthook` для локальных git-хуков.
 - Установленный набор инструментов из явных версий mise в `mise.toml`. См.
   [Установку инструментов](../how-to/install-toolchain.md) и [Справочник по инструментам](../reference/toolchain.md).
@@ -75,9 +74,7 @@ ty = []
 переопределение удалённой задачи для офлайн-тестов, fixtures и разработки DevBase, а не часть конфигурации проекта по
 умолчанию.
 
-Удалённые задачи получают выбранный ref во временном каталоге или кэше инструмента и передают
-`--devbase <checkout>` с удалённой семантикой в движок. `task dev:setup` создаёт `.devbase/config.toml` по умолчанию,
-если он отсутствует, а затем синхронизирует управляемые файлы.
+CI задаёт `DEVBASE_TASKFILE` до чтения файлов Task и передаёт `--devbase <checkout>` движку.
 
 Манифест использует `schema_version = 3` с
 `base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-character lowercase commit SHA>" }`.
@@ -85,9 +82,8 @@ URL — публичный HTTPS без токена. Для SHA-256 репоз�
 регистре. Теги релиза разрешаются в полный commit при sync, а движущиеся ссылки никогда не хранятся. Манифест также
 записывает `base_fingerprint` и диагностический `base_revision`.
 
-Поскольку ref по умолчанию — `main` (плавающий ref), более новый commit upstream ожидаем. Удалённый `dev:check` не
-падает только из-за продвижения upstream и по-прежнему сообщает об изменённых или отсутствующих управляемых файлах.
-Явный `task dev:sync` применяет обновления.
+`task --offline dev:check` пересчитывает `base_fingerprint`, состав проверок и ожидаемые файлы по проверенным
+данным. Обновления `main` применяет только `task dev:sync`. При расхождениях проверка завершается ошибкой.
 
 ### Конфигурация лицензий
 
@@ -223,7 +219,7 @@ version: '3'
 
 includes:
   devbase:
-    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
 
 tasks:
@@ -235,7 +231,7 @@ tasks:
   devbase-check:
     desc: Check DevBase managed files and gates for drift
     cmds:
-      - task dev:check
+      - task --offline dev:check
 
   lefthook-validate:
     desc: Validate lefthook configuration
@@ -243,102 +239,71 @@ tasks:
       - lefthook validate
 ```
 
-Task кэширует загруженный удалённый Taskfile в кэше задач проекта. Этот кэш управляется инструментом и не является
-принадлежащей проекту копией DevBase или коммитируемым файлом.
+Проект и подключаемый Taskfile содержат исполняемый код. Проверьте их перед подтверждением доверия или
+сменой контрольной суммы. Task загружает файл до проверки движка. Запускайте Task 3.55.0 с общим кешем
+последовательно. Не добавляйте кеши в Git.
 
-## 4. Добавьте удалённую конфигурацию lefthook
+## 4. Настройте Lefthook
 
-Проектный `lefthook.yml` ссылается на общую удалённую конфигурацию lefthook вместо локального фрагмента:
+Добавьте в `lefthook.yml` следующие настройки, сохранив задания проекта:
 
 ```yaml
-# Project-owned entrypoint. Shared jobs come from the DevBase remote config;
-# lefthook keeps its clone in its own git metadata cache.
+no_auto_install: true
 remotes:
   - git_url: https://github.com/kisev/devbase.git
     ref: main
-    configs:
-      - remote/lefthook.yml
+    configs: [remote/lefthook.yml]
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check
 ```
 
-Общие задания детерминированы и ограничены файлами. Перед запуском они проверяют выбранные компоненты проекта, поэтому
-инструменты невыбранных компонентов пропускаются, включая core-задания при исключении `core.lefthook`.
+Для тега релиза замените `main` в обоих примерах. Для привязки к коммиту укажите полный SHA в `ref`
+и в адресе Task по умолчанию: `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
 
-Генеративное LLM/OCR-ревью не выполняется в `pre-commit` или `pre-push`. Клон удалённой конфигурации lefthook — это
-управляемые инструментом git-метаданные, а не принадлежащий проекту файл.
+## 5. Установите и проверьте
 
-## 5. Выполните настройку и контракт Taskfile
-
-Для тега замените `main` в обоих примерах. Task 3.55 и Lefthook 2.3.3 клонируют Git-источники по ветке или тегу.
-Для коммита укажите `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` с полным SHA.
-После настройки используйте `extends: [.devbase/lefthook.yml]` вместо `remotes` для синхронизированных хуков.
-Проверьте источник при запросе доверия и данные лицензии, затем выполните `lefthook install` после настройки.
-
-Запустите `task dev:setup` из корня проекта. Он временно загружает выбранный ref DevBase, записывает конфигурацию по
-умолчанию при необходимости и синхронизирует выбранные управляемые файлы. Локальная копия, символическая ссылка или
-путь source не требуются.
-
-Затем используйте контракт Taskfile:
+В корне Git-проекта выполните:
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
-task dev:sync -- --resolve overwrite
-task dev:check
-task dev:gates
-task dev:measure
+task --offline dev:check
+task --offline dev:gates
+task --offline fast
 ```
 
-CLI за этими задачами:
+При первом запуске setup временно получает выбранную версию, создаёт недостающие настройки и гейты,
+синхронизирует управляемые файлы. В `.devbase/` остаются только `.devbase/config.toml`, `.devbase/gates.toml`
+и `.devbase/manifest.json`. Движок, проверки и пакеты хранятся во внешнем приватном кеше.
+Перед запуском DevBase сверяет его содержимое с `runtime_sha256`.
+Setup устанавливает хук Git pre-commit, который вызывает `task --offline dev:hook` даже для пустого коммита.
+До запуска заданий проекта хук проверяет движок и файл запуска Lefthook. Тот вызывает
+`task --offline dev:staged` с исходным индексом Git. При прямом запуске Lefthook защита действует
+для подготовленных файлов и не гарантирует проверку пустого коммита.
+
+После клонирования или потери кеша `task dev:setup` восстанавливает записанный коммит без правок отслеживаемых
+файлов. Перед `task dev:sync` просмотрите план через `task dev:sync -- --dry-run`. Sync обновляет файлы
+без переустановки хуков. Для старого пилотного проекта начните с [миграции](../how-to/update-base.md).
+
+`task dev:check` сообщает о расхождениях (`STALE_BASE` при изменении базы). `task dev:gates` проверяет гейты.
+`task dev:measure` выводит время выполнения в JSON. Неизвестные и невыбранные `dev:check-*` завершаются ошибкой.
+Движок сам не загружает `base_source`. Одного манифеста для проверки недостаточно.
+Манифесты с `schema_version = 1`, `schema_version = 2` или без контрольной суммы среды устарели (`outdated`).
+
+### Офлайн-проверка лицензий
+
+Task передаёт `DEVBASE_RUNTIME` дочерним процессам. Внутренние команды CLI:
 
 ```text
-python3 .devbase/devbase.py setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
-python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
 ```
 
-### Sync, check и measure
-
-`task dev:sync -- --dry-run` печатает запланированные изменения без записи.
-
-`task dev:sync` временно загружает выбранный ref. Он:
-
-- генерирует задачи `dev:check-<profile>-<id>` и задания lefthook по компонентам только для выбранных компонентов;
-- пишет только управляемые назначения;
-- создаёт настроенный MIT `LICENSE` через `core.license` и `dev:check-core-license-policy` через
-  `core.license-policy` из pack `packs/licenses/`;
-- записывает происхождение в `.devbase/manifest.json`.
-
-Манифест содержит `schema_version = 3`, выбранные `components`, `base_source` с публичным HTTPS URL и точным полным
-commit SHA, `base_fingerprint` на основе содержимого и диагностический `base_revision`. Теги разрешаются в полный
-commit при sync, а движущиеся ссылки никогда не хранятся.
-
-Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `base_source` устарели (`outdated`) и требуют явного
-`task dev:sync` для обновления. Неизвестные или неподдерживаемые версии падают fail-closed с указанием пути к
-манифесту и версии. Повторный sync с неизменными входами — no-op.
-
-`task dev:check` временно получает выбранную базу для удалённых проверок. В удалённой семантике более новый commit
-upstream `main` нормален и сам по себе не валит проверку. Изменённые или отсутствующие управляемые файлы, ошибки
-маппинга гейтов, устаревшие или неизвестные версии манифеста и диагностика по-прежнему падают fail-closed без записи.
-
-Для закреплённого ref или явной локальной копии `dev:check` сообщает `STALE_BASE` и устаревшее происхождение
-fail-closed. Он выходит ненулевым кодом при drift и никогда не изменяет файлы.
-
-Явный `task dev:sync` — проверенный процесс обновления, записывающий обновлённые управляемые файлы и происхождение.
-Закреплённый CI sync (`--devbase` без удалённой семантики) падает fail-closed до записи при несовпадении
-отпечатка/commit или дрейфе и требует чистого no-op.
-
-Офлайн-проверка только по манифесту (`offline manifest-only check`) без копии базы отклоняется, потому что не
-может обнаружить дрейф базы или пересчитать отпечаток.
-
-`task dev:measure` печатает длительности уровней и задач как JSON. Валидируйте гейты напрямую через
-`python3 .devbase/devbase.py gates --project .`.
-
-### Офлайн-политика лицензий
-
-Запускайте офлайн-политику лицензий через CLI pack:
+Запускайте выбранную проверку из корня проекта:
 
 ```bash
-python3 .devbase/packs/licenses/license_policy.py licenses --project .
+task --offline dev:check-core-license-policy
 ```
 
 Используйте `--format json` для вывода JSON. Команда не пишет файлы и печатает детерминированные отсортированные

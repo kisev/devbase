@@ -20,7 +20,7 @@ without editing the renderer.
 
 ```text
 python3 scripts/bootstrap.py list
-python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --year YEAR --devbase-source PATH --output DIR [--force]
+python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --year YEAR --output DIR [--force]
 ```
 
 `render TEMPLATE` collects `_common` first and overlays the selected template tree. Template files override same-named
@@ -31,10 +31,9 @@ The renderer accepts:
 - `@@PROJECT_NAME@@`;
 - `@@COPYRIGHT_HOLDER@@`;
 - `@@COPYRIGHT_YEAR@@`;
-- the legacy `@@DEVBASE_SOURCE@@` placeholder.
+- optional `@@DEVBASE_SOURCE@@` for custom templates via `--devbase-source`.
 
-`--devbase-source` remains a required renderer input. Generated templates use remote includes and store no local
-checkout source.
+Rendering needs no local checkout parameter. `task dev:setup` installs the offline Git preflight.
 
 Text templates are substituted as UTF-8. `.tmpl` suffixes are stripped from destination names. Binary files pass
 through unchanged.
@@ -46,7 +45,7 @@ Input validation fails closed before any write:
 - All four values must be non-empty single-line strings without control characters.
 - `--project` must match `[A-Za-z0-9][A-Za-z0-9._-]*`.
 - `--year` must be four digits.
-- `--holder` and `--devbase-source` must not contain double quotes or backslashes. This keeps rendered TOML and JSON
+- `--holder` must not contain double quotes or backslashes. This keeps rendered TOML and JSON
   valid.
 - Unknown or unresolved `@@...@@` tokens fail closed naming the token.
 
@@ -112,7 +111,8 @@ commit SHA is optional.
 - Uses the remote `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
   `configs: [remote/lefthook.yml]`.
 - Keeps hooks deterministic, file-scoped and offline against local config.
-- Keeps lefthook's remote config clone in tool-managed git metadata.
+- Sets `no_auto_install: true` and runs `task --offline dev:hook-check` before shared jobs.
+  Setup caches the verified launcher in Git metadata. CI uses `DEVBASE_TASKFILE` for the local include.
 - Adds no generative review.
 
 ### `mise.toml`
@@ -497,7 +497,7 @@ Both CI checks remain in `fast`, `pre-push` and `full`.
 
 `core.license-policy` runs only in `pre-push` and `full`, never in `fast`. It has no hook and remains the
 authoritative dependency license gate
-(`python3 .devbase/packs/licenses/license_policy.py licenses --project .`).
+(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 
 `deny.toml` matches the managed Rust template and is limited to `[bans]` and `[sources]` with no `[licenses]` or
 `[advisories]` rules. `core.license-policy` is not duplicated or weakened.

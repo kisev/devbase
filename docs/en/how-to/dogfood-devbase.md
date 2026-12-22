@@ -15,7 +15,7 @@ Active project config files in the repository root are **materialized managed fi
 
 - `.editorconfig`, `.ryl.toml`, `tombi.toml`, `.markdownlint-cli2.jsonc`, `.mdformat.toml`, `ruff.toml`, `ty.toml` and
   `LICENSE`;
-- managed files under `.devbase/`, including `.devbase/packs/licenses/`.
+- `.devbase/manifest.json`, `config.toml`, `gates.toml`.
 
 ## DevBase's own selection
 
@@ -54,7 +54,7 @@ DevBase dogfoods the explicit docs and python component set (`docs.*`, `python.r
 components, and the explicit docs/python component set is unchanged.
 
 Engine, check, pin and docs changes alter `base_fingerprint`. The explicit `task dev:sync` resync updates
-`.devbase/devbase.py`, `.devbase/manifest.json` and the selected managed outputs without changing the selected component
+`.devbase/manifest.json` and the selected managed outputs without changing the selected component
 set. See [Stack profiles and preferred dependencies](../reference/stacks.md) and the [CI reference](../reference/ci.md).
 
 ## License components and CI checks
@@ -69,14 +69,14 @@ field required or validated, and materializes the root `LICENSE`.
 
 The root `.devbase/gates.toml` maps `"core.license-policy" = "dev:check-core-license-policy"` in `required`, `pre-push`
 and `full` only (not `fast`). That check runs
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .` with no `pre-commit` hook.
+`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` with no `pre-commit` hook.
 
 It also maps the selected CI checks:
 
 - `"ci.actionlint" = "dev:check-ci-actionlint"`;
 - `"ci.zizmor" = "dev:check-ci-zizmor"`.
 
-Both generated tasks appear in `required`, `fast`, `pre-push` and `full`.
+Both runtime tasks appear in `required`, `fast`, `pre-push` and `full`.
 
 The source tree uses this selection to materialize:
 
@@ -93,7 +93,7 @@ To check the self-hosted state:
 task dev:sync -- --dry-run
 task dev:check
 task fast
-python3 .devbase/packs/licenses/license_policy.py licenses --project .
+task --offline dev:check-core-license-policy
 ```
 
 `task dev:sync -- --dry-run` must be a no-op and `task dev:check` must pass when managed files match the source
@@ -126,9 +126,11 @@ Remote consumers use:
 - the remote lefthook `remotes` config (`configs: [remote/lefthook.yml]`);
 - `task dev:setup`.
 
-`task dev:setup` obtains the selected ref temporarily with no local DevBase checkout, symlink or source path. Remote
-tasks pass `--remote`. The engine operates on a supplied checkout and does not fetch `base_source` itself. Hooks run
-offline with tool-managed remote include caches.
+Consumers need no local DevBase checkout.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_source` are outdated and require explicit
 `task dev:sync` to upgrade. Unknown or unsupported versions fail closed naming the manifest path and version.

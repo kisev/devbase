@@ -39,7 +39,7 @@ checks, hook jobs or managed files.
 ## 2. Map mandatory CI checks and pin tools
 
 Both CI checks declare `fast` and `full` tiers and are mandatory selected-component checks with no bypass. Map them under
-`[profile_checks]` to the generated tasks and keep the mapped tasks in `full`; generated bootstrap gates and DevBase
+`[profile_checks]` to the runtime tasks and keep the mapped tasks in `full`; generated bootstrap gates and DevBase
 dogfooding also place both tasks in `fast`. Generic gate validation enforces the mapping and `full` membership, not
 separate membership in non-full tiers; keep `core.license-policy` in `pre-push`/`full` only:
 
@@ -190,13 +190,13 @@ workflows are `workflow_call` only, use least-privilege permissions, concurrency
 `https://github.com/kisev/devbase.git` and full 40/64-character lowercase commit, checks out that exact commit into a
 cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes `--devbase <checkout>` to `dev:check` and
 `dev:sync`. Pinned CI sync is a clean no-op (`No changes`) or fails closed before writes on commit/fingerprint mismatch
-or drift. Remote setup tasks acquire the selected ref explicitly; the engine operates on a supplied checkout without
-fetching `base_source` itself, and hooks run offline against local config with lefthook's tool-managed remote config
-cache.
+or drift. Require `runtime_sha256` and a clean checkout. Before Task loads, set `DEVBASE_SOURCE` to the verified
+directory and `DEVBASE_TASKFILE` to its absolute `remote/taskfile.yml` path. Use the engine from that checkout.
+See the [CI reference](../reference/ci.md) for the exact commands.
 
 ## 4. Wire optional security and docs-site workflows
 
-`devbase-security.yml` requires the optional security profile and its generated tasks `dev:check-security-secrets`
+`devbase-security.yml` requires the optional security profile and its runtime tasks `dev:check-security-secrets`
 (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy `0.77.0`) from the separate security pack. Select
 the profile, sync, and ensure the project-owned caller invokes the security workflow; when the tasks are missing the
 workflow fails closed with a prerequisite message. Its separate online step provisions the Trivy database into

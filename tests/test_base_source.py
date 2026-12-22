@@ -141,6 +141,8 @@ class BaseSourceTests(unittest.TestCase):
         source = Path(tempfile.mkdtemp(prefix="source-", dir=self.base))
         (source / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
+        shutil.copyfile(REPO / "scripts/devbase_hooks.py", source / "scripts/devbase_hooks.py")
+        shutil.copytree(REPO / "remote", source / "remote")
         for relative, content in SOURCE_TEXT_FILES.items():
             path = source / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -196,6 +198,8 @@ class BaseSourceTests(unittest.TestCase):
             self.make_config(str(source) if source_value is None else source_value),
             project / ".devbase" / "config.toml",
         )
+        checks = DEVBASE.load_profile_checks(source, None, self.make_config(str(source)))
+        (project / DEVBASE.GATES_REL).write_text(DEVBASE._default_gates(checks))
         return project
 
     def run_cli(
@@ -780,7 +784,7 @@ class BaseSourceTests(unittest.TestCase):
         self._git(source, "remote", "add", "origin", BASE_SOURCE_URL)
         project = self.make_project(source)
         self.sync_local(project)
-        lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+        lefthook = DEVBASE.render_hooks(source, ["core.lefthook"])
         for forbidden in (
             "base_source",
             "git fetch",

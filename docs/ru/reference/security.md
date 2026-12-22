@@ -34,11 +34,9 @@ exclude_components = []
 | `security.secrets` | `secrets` / `security.secrets` | `dev:check-security-secrets` | `gitleaks = "8.30.1"` (MIT) | `gitleaks dir . --redact --no-banner --exit-code 1` | только `full` | нет |
 | `security.vulnerabilities` | `vulnerabilities` / `security.vulnerabilities` | `dev:check-security-vulnerabilities` | `trivy = "0.77.0"` (Apache-2.0) | `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .` | только `full` | нет |
 
-Обе проверки только для `full`: они отсутствуют в `fast` и `pre-push` и не имеют хука `pre-commit`. `sync` рендерит
-только проверки выбранных компонентов как задачи `dev:check-<profile>-<id>` в `.devbase/taskfile.yml`; при выборе
-security-компонентов создаются точные задачи `dev:check-security-secrets` и
-`dev:check-security-vulnerabilities`, а `[profile_checks]` должен сопоставить ключ проверки каждого выбранного
-компонента с его задачей в `full`:
+Обе проверки только для `full`: они отсутствуют в `fast` и `pre-push` и не имеют хука `pre-commit`.
+При запуске доступны только выбранные `dev:check-<profile>-<id>`. Сопоставьте ключ каждой выбранной проверки
+в `[profile_checks]` с её задачей в `full`:
 
 ```toml
 full = [
@@ -69,7 +67,7 @@ profiles = ["core", "security"]
 exclude_components = ["security.secrets"]
 ```
 
-Исключение security-компонента через `exclude_components` удаляет только его сгенерированную задачу, компонент
+Исключение security-компонента через `exclude_components` удаляет только его задачу проверки, компонент
 манифеста и требование гейта. Другой security-компонент остаётся выбранным и обязательным, а выбранные проверки core и
 политики лицензий остаются сопоставленными и обязательными. Выбор, исключение или сбой security-компонента никогда не
 удаляет и не обходит `core.license-policy`, когда он выбран.

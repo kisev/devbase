@@ -15,7 +15,7 @@ task dev:measure
 CLI за задачей:
 
 ```text
-python3 .devbase/devbase.py measure --project .
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" measure --project .
 ```
 
 Каждый уровень содержит `tier`, `duration_ms` и `tasks` с `task`, `duration_ms` и `exit_code`. Используйте одну и ту же

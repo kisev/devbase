@@ -28,14 +28,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          selected="$(python3 - <<'PY'
+          selected="$(python3 -I -B - <<'PY'
           import json
           from pathlib import Path
 
-          components = json.loads(Path(".devbase/manifest.json").read_text())["components"]
-          if not isinstance(components, list):
-              raise SystemExit("Invalid DevBase manifest components")
-          print("yes" if "security.vulnerabilities" in components else "no")
+          manifest = json.loads(Path(".devbase/manifest.json").read_text())
+          components, keys = manifest["components"], manifest["check_keys"]
+          if not isinstance(components, list) or not isinstance(keys, list):
+              raise SystemExit("Invalid DevBase manifest selection")
+          key = "security.vulnerabilities"
+          if (key in components) != (key in keys):
+              raise SystemExit("Inconsistent DevBase vulnerability check selection")
+          print("yes" if key in components else "no")
           PY
           )"
           if [ "$selected" = yes ]; then
@@ -48,17 +52,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          task full
+          task --offline full
       - name: Check managed files against recorded base
         shell: bash
         run: |
           set -euo pipefail
-          task dev:check
+          task --offline dev:check
       - name: Measure verification tiers
         shell: bash
         run: |
           set -euo pipefail
-          task --silent dev:measure > devbase-measure.json
+          task --offline --silent dev:measure > devbase-measure.json
       - name: Upload tier measurements
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

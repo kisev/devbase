@@ -16,7 +16,7 @@ DevBase использует собственную модель компоне�
 
 - `.editorconfig`, `.ryl.toml`, `tombi.toml`, `.markdownlint-cli2.jsonc`, `.mdformat.toml`, `ruff.toml`, `ty.toml` и
   `LICENSE`;
-- управляемые файлы в `.devbase/`, включая `.devbase/packs/licenses/`.
+- `.devbase/manifest.json`, `config.toml`, `gates.toml`.
 
 Sync записывает их материализованными управляемыми файлами, перечисленными в `.devbase/manifest.json`.
 
@@ -58,7 +58,7 @@ DevBase использует dogfooding явного набора компоне
 или shell-компоненты, и явный набор компонентов docs/python остаётся неизменным.
 
 Изменения движка, проверок, пинов и документации меняют `base_fingerprint`. Явный resync через `task dev:sync`
-обновляет `.devbase/devbase.py`, `.devbase/manifest.json` и выбранные управляемые выходы без изменения выбранного
+обновляет `.devbase/manifest.json` и выбранные управляемые выходы без изменения выбранного
 набора компонентов. См. [Стековые профили и предпочтительные зависимости](../reference/stacks.md) и
 [Справочник CI](../reference/ci.md).
 
@@ -75,7 +75,8 @@ Core не содержит лицензионной логики. Он ренд�
 
 Корневой `.devbase/gates.toml` сопоставляет
 `"core.license-policy" = "dev:check-core-license-policy"` в `required`, `pre-push` и `full` только (не в `fast`). Эта
-проверка запускает `python3 .devbase/packs/licenses/license_policy.py licenses --project .` без хука `pre-commit`.
+проверка запускает `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+без хука `pre-commit`.
 
 Он также сопоставляет выбранные проверки CI:
 
@@ -99,7 +100,7 @@ Core не содержит лицензионной логики. Он ренд�
 task dev:sync -- --dry-run
 task dev:check
 task fast
-python3 .devbase/packs/licenses/license_policy.py licenses --project .
+task --offline dev:check-core-license-policy
 ```
 
 `task dev:sync -- --dry-run` должен быть no-op, а `task dev:check` должен проходить, когда управляемые файлы совпадают
@@ -132,9 +133,11 @@ fail-closed до записи, если commit, отпечаток и дерев
 - удалённую конфигурацию `remotes` lefthook (`configs: [remote/lefthook.yml]`);
 - `task dev:setup`.
 
-`task dev:setup` временно получает выбранный ref без локальной копии DevBase, символической ссылки или пути source.
-Удалённые задачи передают `--remote`. Движок работает с переданной копией и сам не загружает `base_source`. Хуки
-работают офлайн с управляемым инструментом кэшем удалённых include.
+Потребителям не нужна локальная копия DevBase.
+`task dev:setup` настраивает новый проект, а в существующем клоне восстанавливает `base_source.commit`.
+Эта команда устанавливает офлайн-хук Git. Закреплённую версию обновляет только `task dev:sync`.
+Движок использует проверенные локальные файлы и сам не загружает `base_source`.
+CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
 
 Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `base_source` устарели и требуют явного
 `task dev:sync` для обновления. Неизвестные или неподдерживаемые версии падают fail-closed с указанием пути к манифесту

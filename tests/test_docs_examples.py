@@ -11,6 +11,13 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
+PACK_COMMAND = (
+    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
+)
+PACK_USAGE = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]'
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "devbase.py"
 README = ROOT / "README.md"
@@ -505,7 +512,14 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
             self.assertIn("ref: main", lefthook)
             self.assertIn("configs:", lefthook)
-            self.assertIn("- remote/lefthook.yml", lefthook)
+            self.assertIn("configs: [remote/lefthook.yml]", lefthook)
+            self.assertIn("no_auto_install: true", lefthook)
+            self.assertIn("name: devbase-guard", lefthook)
+            self.assertIn("run: task --offline dev:hook-check", lefthook)
+            self.assertIn("taskfile: '{{.DEVBASE_TASKFILE | default \"", taskfile)
+            self.assertIn("task --offline dev:check", taskfile)
+            self.assertIn("task --offline dev:staged", text)
+            self.assertNotIn("lefthook install", text)
             self.assertNotIn("extends:", lefthook)
             self.assertIn("task dev:setup", text)
             self.assertIn("task dev:sync -- --dry-run", text)
@@ -513,7 +527,7 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertIn("task dev:check", text)
             self.assertIn("task dev:gates", text)
             self.assertIn("task dev:measure", text)
-            self.assertIn("python3 .devbase/devbase.py setup|sync|check|measure|gates", text)
+            self.assertIn('scripts/devbase.py" setup|sync|check|measure|gates', text)
             self.assertIn("--remote", text)
             self.assertNotIn("python3 ../devbase/scripts/devbase.py", text)
             self.assertNotIn('source = "../devbase"', text)
@@ -532,10 +546,8 @@ class DocumentationContentTest(unittest.TestCase):
                 self.assertIn(
                     needle, text, f"remote adoption needle {needle!r} missing from tutorial"
                 )
-            self.assertIn(
-                "python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]",
-                text,
-            )
+            self.assertIn(PACK_USAGE, text)
+            self.assertIn("task --offline dev:check-core-license-policy", text)
             self.assertNotIn("license_policy.py licenses [--project DIR] [--devbase DIR]", text)
             self.assertIn("--project DIR", text)
             self.assertIn("--devbase DIR", text)
@@ -703,9 +715,7 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertIn("dev:check-docs-ryl-format", text)
             self.assertIn("dev:check-python-ty", text)
             self.assertIn("packs/licenses/license_policy.py", text)
-            self.assertIn(
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .", text
-            )
+            self.assertIn(PACK_COMMAND, text)
             self.assertNotIn("node.prettier", text)
             self.assertNotIn("npm:prettier", text)
             self.assertNotIn("pypi:mypy", text)
@@ -844,9 +854,9 @@ class DocumentationContentTest(unittest.TestCase):
         cli_page = read(EN / "reference" / "cli.md")
         for needle in (
             "sync|check|measure|gates",
-            "packs/licenses/license_policy.py licenses",
+            PACK_COMMAND,
             "licenses [--project DIR] [--policy PATH] [--format text|json]",
-            "python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]",
+            PACK_USAGE,
             "--project DIR",
             "--policy PATH",
             "--devbase DIR",
@@ -869,7 +879,7 @@ class DocumentationContentTest(unittest.TestCase):
             "writes the updated managed files",
             "base_fingerprint",
             "base_revision",
-            "recorded and current fingerprints",
+            "STALE_BASE recorded <recorded> current <current>",
             "offline manifest-only check",
             "detect base drift",
             "recomputes",
@@ -920,7 +930,7 @@ class DocumentationContentTest(unittest.TestCase):
             "core.license-policy",
             "dev:check-core-license-policy",
             "packs/licenses/license_policy.py",
-            "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+            PACK_COMMAND,
             "not `fast`",
             "pre-commit",
             "license-policy",
@@ -979,7 +989,7 @@ class DocumentationContentTest(unittest.TestCase):
             "remote/lefthook.yml",
             "task dev:setup",
             "no local DevBase checkout",
-            "--remote",
+            "runtime_sha256",
             "does not fetch `base_source`",
             "no token",
             "ci.github",
@@ -1117,7 +1127,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "deny-weak",
                 "unknown",
                 "packs/licenses/license_policy.py",
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                PACK_COMMAND,
                 "--format text|json",
                 "--policy PATH",
                 "license-policy.toml",
@@ -1176,7 +1186,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "uv sync",
                 "cargo fetch --locked",
                 "dev:check-core-license-policy",
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                PACK_COMMAND,
                 "--format json",
                 "unsupported dependency manifest:",
                 "dependency inventory is empty for manifest:",
@@ -1213,7 +1223,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "dev:check-core-license-policy",
                 "[license.policy]",
                 "packs/licenses/license_policy.py",
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                PACK_COMMAND,
                 "uv sync",
                 "cargo fetch --locked",
                 "unsupported dependency manifest:",
@@ -1249,7 +1259,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "base_fingerprint",
                 "base_revision",
                 "outdated",
-                "offline manifest-only check",
+                "runtime_sha256",
                 "cache/temp",
                 "--devbase <checkout>",
                 "task dev:setup",
@@ -1262,11 +1272,8 @@ class DocumentationContentTest(unittest.TestCase):
                 self.assertIn(
                     needle, flat(text.lower()), f"{needle!r} missing from localized tutorial"
                 )
-            self.assertIn(
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
-                text,
-                "tutorial must document the license pack CLI",
-            )
+            self.assertIn("task --offline dev:check-core-license-policy", text)
+            self.assertIn(PACK_USAGE, text)
             self.assertNotIn("python3 .devbase/devbase.py licenses", text)
             self.assertNotIn('source = "../devbase"', text)
             self.assertNotIn("python3 ../devbase/scripts/devbase.py", text)
@@ -1287,7 +1294,7 @@ class DocumentationContentTest(unittest.TestCase):
             "full commit SHA",
             "no local",
             "tool-managed",
-            "floating",
+            "runtime_sha256",
             "configs:",
         ):
             self.assertIn(needle, flat(read(GETTING_STARTED)), f"{needle!r} missing from tutorial")
@@ -1406,7 +1413,7 @@ class DocumentationContentTest(unittest.TestCase):
             "../reference/baseline.md",
             "packs/licenses/",
             "license_policy.py",
-            "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+            PACK_COMMAND,
             "Archive `devbase-foundation` first",
             "Archive `license-policy` only after",
             "Archive `base-source` only after",
@@ -1422,7 +1429,7 @@ class DocumentationContentTest(unittest.TestCase):
             "outdated",
             "offline manifest-only check",
             "recomputes `base_fingerprint`",
-            "recorded and current fingerprints",
+            "STALE_BASE recorded <fingerprint> current <fingerprint>",
             'source = "."',
             "cache/temp",
             "--devbase <checkout>",
@@ -2120,7 +2127,7 @@ class DocumentationContentTest(unittest.TestCase):
             "--project",
             "--holder",
             "--year",
-            "--devbase-source",
+            "DEVBASE_TASKFILE",
             "--output",
             "--force",
             "@@PROJECT_NAME@@",
@@ -2249,7 +2256,6 @@ class DocumentationContentTest(unittest.TestCase):
             "--project example-python",
             "--holder",
             "--year",
-            "--devbase-source ../devbase",
             "--output ../example-python",
         )
         self.assertIn("--project example-python", render_block)
@@ -2271,7 +2277,6 @@ class DocumentationContentTest(unittest.TestCase):
             "--project example-tauri",
             "--holder",
             "--year",
-            "--devbase-source ../devbase",
             "--output ../example-tauri",
         )
         self.assertIn("--project example-tauri", tauri_render_block)
@@ -2290,7 +2295,6 @@ class DocumentationContentTest(unittest.TestCase):
             "python3 scripts/bootstrap.py list",
             "scripts/bootstrap.py render python",
             "--project example-python",
-            "--devbase-source ../devbase",
             "--output ../example-python",
             "cd ../example-python",
             "task dev:setup",
@@ -2937,7 +2941,6 @@ class DocumentationContentTest(unittest.TestCase):
             "--project example-docs",
             "--holder",
             "--year",
-            "--devbase-source ../devbase",
             "--output ../example-docs",
         )
         self.assertIn("scripts/bootstrap.py render docs-site", render_block)
@@ -3211,10 +3214,7 @@ class DocumentationContentTest(unittest.TestCase):
                 self.assertNotIn(stale, ru_flat, f"stale claim {stale!r} in RU {relative}")
 
     def test_license_pack_cli_and_base_source_docs_match_actual_behavior(self):
-        usage = (
-            "python3 .devbase/packs/licenses/license_policy.py licenses "
-            "[--project DIR] [--policy PATH] [--format text|json]"
-        )
+        usage = PACK_USAGE
         wrong_usage = "license_policy.py licenses [--project DIR] [--devbase DIR]"
         for relative in (
             "reference/cli.md",
@@ -3242,7 +3242,7 @@ class DocumentationContentTest(unittest.TestCase):
         manifest_ru = flat(read(RU / "reference" / "manifest.md"))
         for text in (manifest_en, manifest_ru):
             for needle in (
-                ".devbase/packs/licenses/",
+                "runtime_sha256",
                 "license_policy.py",
                 "license-policy.toml",
                 "packs/licenses/LICENSE.tmpl",
@@ -3364,7 +3364,7 @@ class DocumentationContentTest(unittest.TestCase):
             "remote/lefthook.yml",
             "flatten: true",
             "no local devbase checkout",
-            "--remote",
+            "devbase_taskfile",
             "does not fetch `base_source`",
         )
         pages = (
@@ -3805,7 +3805,7 @@ class DocumentationContentTest(unittest.TestCase):
             "core.license-policy",
             "packs/licenses/",
             "license_policy.py",
-            "packs/licenses/license_policy.py licenses --project .",
+            PACK_COMMAND,
             "pre-push",
             "fast",
             "Conventional Commits 1.0.0",
@@ -4501,7 +4501,7 @@ class DocumentationContentTest(unittest.TestCase):
             "remain authoritative and unchanged",
             "single scanner pin",
             "do not run license scans",
-            "removes only that component's generated task",
+            "removes only that component's runtime task",
             "no pin is added or changed",
         ):
             self.assertIn(needle, en_flat, f"{needle!r} missing from EN security reference")
@@ -4518,7 +4518,7 @@ class DocumentationContentTest(unittest.TestCase):
             "остаются авторитетными и не меняются",
             "единственный пин сканера",
             "не запускают сканирование лицензий",
-            "сгенерированную задачу",
+            "задачу проверки",
             "новые пины не добавляются и не меняются",
         ):
             self.assertIn(needle, ru_flat, f"{needle!r} missing from RU security reference")
@@ -4750,12 +4750,8 @@ class DocumentedExampleTest(unittest.TestCase):
         )
         self.assertIn("task dev:setup", tutorial)
         self.assertNotIn('source = "../devbase"', self.config_toml)
-        # Keep the documented remote snippet verbatim in the doc assertions, and run Task
-        # wrappers offline against the synced fragment using the local base override below.
-        self.taskfile_yml = self.taskfile_doc_yml.replace(
-            "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
-            ".devbase/taskfile.yml",
-        )
+        # Exercise the documented CI override without rewriting the native include.
+        self.taskfile_yml = self.taskfile_doc_yml
 
         (self.project / ".devbase").mkdir()
         (self.project / "src").mkdir()
@@ -4816,7 +4812,12 @@ class DocumentedExampleTest(unittest.TestCase):
         )
         self.env["DEVBASE_NETWORK_MARKER"] = str(self.network_marker)
         # Simulate the documented temporary base acquisition with a supplied local checkout; no network.
+        self.env.pop("CI", None)
         self.env["DEVBASE_HOME"] = str(self.devbases)
+        self.env["DEVBASE_SOURCE"] = str(self.devbases)
+        self.env["DEVBASE_TASKFILE"] = str(self.devbases / "remote/taskfile.yml")
+        self.env["XDG_CACHE_HOME"] = str(base / "cache")
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
         # Keep tool caches outside the fixture tree so measure/check snapshots observe only project files.
         self.env["TY_CACHE_DIR"] = str(base / "ty-cache")
         self.env["RUFF_CACHE_DIR"] = str(base / "ruff-cache")
@@ -4878,23 +4879,46 @@ class DocumentedExampleTest(unittest.TestCase):
         return self.run_command(command, expect=expect)
 
     def run_project_cli(self, *args, expect=0):
-        # Documented post-sync CLI path inside a consuming project.
-        self.assertTrue(
-            (self.project / ".devbase" / "devbase.py").is_file(),
-            "synced .devbase/devbase.py is missing",
-        )
-        command = [sys.executable, ".devbase/devbase.py", *args, "--project", "."]
+        command = [sys.executable, "-I", "-B", str(SCRIPT), *args, "--project", "."]
         return self.run_command(command, expect=expect)
 
     def run_pack_cli(self, *args, expect=0):
-        pack = self.project / ".devbase" / "packs" / "licenses" / "license_policy.py"
-        self.assertTrue(pack.is_file(), "synced license pack CLI is missing")
-        command = [sys.executable, str(pack), *args, "--project", "."]
+        pack = self.runtime(self.project) / "packs/licenses/license_policy.py"
+        self.assertTrue(pack.is_file(), "verified license pack CLI is missing")
+        command = [sys.executable, "-I", "-B", str(pack), *args, "--project", "."]
         return self.run_command(command, expect=expect)
 
+    def runtime(self, project):
+        state = project / ".devbase"
+        self.assertEqual(
+            {path.name for path in state.iterdir()},
+            {"config.toml", "gates.toml", "manifest.json"},
+        )
+        manifest = json.loads(read(state / "manifest.json"))
+        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        runtime = (
+            Path(self.env["XDG_CACHE_HOME"])
+            / "devbase"
+            / manifest["base_source"]["commit"]
+            / manifest["runtime_sha256"]
+        )
+        for name in ("license_policy.py", "license-policy.toml"):
+            self.assertEqual(
+                (runtime / "packs/licenses" / name).read_bytes(),
+                (ROOT / "packs/licenses" / name).read_bytes(),
+            )
+        return runtime
+
+    def selected_checks(self, project, manifest):
+        config = tomllib.loads(read(project / ".devbase/config.toml"))
+        checks = devbase.load_profile_checks(self.runtime(project), None, config)
+        self.assertEqual([check.key for check in checks], manifest["check_keys"])
+        commands = {check.task_name: check.command for check in checks}
+        self.assertEqual(commands["dev:check-core-license-policy"], PACK_COMMAND)
+        return commands
+
     def run_task(self, *args, expect=0):
-        command = ["task", *args]
-        return self.run_command(command, expect=expect)
+        return self.run_command(["task", "--offline", *args], expect=expect)
 
     def assert_project_owned_untouched(self, expected_snapshot):
         for relative, content in expected_snapshot.items():
@@ -5043,8 +5067,7 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertEqual(manifest.get("profiles"), ["core"])
         self.assertEqual(set(manifest.get("components", [])), EXPECTED_COMPONENTS)
 
-        self.assertTrue((self.project / ".devbase" / "taskfile.yml").is_file())
-        self.assertTrue((self.project / ".devbase" / "lefthook.yml").is_file())
+        runtime = self.runtime(self.project)
 
         destinations = manifest_destinations(manifest)
         self.assertGreaterEqual(
@@ -5053,11 +5076,8 @@ class DocumentedExampleTest(unittest.TestCase):
         for destination in destinations:
             path = self.project / destination
             self.assertTrue(path.is_file(), f"managed file from manifest is missing: {destination}")
-        self.assertIn(".devbase/taskfile.yml", destinations)
-        self.assertIn(".devbase/lefthook.yml", destinations)
+        self.assertFalse(any(path.startswith(".devbase/") for path in destinations))
         self.assertIn(".editorconfig", destinations)
-        self.assertIn(".devbase/packs/licenses/license_policy.py", destinations)
-        self.assertIn(".devbase/packs/licenses/license-policy.toml", destinations)
         self.assertIn("LICENSE", destinations)
         license_text = (self.project / "LICENSE").read_text(encoding="utf-8")
         self.assertIn("MIT License", license_text)
@@ -5079,34 +5099,18 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertIn("3.12", ty_config_text)
         self.assertTrue(bootstrap.stdout.strip() or bootstrap.stderr.strip())
 
-        # Sync generates dev:check-<profile>-<id> tasks for every selected component check only.
-        taskfile_text = (self.project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        gates = self._gates_data()
-        profile_checks = gates.get("profile_checks", {})
-        self.assertEqual(profile_checks, EXPECTED_PROFILE_CHECKS)
+        commands = self.selected_checks(self.project, manifest)
+        self.assertEqual(self._gates_data()["profile_checks"], EXPECTED_PROFILE_CHECKS)
+        self.assertEqual(set(manifest["check_keys"]), set(EXPECTED_PROFILE_CHECKS))
         for mapped in EXPECTED_PROFILE_CHECKS.values():
             if mapped.startswith("dev:check-"):
-                self.assertIn(
-                    f"  {mapped}:\n", taskfile_text, f"generated task missing after sync: {mapped}"
-                )
-        self.assertIn(
-            "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
-            taskfile_text,
-        )
-        self.assertNotIn("python3 .devbase/devbase.py licenses", taskfile_text)
-        for removed_command in ("gitleaks dir .", "trivy fs --scanners vuln"):
-            self.assertNotIn(removed_command, taskfile_text)
-        self.assertNotIn("dev:check-shell-", taskfile_text)
-        self.assertIn("ryl check .", taskfile_text)
-        self.assertIn("ryl format --check .", taskfile_text)
-        self.assertNotIn("yamllint", taskfile_text)
-        self.assertIn("ruff check .", taskfile_text)
-        self.assertIn("ty check .", taskfile_text)
-        self.assertNotIn("dev:check-python-mypy", taskfile_text)
-        self.assertNotIn("dev:check-core-secrets", taskfile_text)
-        self.assertNotIn("dev:check-core-vulnerabilities", taskfile_text)
-        self.assertNotIn("dev:check-ci-", taskfile_text)
-        lefthook_text = (self.project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+                self.assertIn(mapped, commands)
+        for command in ("ryl check .", "ryl format --check .", "ruff check .", "ty check ."):
+            self.assertIn(command, commands.values())
+        for removed in ("gitleaks dir .", "trivy fs --scanners vuln", "yamllint"):
+            self.assertNotIn(removed, "\n".join(commands.values()))
+        self.run_task("dev:check-shell-shfmt", expect=1)
+        lefthook_text = devbase.render_hooks(runtime, manifest["components"])
         self.assertNotIn("name: license-policy", lefthook_text)
         self.assertNotIn("devbase.py licenses", lefthook_text)
         self.assertIn("secret-scan", lefthook_text)
@@ -5121,7 +5125,7 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assert_project_owned_untouched(expected_owned)
         synced_bytes = tree_snapshot(self.project)
 
-        # Documented dry-run writes nothing, both through Task argument forwarding and the synced CLI.
+        # Documented dry-run writes nothing through Task or the supplied checkout.
         dry_run = self.run_task("dev:sync", "--", "--dry-run")
         self.assertTrue(dry_run.stdout.strip() or dry_run.stderr.strip())
         after_dry_run = tree_snapshot(self.project)
@@ -5134,7 +5138,7 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertEqual(
             tree_snapshot(self.project),
             synced_bytes,
-            ".devbase/devbase.py sync --dry-run modified the project tree",
+            "scripts/devbase.py sync --dry-run modified the project tree",
         )
 
         # Repeated sync is a no-op.
@@ -5185,7 +5189,7 @@ class DocumentedExampleTest(unittest.TestCase):
                     f"measured task failed: {task}\nSTDOUT:\n{measure.stdout}\nSTDERR:\n{measure.stderr}",
                 )
 
-        # Gate mapping from the documented fixture is valid through the synced CLI.
+        # Validate the documented gate mapping through the supplied checkout.
         valid_gates = self.run_project_cli("gates")
         self.assertTrue(valid_gates.stdout.strip() or valid_gates.stderr.strip())
         self.assert_project_owned_untouched(expected_owned)
@@ -5197,7 +5201,7 @@ class DocumentedExampleTest(unittest.TestCase):
         )
         destinations = manifest_destinations(manifest)
         self.assertTrue(destinations, f"manifest has no destinations: {manifest}")
-        # Pick a managed profile config outside .devbase/ so Task and .devbase/devbase.py stay runnable.
+        # Pick an ordinary managed destination to exercise conflict protection.
         candidates = [
             destination for destination in destinations if not destination.startswith(".devbase/")
         ]
@@ -5350,7 +5354,7 @@ class DocumentedExampleTest(unittest.TestCase):
 
     def test_dirty_source_content_changes_fingerprint_and_requires_sync(self):
         source_copy = self.base / "devbase-source"
-        for relative in ("scripts", "stacks", "templates", "core", "packs"):
+        for relative in ("scripts", "stacks", "templates", "core", "packs", "remote"):
             shutil.copytree(ROOT / relative, source_copy / relative)
         subprocess.run(["git", "init", "-q"], cwd=source_copy, check=True)
         subprocess.run(
@@ -5370,6 +5374,8 @@ class DocumentedExampleTest(unittest.TestCase):
         def run_with_copy(*args, expect=0):
             env = dict(self.env)
             env["DEVBASE_HOME"] = str(source_copy)
+            env["DEVBASE_SOURCE"] = str(source_copy)
+            env["DEVBASE_TASKFILE"] = str(source_copy / "remote/taskfile.yml")
             command = [
                 sys.executable,
                 str(SCRIPT),
@@ -5522,7 +5528,16 @@ class DocumentedExampleTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = subprocess.run(
-            [sys.executable, str(SCRIPT), "sync", "--project", "."],
+            [
+                sys.executable,
+                str(SCRIPT),
+                "sync",
+                "--project",
+                ".",
+                "--devbase",
+                str(ROOT),
+                "--remote",
+            ],
             cwd=single,
             env=self.env,
             capture_output=True,
@@ -5553,8 +5568,7 @@ class DocumentedExampleTest(unittest.TestCase):
         destinations = manifest_destinations(manifest)
         self.assertIn("LICENSE", destinations)
         self.assertIn(".ryl.toml", destinations)
-        self.assertIn(".devbase/packs/licenses/license_policy.py", destinations)
-        self.assertIn(".devbase/packs/licenses/license-policy.toml", destinations)
+        self.assertFalse(any(path.startswith(".devbase/") for path in destinations))
         license_text = (single / "LICENSE").read_text(encoding="utf-8")
         self.assertIn("MIT License", license_text)
         self.assertIn("Copyright (c) 2026 Example Organization", license_text)
@@ -5568,26 +5582,18 @@ class DocumentedExampleTest(unittest.TestCase):
         ):
             self.assertNotIn(absent, destinations)
             self.assertFalse((single / absent).exists(), f"unselected artifact leaked: {absent}")
-        taskfile_text = (single / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("  dev:check-core-license-policy:\n", taskfile_text)
-        self.assertIn("  dev:check-docs-ryl-check:\n", taskfile_text)
-        self.assertIn("  dev:check-docs-ryl-format:\n", taskfile_text)
-        self.assertIn(
-            "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
-            taskfile_text,
+        commands = self.selected_checks(single, manifest)
+        self.assertEqual(
+            set(commands),
+            {
+                "dev:check-core-sync-check",
+                "dev:check-core-lefthook-validate",
+                "dev:check-core-license-policy",
+                "dev:check-docs-ryl-check",
+                "dev:check-docs-ryl-format",
+            },
         )
-        self.assertNotIn("python3 .devbase/devbase.py licenses", taskfile_text)
-        for absent_task in (
-            "dev:check-core-secrets",
-            "dev:check-core-vulnerabilities",
-            "dev:check-docs-tombi",
-            "dev:check-docs-markdownlint",
-            "dev:check-docs-mdformat",
-            "dev:check-python-",
-            "dev:check-shell-",
-        ):
-            self.assertNotIn(absent_task, taskfile_text)
-        lefthook_text = (single / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+        lefthook_text = devbase.render_hooks(self.runtime(single), manifest["components"])
         self.assertNotIn("name: license-policy", lefthook_text)
         self.assertNotIn("devbase.py licenses", lefthook_text)
         self.assertIn("ryl", lefthook_text)

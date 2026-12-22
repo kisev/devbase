@@ -21,7 +21,7 @@
 
 ```text
 python3 scripts/bootstrap.py list
-python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --year YEAR --devbase-source PATH --output DIR [--force]
+python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --year YEAR --output DIR [--force]
 ```
 
 `render TEMPLATE` сначала собирает `_common`, затем накладывает выбранное дерево шаблона. Файлы шаблона
@@ -32,10 +32,9 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 - `@@PROJECT_NAME@@`;
 - `@@COPYRIGHT_HOLDER@@`;
 - `@@COPYRIGHT_YEAR@@`;
-- устаревший плейсхолдер `@@DEVBASE_SOURCE@@`.
+- необязательный `@@DEVBASE_SOURCE@@` для своих шаблонов через `--devbase-source`.
 
-`--devbase-source` остаётся обязательным входом рендерера. Созданные шаблоны используют удалённые include и не хранят
-локальный источник.
+Для генерации не нужен путь к локальной копии. `task dev:setup` устанавливает офлайн-хук Git.
 
 Текстовые шаблоны подставляются как UTF-8. Суффикс `.tmpl` снимается с имён назначений. Бинарные файлы проходят без
 изменений.
@@ -47,7 +46,7 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 - Все четыре значения должны быть непустыми однострочными строками без управляющих символов.
 - `--project` должен соответствовать `[A-Za-z0-9][A-Za-z0-9._-]*`.
 - `--year` должен состоять из четырёх цифр.
-- `--holder` и `--devbase-source` не должны содержать двойные кавычки и обратные слэши. Это сохраняет валидность
+- `--holder` не должен содержать двойные кавычки и обратные слэши. Это сохраняет валидность
   отрендеренных TOML и JSON.
 - Неизвестные или неразрешённые токены `@@...@@` приводят к ошибке с именем токена.
 
@@ -114,7 +113,8 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 - Использует удалённую запись `remotes` с `git_url: https://github.com/kisev/devbase.git`, `ref: main` и
   `configs: [remote/lefthook.yml]`.
 - Сохраняет хуки детерминированными, ограниченными файлами и офлайн с локальной конфигурацией.
-- Хранит клон удалённой конфигурации lefthook в управляемых инструментом git-метаданных.
+- Задаёт `no_auto_install: true` и запускает `task --offline dev:hook-check`.
+  Setup сохраняет проверенный файл запуска в метаданных Git. Для локального подключения CI задаёт `DEVBASE_TASKFILE`.
 - Не добавляет генеративного ревью.
 
 ### `mise.toml`
@@ -504,7 +504,7 @@ capabilities Tauri 2 с идентификатором `default`, окнами `
 
 `core.license-policy` работает только в `pre-push` и `full`, никогда в `fast`. Он не имеет хука и остаётся
 авторитетным лицензионным гейтом
-(`python3 .devbase/packs/licenses/license_policy.py licenses --project .`).
+(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 
 `deny.toml` совпадает с управляемым шаблоном Rust и ограничен `[bans]` и `[sources]` без правил `[licenses]` или
 `[advisories]`. `core.license-policy` не дублируется и не ослабляется.

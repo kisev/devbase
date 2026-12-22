@@ -59,7 +59,7 @@ The license domain lives in the separate `packs/licenses/` pack:
 - the canonical policy table `license-policy.toml`;
 - the `LICENSE.tmpl` template.
 
-Selected license components materialize the pack under `.devbase/packs/licenses/`.
+The verified external runtime includes the selected license pack.
 
 `core.license` is a light artifact-only component using `[license] copyright_holder` and `copyright_year`. No `spdx`
 field is required or validated. Policy evaluation, tier tables and overrides belong to the pack. See
@@ -74,7 +74,7 @@ normal managed conflict protection. An existing project can exclude it to keep i
 `CONFLICT LICENSE`.
 
 `core.license-policy` runs the offline dependency license check through the standalone pack CLI
-(`python3 .devbase/packs/licenses/license_policy.py licenses --project .`). It checks against
+(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`). It checks against
 `packs/licenses/license-policy.toml` with `allow`, `deny-strong`, `deny-weak` and fail-closed `unknown` tiers.
 
 The check runs only in `pre-push` and `full`, not `fast`. It provides no `pre-commit` hook, so commits and `fast` remain
@@ -152,14 +152,13 @@ entry (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs: [
 `task dev:setup`. No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release
 tags become normal after a release, and a full commit SHA is optional.
 
-Before reporting a result, the engine resolves the supplied base checkout (`source`, `--devbase DIR` or `DEVBASE_HOME`),
-validates the source commit and recomputes `base_fingerprint`. Remote `dev:setup`/`dev:sync`/`dev:check` fetch the
-selected ref into a temporary directory or tool cache and pass `--devbase <checkout>` with `--remote`.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
-Under remote semantics, `dev:check` still reports modified or missing managed files and gate errors fail-closed. A newer
-upstream `main` commit is normal and does not fail the check by itself. Explicit `task dev:sync` is the reviewed update
-flow that writes updated managed files and provenance.
-
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 For a pinned ref or explicit local checkout, `dev:check` reports `STALE_BASE` or outdated provenance fail-closed without
 writes. Pinned CI sync (`--devbase` without remote semantics) fails closed before writes on fingerprint or commit
 mismatch, or on drift, and requires a clean no-op.
@@ -200,7 +199,7 @@ Selected `ci.actionlint` and `ci.zizmor` checks are mandatory in `fast`/`full`. 
 hooks. `ghalint` is optional guidance only.
 
 The separate optional security profile's checks stay `full`-only with no hook. Its `ci-pack` security workflow boundary
-consumes only its generated tasks with an explicit offline Trivy cache and never duplicates `core.license-policy`. No
+consumes only its runtime tasks with an explicit offline Trivy cache and never duplicates `core.license-policy`. No
 security workflow is part of core or the profile.
 
 The docs-site workflow builds static Node LTS/npm Pages output without a Bun pin, VitePress core pin or server runtime.

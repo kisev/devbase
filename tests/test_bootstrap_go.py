@@ -13,6 +13,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.py"
 DEVBASE = ROOT / "scripts" / "devbase.py"
@@ -193,13 +195,8 @@ EXPECTED_GENERATED_TASKS = (
     "dev:check-go-govulncheck",
 )
 EXPECTED_MANAGED_FILES = {
-    ".devbase/devbase.py",
-    ".devbase/taskfile.yml",
-    ".devbase/lefthook.yml",
     ".editorconfig",
     "LICENSE",
-    ".devbase/packs/licenses/license_policy.py",
-    ".devbase/packs/licenses/license-policy.toml",
     ".github/workflows/devbase-fast.yml",
     ".github/workflows/devbase-pre-push.yml",
     ".github/workflows/devbase-full.yml",
@@ -304,7 +301,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -559,7 +556,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
 
             taskfile = read(first / "taskfile.yml")
             self.assertIn(
-                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
                 taskfile,
             )
             self.assertIn("flatten: true", taskfile)
@@ -790,6 +787,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             base = Path(tmp)
             project = base / "project"
             env = offline_env()
+            env["XDG_CACHE_HOME"] = str(base / "cache")
             render = run_command(
                 render_args(project, devbase_source=str(ROOT)),
                 ROOT,
@@ -832,9 +830,6 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             for relative in (
                 "LICENSE",
                 ".editorconfig",
-                ".devbase/devbase.py",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
                 ".devbase/manifest.json",
             ):
                 self.assertFalse((project / relative).exists(), f"dry-run wrote {relative}")
@@ -863,6 +858,11 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             commit = self._source_commit(env)
             manifest = json.loads(read(project / ".devbase" / "manifest.json"))
             self.assertEqual(manifest["schema_version"], 3)
+            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"config.toml", "gates.toml", "manifest.json"},
+            )
             self.assertEqual(
                 manifest["base_source"],
                 {"url": BASE_SOURCE_URL, "commit": commit},
@@ -884,23 +884,27 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             self.assertIn("MIT License", license_text)
             self.assertIn("Copyright (c) 2026 Example Organization", license_text)
 
-            generated_taskfile = read(project / ".devbase" / "taskfile.yml")
+            config = devbase.load_config(project / ".devbase/config.toml")
+            commands = {
+                check.task_name: check.command
+                for check in devbase.load_profile_checks(ROOT, None, config)
+            }
             for task_name in EXPECTED_GENERATED_TASKS:
                 with self.subTest(task=task_name):
-                    self.assertIn(f"\n  {task_name}:\n", generated_taskfile)
+                    self.assertIn(task_name, commands)
             for command in (
                 "gofmt -l .",
                 "go vet ./...",
                 "staticcheck ./...",
                 "govulncheck ./...",
             ):
-                self.assertIn(command, generated_taskfile)
+                self.assertIn(command, "\n".join(commands.values()))
             for stale in ("core.secrets", "core.vulnerabilities"):
-                self.assertNotIn(stale, generated_taskfile)
-            self.assertNotIn("dev:check-core-secrets", generated_taskfile)
-            self.assertNotIn("dev:check-core-vulnerabilities", generated_taskfile)
+                self.assertNotIn(stale, commands)
+            self.assertNotIn("dev:check-core-secrets", commands)
+            self.assertNotIn("dev:check-core-vulnerabilities", commands)
 
-            generated_lefthook = read(project / ".devbase" / "lefthook.yml")
+            generated_lefthook = devbase.render_hooks(ROOT, manifest["components"])
             self.assertIn("- name: gofmt", generated_lefthook)
             self.assertIn('glob: "*.go"', generated_lefthook)
             self.assertIn("gofmt -l {staged_files}", generated_lefthook)

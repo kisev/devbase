@@ -103,13 +103,14 @@ Global and shfmt exclusions add up. Match paths from the project root, case sens
 classes match within one segment. `**` matches zero or more segments. To restrict a check further, pass literal
 project-relative paths after `--`. Absolute paths and `..` are invalid.
 
-```bash
-python3 .devbase/devbase.py check-shfmt -- "tools/build app.sh"
-python3 .devbase/devbase.py check-shfmt --staged -- "tools/build app.sh"
+Task supplies `DEVBASE_RUNTIME` to the check. Internal CLI examples:
+
+```text
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt -- "tools/build app.sh"
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt --staged -- "tools/build app.sh"
 ```
 
-Review exclusions before `task dev:sync`. A newer floating Lefthook remote keeps the legacy command until
-the synced engine supports scoped checks. A previously managed `.editorconfig` can be removed by sync when
+The staged hook uses the locked engine until `task dev:sync`. Sync may remove `.editorconfig` if
 its component is excluded. Save any settings you want to keep before changing ownership.
 
 ## Python: uv, ruff, ty and pytest

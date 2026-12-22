@@ -1,7 +1,11 @@
-# Project-owned lefthook entrypoint for @@PROJECT_NAME@@. Shared jobs are loaded
-# remotely from GitHub on ref main by default; replace the ref with a release tag or commit SHA to pin.
+# Project-owned hooks for @@PROJECT_NAME@@. Keep the ref aligned with taskfile.yml.
+no_auto_install: true
 remotes:
   - git_url: https://github.com/kisev/devbase.git
     ref: main
-    configs:
-      - remote/lefthook.yml
+    configs: [remote/lefthook.yml]
+
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check

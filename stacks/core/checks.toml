@@ -6,7 +6,7 @@ id = "sync-check"
 component = "core.sync"
 tool = "devbase-script"
 description = "Check managed files, base fingerprint and gates"
-command = "python3 .devbase/devbase.py check --project ."
+command = 'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project . --devbase "$DEVBASE_RUNTIME"'
 tiers = ["fast", "pre-push", "full"]
 
 [[checks]]
@@ -22,5 +22,5 @@ id = "license-policy"
 component = "core.license-policy"
 tool = "trivy"
 description = "Check dependency licenses against the DevBase license policy"
-command = "python3 .devbase/packs/licenses/license_policy.py licenses --project ."
+command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
 tiers = ["pre-push", "full"]

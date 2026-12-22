@@ -13,12 +13,12 @@
 
 | Компонент | Пресет профиля | Артефакты | Проверки / генерируемые задачи | Задания хуков |
 | --- | --- | --- | --- | --- |
-| `core.sync` | `core` (обязательный runtime) | `.devbase/devbase.py` и контракт sync | `core.sync-check` -> `dev:check-core-sync-check` | нет |
-| `core.taskfile` | `core` (обязательный runtime) | `.devbase/taskfile.yml` | нет (фасад `dev:sync`, `dev:check`, `dev:measure`) | нет |
-| `core.lefthook` | `core` | `.devbase/lefthook.yml` | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | общая проводка заданий |
+| `core.sync` | `core` (обязательный runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | нет |
+| `core.taskfile` | `core` (обязательный runtime) | — | нет (фасад `dev:sync`, `dev:check`, `dev:measure`) | нет |
+| `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | общая проводка заданий |
 | `core.editorconfig` | `core` | `.editorconfig` | нет | нет |
 | `core.license` | `core` | `LICENSE` (MIT) | нет (лёгкий компонент только с артефактом; без валидации `spdx`) | нет |
-| `core.license-policy` | `core` | нет (CLI/политика license pack в `.devbase/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 .devbase/packs/licenses/license_policy.py licenses --project .`, `pre-push`/`full`) | нет |
+| `core.license-policy` | `core` | нет (CLI/политика license pack в `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | нет |
 | `docs.ryl` | `docs` | `.ryl.toml` | `docs.ryl-check`, `docs.ryl-format` -> `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format` | `ryl-check`, `ryl-format` |
 | `docs.tombi` | `docs` | `tombi.toml` | `docs.tombi-lint`, `docs.tombi-format` -> `dev:check-docs-tombi-lint`, `dev:check-docs-tombi-format` | `tombi-lint`, `tombi-format` |
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
@@ -107,8 +107,8 @@ backend, лицензии и хуки по стекам см. в [Стековы
 ## Контракты проверок
 
 Каждый `stacks/<profile>/checks.toml` объявляет исполняемые контракты с полями `id`, `component`, `tool`,
-`description`, `command` и `tiers`. `sync` рендерит только проверки выбранных компонентов как управляемые задачи
-`dev:check-<profile>-<id>` в `.devbase/taskfile.yml`. Каждая обязательная проверка выбранного компонента должна быть
+`description`, `command` и `tiers`. При запуске доступны только выбранные проверки `dev:check-<profile>-<id>`.
+Каждая обязательная проверка выбранного компонента должна быть
 сопоставлена в `[profile_checks]` в `.devbase/gates.toml` с задачей, входящей в `full`; ключи проверок имеют вид
 `<profile>.<check_id>`. Проверка `core.license-policy` — проверка `pre-push`/`full`, и её нельзя помещать в `fast` или
 commit-хук. Новые проверки стеков следуют тому же правилу выбранных компонентов: `python.pytest`, `typescript.vitest`,

@@ -12,6 +12,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.py"
 DEVBASE = ROOT / "scripts" / "devbase.py"
@@ -131,12 +133,7 @@ EXPECTED_TOOLS = (
 )
 MANAGED_FILES = (
     ".editorconfig",
-    ".devbase/devbase.py",
-    ".devbase/taskfile.yml",
-    ".devbase/lefthook.yml",
     ".devbase/manifest.json",
-    ".devbase/packs/licenses/license_policy.py",
-    ".devbase/packs/licenses/license-policy.toml",
     "LICENSE",
     "ruff.toml",
     "ty.toml",
@@ -254,7 +251,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -515,7 +512,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
 
             taskfile = read(project / "taskfile.yml")
             self.assertIn(
-                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
                 taskfile,
             )
             self.assertIn("flatten: true", taskfile)
@@ -526,7 +523,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
                 "python3 -m unittest discover -s tests -v",
                 task_block(taskfile, "test"),
             )
-            self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
+            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
             self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
             fast_calls = task_calls(task_block(taskfile, "fast"))
             for expected in (
@@ -806,7 +803,9 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
         ]
         if "--devbase" not in extra:
             args.extend(["--devbase", str(ROOT), "--remote"])
-        return run_command(args, project, offline_env())
+        env = offline_env()
+        env["XDG_CACHE_HOME"] = str(project.parent / "cache")
+        return run_command(args, project, env)
 
     def test_isolated_sync_check_gates_fixture_is_idempotent_and_offline(self) -> None:
         self.assertTrue(BOOTSTRAP.is_file())
@@ -842,6 +841,11 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
             manifest_path = project / ".devbase/manifest.json"
             manifest = json.loads(read(manifest_path))
             self.assertEqual(manifest["schema_version"], 3)
+            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"config.toml", "gates.toml", "manifest.json"},
+            )
             self.assertEqual(
                 manifest["base_source"],
                 {"url": "https://github.com/kisev/devbase.git", "commit": head},
@@ -857,17 +861,19 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
                 "core.vulnerabilities",
             ):
                 self.assertNotIn(forbidden, manifest["components"])
+            config = devbase.load_config(project / ".devbase/config.toml")
+            commands = {
+                check.task_name: check.command
+                for check in devbase.load_profile_checks(ROOT, None, config)
+            }
             for forbidden in (
                 "dev:check-python-pytest",
                 "dev:check-core-secrets",
                 "dev:check-core-vulnerabilities",
             ):
-                self.assertNotIn(forbidden, read(project / ".devbase/taskfile.yml"))
+                self.assertNotIn(forbidden, commands)
             for managed in (
                 "LICENSE",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
-                ".devbase/devbase.py",
                 "ruff.toml",
                 "ty.toml",
                 ".github/workflows/devbase-fast.yml",
@@ -891,9 +897,8 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
             self.assertEqual(ty_config["environment"]["python-version"], "3.12")
             self.assertIn(".devbase", ty_config["src"]["exclude"])
 
-            generated_taskfile = read(project / ".devbase/taskfile.yml")
             for task_name in GENERATED_CHECK_TASKS:
-                self.assertIn(f"  {task_name}:\n", generated_taskfile)
+                self.assertIn(task_name, commands)
             for command in (
                 "ruff check .",
                 "ruff format --check .",
@@ -901,12 +906,12 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
                 "uv lock --check",
                 "actionlint -no-color -shellcheck= -pyflakes=",
                 "zizmor --offline --format plain --no-progress --color never .github/workflows",
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
             ):
-                self.assertIn(command, generated_taskfile)
-            self.assertNotIn("pytest", generated_taskfile.lower())
+                self.assertIn(command, "\n".join(commands.values()))
+            self.assertNotIn("pytest", "\n".join(commands).lower())
 
-            generated_lefthook = read(project / ".devbase/lefthook.yml")
+            generated_lefthook = devbase.render_hooks(ROOT, manifest["components"])
             self.assertIn("name: ruff-check", generated_lefthook)
             self.assertIn("name: ruff-format", generated_lefthook)
             self.assertIn("name: uv-lock", generated_lefthook)

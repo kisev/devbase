@@ -17,6 +17,9 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- **Breaking:** DevBase now keeps its engine, hooks and license policy outside the project.
+  [Migrate the project entrypoints](../docs/en/how-to/update-base.md), run `task dev:sync`, then `task dev:setup`.
+  Setup installs hooks and restores the locked revision on each clone.
 - `shell.shfmt` checks tracked scripts only. Its task and staged hook share path exclusions, including nested
   paths with spaces. The hook checks indexed content even when the working copy differs.
 

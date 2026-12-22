@@ -79,6 +79,8 @@ def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         env[key] = unreachable
     env["NO_PROXY"] = ""
     env.pop("DEVBASE_HOME", None)
+    env.pop("DEVBASE_SOURCE", None)
+    env.pop("DEVBASE_TASKFILE", None)
     env["GIT_TERMINAL_PROMPT"] = "0"
     if extra:
         env.update(extra)
@@ -110,30 +112,17 @@ class CiContractsTests(unittest.TestCase):
     def make_source(self) -> Path:
         source = self.base / "fixture-source"
         source.mkdir()
-        (source / "scripts").mkdir()
-        shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
-        shutil.copytree(
-            REPO / "stacks" / "core",
-            source / "stacks" / "core",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        shutil.copytree(
-            REPO / "stacks" / "ci",
-            source / "stacks" / "ci",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        shutil.copytree(
-            REPO / "packs" / "licenses",
-            source / "packs" / "licenses",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        (source / "templates" / "hooks").mkdir(parents=True)
-        for name in ("ci.actionlint.yml", "ci.zizmor.yml"):
-            shutil.copyfile(
-                REPO / "templates" / "hooks" / name, source / "templates" / "hooks" / name
+        for directory in (
+            "scripts",
+            "remote",
+            "core",
+            "stacks",
+            "templates/hooks",
+            "packs/licenses",
+        ):
+            shutil.copytree(
+                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
             )
-        (source / "core").mkdir()
-        shutil.copyfile(REPO / "core" / "tools.toml", source / "core" / "tools.toml")
         self._git(source, "init")
         self._git(source, "add", "-A")
         self._git(source, "commit", "-m", "ci fixture source")
@@ -290,15 +279,12 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(sync.returncode, 0, combined(sync))
         for destination in CI_DESTINATIONS:
             self.assertFalse((exclude_github / destination).exists(), destination)
-        taskfile = (exclude_github / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-ci-actionlint:", taskfile)
-        self.assertIn("dev:check-ci-zizmor:", taskfile)
-        lefthook = (exclude_github / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        manifest = json.loads((exclude_github / ".devbase/manifest.json").read_text())
+        self.assertIn("ci.actionlint", manifest["check_keys"])
+        self.assertIn("ci.zizmor", manifest["check_keys"])
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
             self.assertIn(f"name: {hook_name}", lefthook)
-        manifest = json.loads(
-            (exclude_github / ".devbase/manifest.json").read_text(encoding="utf-8")
-        )
         self.assertNotIn("ci.github", manifest["components"])
         self.assertIn("ci.actionlint", manifest["components"])
         self.assertIn("ci.zizmor", manifest["components"])
@@ -314,15 +300,12 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(sync.returncode, 0, combined(sync))
         for destination in CI_DESTINATIONS:
             self.assertTrue((exclude_checks / destination).is_file(), destination)
-        taskfile = (exclude_checks / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertNotIn("dev:check-ci-actionlint:", taskfile)
-        self.assertNotIn("dev:check-ci-zizmor:", taskfile)
-        lefthook = (exclude_checks / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        manifest = json.loads((exclude_checks / ".devbase/manifest.json").read_text())
+        self.assertNotIn("ci.actionlint", manifest["check_keys"])
+        self.assertNotIn("ci.zizmor", manifest["check_keys"])
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
             self.assertNotIn(hook_name, lefthook)
-        manifest = json.loads(
-            (exclude_checks / ".devbase/manifest.json").read_text(encoding="utf-8")
-        )
         self.assertEqual(
             [component for component in manifest["components"] if component.startswith("ci.")],
             ["ci.github"],
@@ -338,15 +321,12 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(sync.returncode, 0, combined(sync))
         for destination in CI_DESTINATIONS:
             self.assertFalse((only_actionlint / destination).exists(), destination)
-        taskfile = (only_actionlint / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-ci-actionlint:", taskfile)
-        self.assertNotIn("dev:check-ci-zizmor:", taskfile)
-        lefthook = (only_actionlint / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        manifest = json.loads((only_actionlint / ".devbase/manifest.json").read_text())
+        self.assertIn("ci.actionlint", manifest["check_keys"])
+        self.assertNotIn("ci.zizmor", manifest["check_keys"])
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         self.assertIn("name: actionlint", lefthook)
         self.assertNotIn("zizmor", lefthook)
-        manifest = json.loads(
-            (only_actionlint / ".devbase/manifest.json").read_text(encoding="utf-8")
-        )
         self.assertEqual(
             [component for component in manifest["components"] if component.startswith("ci.")],
             ["ci.actionlint"],
@@ -368,9 +348,8 @@ class CiContractsTests(unittest.TestCase):
             {path for path in manifest["files"] if path.startswith(".github/")},
             set(CI_DESTINATIONS),
         )
-        taskfile = (only_github / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertNotIn("dev:check-ci-", taskfile)
-        lefthook = (only_github / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         self.assertNotIn("actionlint", lefthook)
         self.assertNotIn("zizmor", lefthook)
         self.assertEqual(self.run_cli("check", only_github).returncode, 0)
@@ -381,12 +360,11 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(sync.returncode, 0, combined(sync))
         for destination in CI_DESTINATIONS:
             self.assertFalse((project / destination).exists(), destination)
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertNotIn("dev:check-ci-", taskfile)
-        lefthook = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        manifest = json.loads((project / ".devbase/manifest.json").read_text())
+        self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         self.assertNotIn("actionlint", lefthook)
         self.assertNotIn("zizmor", lefthook)
-        manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertFalse(any(component.startswith("ci.") for component in manifest["components"]))
 
         unknown = self.make_project("unknown-ci", profiles=["core", "bogus"])
@@ -473,7 +451,7 @@ class CiContractsTests(unittest.TestCase):
         project = self.make_project("ci-tasks", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
         self.assertEqual(sync.returncode, 0, combined(sync))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        manifest = json.loads((project / ".devbase/manifest.json").read_text())
         config = self.make_config(profiles=["core", "ci"])
         checks = {
             check.key: check for check in DEVBASE.load_profile_checks(self.source, None, config)
@@ -484,11 +462,9 @@ class CiContractsTests(unittest.TestCase):
                 check = checks[key]
                 self.assertEqual(check.tiers, tuple(expected["tiers"]))
                 self.assertEqual(check.task_name, f"dev:check-ci-{check_id}")
-                block = task_block(taskfile, f"dev:check-ci-{check_id}")
-                self.assertIn(f"desc: {json.dumps(check.description)}", block)
-                self.assertIn('dir: "{{.ROOT_DIR}}"', block)
-                self.assertIn(f"- {json.dumps(expected['command'])}", block)
-        self.assertNotIn("ghalint", taskfile.lower())
+                self.assertIn(key, manifest["check_keys"])
+                self.assertEqual(check.command, expected["command"])
+        self.assertNotIn("ci.ghalint", manifest["check_keys"])
 
     def test_ci_hook_snippets_are_file_scoped_deterministic_and_offline(self) -> None:
         actionlint_text = (REPO / "templates/hooks/ci.actionlint.yml").read_text(encoding="utf-8")
@@ -521,7 +497,8 @@ class CiContractsTests(unittest.TestCase):
         project = self.make_project("ci-hooks", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
         self.assertEqual(sync.returncode, 0, combined(sync))
-        lefthook = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        manifest = json.loads((project / ".devbase/manifest.json").read_text())
+        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
         positions = [
             lefthook.index(f"name: {job}")
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions")
@@ -722,10 +699,9 @@ class CiContractsTests(unittest.TestCase):
         self.assertEqual(second.returncode, 0, combined(second))
         self.assertIn("No changes", second.stdout)
 
-        managed_outputs = [project / destination for destination in CI_DESTINATIONS] + [
-            project / ".devbase/taskfile.yml",
-            project / ".devbase/lefthook.yml",
-        ]
+        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        self.assertFalse(any(path.startswith(".devbase/") for path in manifest["files"]))
+        managed_outputs = [project / destination for destination in CI_DESTINATIONS]
         for path in managed_outputs:
             text = path.read_text(encoding="utf-8")
             for forbidden in (
@@ -777,9 +753,8 @@ class CiContractsTests(unittest.TestCase):
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertNotIn("ci.github", manifest["components"])
         self.assertFalse(any(path.startswith(".github/") for path in manifest["files"]))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-ci-actionlint:", taskfile)
-        self.assertIn("dev:check-ci-zizmor:", taskfile)
+        self.assertIn("ci.actionlint", manifest["check_keys"])
+        self.assertIn("ci.zizmor", manifest["check_keys"])
         self.assertEqual(self.run_cli("check", project).returncode, 0)
 
     def test_dogfooded_and_bootstrap_gates_map_ci_tasks_in_fast_and_full(self) -> None:

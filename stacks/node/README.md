@@ -21,9 +21,9 @@ The executable check contract lives in `stacks/node/checks.toml` (base input, no
 | `oxfmt` | `node.oxfmt` | `oxfmt` | `oxfmt --check .` | `fast`, `full` |
 
 `oxfmt` is the required formatter for the node preset; its check is part of the required contract and maps to `fast`
-and `full`. Each selected component's checks are rendered as `dev:check-node-<id>` in `.devbase/taskfile.yml`, for
+and `full`. Each selected component's checks are available as `dev:check-node-<id>` at runtime, for
 example `dev:check-node-oxlint` and `dev:check-node-oxfmt`. Only selected components generate tasks. Every required
-check maps to at least one tier and to `full`; projects map `<profile>.<id>` check keys to generated tasks under
+check maps to at least one tier and to `full`; projects map `<profile>.<id>` check keys to runtime tasks under
 `[profile_checks]` in `.devbase/gates.toml`, and those mapped tasks must appear in `full`. The `full` tier remains the
 mandatory merge gate.
 

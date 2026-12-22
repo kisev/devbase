@@ -120,27 +120,30 @@ Composite action `.github/actions/devbase-setup/action.yml` устанавлив
    токена и без credential helper, загружает точный commit, отсоединяет `HEAD` на этом commit, проверяет, что
    `git rev-parse HEAD` равен записанному полному commit, и падает fail-closed при ошибке загрузки, checkout или
    проверки. Он никогда не переключается на `main`, ветку или движущийся тег и не откатывается к другому ref.
-4. Он передаёт проверенную копию как `--devbase <checkout>` в
-   `python3 .devbase/devbase.py check --project . --devbase <checkout>` и в закреплённый
-   `python3 .devbase/devbase.py sync --project . --devbase <checkout>`. `dev:check` пересчитывает `base_fingerprint` из
+4. Он передаёт проверенную копию как `--devbase <checkout>` в `check` и `sync`.
+   `dev:check` пересчитывает `base_fingerprint` из
    этой копии и сообщает `STALE_BASE`/несовпадение ненулевым кодом без записи. Закреплённый CI sync должен напечатать
    ровно `No changes`; несовпадение commit/отпечатка, любое запланированное изменение файла или манифеста, конфликт или
    дрейф падают fail-closed до записи и направляют оператора к явному проверенному локальному процессу обновления.
    Настройка никогда не запускает auto-sync и не обновляет происхождение сама и не печатает значения секретов; только
    установка инструментов mise может использовать автоматический локальный GitHub-токен.
 
-После проверки `HEAD` setup экспортирует `DEVBASE_SOURCE` для последующих удалённых задач. В CI они используют
-проверенную копию для строгих проверок, даже если ref workflow изменился. Одного манифеста для проверки отпечатка
-недостаточно. Task и lefthook могут отдельно загружать удалённые конфигурации.
+Setup требует `runtime_sha256` и чистую проверенную копию. Задайте её абсолютный путь в `src`.
+Перед запуском Task укажите оба источника:
+
+```bash
+export DEVBASE_SOURCE="$src"
+export DEVBASE_TASKFILE="$src/remote/taskfile.yml"
+python3 -I -B "$src/scripts/devbase.py" check --project . --devbase "$src"
+python3 -I -B "$src/scripts/devbase.py" sync --project . --devbase "$src"
+```
 
 ## Граница security workflow
 
 `devbase-security.yml` использует сгенерированные задачи необязательного профиля security `dev:check-security-secrets`
 (gitleaks `8.30.1`) и `dev:check-security-vulnerabilities` (Trivy `0.77.0`) из отдельного security pack. Сначала он
-проверяет наличие `security.secrets` и `security.vulnerabilities` в проверенном манифесте и обеих задач в
-`.devbase/taskfile.yml`. Если чего-то не хватает, задание завершается с ошибкой до загрузки базы. При выбранном
-`security.vulnerabilities` каждое задание full отдельно загружает базу в `$RUNNER_TEMP/devbase-trivy` и задаёт
-`TRIVY_CACHE_DIR` перед полным набором проверок и измерениями.
+сверяет `components` и доступные `check_keys` до загрузки базы. Отсутствие проверки блокирует задание.
+При выборе `security.vulnerabilities` подготовьте `TRIVY_CACHE_DIR` до запуска полного гейта.
 
 Workflow восстанавливает `.cache/trivy` через `actions/cache`, подготавливает базу уязвимостей онлайн отдельным явным
 шагом `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`, где `TRIVY_CACHE_DIR` равен

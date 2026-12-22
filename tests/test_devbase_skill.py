@@ -18,7 +18,7 @@ CYRILLIC_RE = re.compile(r"[\u0410-\u044f\u0401\u0451]")
 PLACEHOLDER_RE = re.compile(r"@@[^@\n]*@@")
 ALLOWED_PLACEHOLDERS = ("@@CONFIG:<path>@@",)
 TODO_RE = re.compile(r"\b(?:TODO|TBD|FIXME)\b", re.IGNORECASE)
-URL_RE = re.compile(r"https?://[^\s`)\]>\"']+")
+URL_RE = re.compile(r"https?://(?:<SHA>|[^\s`)\]<>\"'])+")
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
@@ -116,6 +116,7 @@ class SkillPackageTests(unittest.TestCase):
                     {
                         "https://github.com/kisev/devbase.git",
                         "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                        "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
                     },
                     f"unexpected network URL in {path}: {urls}",
                 )
@@ -173,7 +174,7 @@ class SkillPackageTests(unittest.TestCase):
             "no separate spdx identifier field",
             "core.license-policy",
             "dev:check-core-license-policy",
-            "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+            'python3 -i -b "$devbase_runtime/packs/licenses/license_policy.py" licenses --project .',
             "pre-push",
             "full",
             "pre-push` and `full` (not `fast`)",
@@ -205,6 +206,42 @@ class SkillPackageTests(unittest.TestCase):
         for needle in needles:
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+
+    def test_thin_consumer_entrypoints_and_recovery(self) -> None:
+        foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
+        blocks = re.findall(r"```yaml\n(.*?)\n```", foundation, re.DOTALL)
+        common = REPO / "templates/bootstrap/_common"
+        for name in ("taskfile.yml", "lefthook.yml"):
+            template = (common / f"{name}.tmpl").read_text(encoding="utf-8")
+            entry = template.split("\ntasks:", 1)[0]
+            expected = "\n".join(line for line in entry.splitlines() if not line.startswith("#"))
+            self.assertIn(expected.strip(), blocks)
+        text = " ".join(foundation.split())
+        for needle in (
+            "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
+            "restores the exact manifest commit",
+            "$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>",
+            "config_fingerprint",
+            "check_keys",
+            "schema 3 without runtime evidence",
+            "Only `task dev:setup` installs the Git preflight",
+            "`task --offline dev:hook`",
+            "`task --offline dev:staged`",
+            "empty commits",
+            "linked worktrees",
+            "existing `pre-commit`",
+            "Lefthook checkout",
+            "even with `--resolve overwrite`",
+            "Run `task dev:sync`, then `task dev:setup`",
+            "`config.toml`, `gates.toml` and `manifest.json`",
+        ):
+            self.assertIn(needle, text)
+        for path in SKILL_FILES:
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("DEVBASE_SOURCE", content)
+            self.assertIn("DEVBASE_TASKFILE", content)
+            self.assertIn("no_auto_install: true", content)
+            self.assertIn("devbase-guard", content)
 
     def test_gates_planning_and_safety_needles(self) -> None:
         text = " ".join(
@@ -534,6 +571,11 @@ class SkillPackageTests(unittest.TestCase):
             lowered = text.lower()
             with self.subTest(path=path.relative_to(REPO).as_posix()):
                 for forbidden in (
+                    "lefthook install",
+                    ".devbase/lefthook.yml",
+                    ".devbase/taskfile.yml",
+                    ".devbase/devbase.py",
+                    ".devbase/packs/",
                     "profile.toml",
                     "core.secrets",
                     "core.vulnerabilities",

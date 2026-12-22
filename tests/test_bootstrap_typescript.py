@@ -12,6 +12,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
 DEVBASE_SCRIPT = REPO / "scripts" / "devbase.py"
@@ -130,13 +132,8 @@ EXPECTED_COMPONENTS = [
     "typescript.vitest",
 ]
 EXPECTED_MANAGED_FILES = {
-    ".devbase/devbase.py",
-    ".devbase/taskfile.yml",
-    ".devbase/lefthook.yml",
     ".editorconfig",
     "LICENSE",
-    ".devbase/packs/licenses/license_policy.py",
-    ".devbase/packs/licenses/license-policy.toml",
     ".github/actions/devbase-setup/action.yml",
     ".github/workflows/devbase-fast.yml",
     ".github/workflows/devbase-pre-push.yml",
@@ -271,7 +268,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -607,13 +604,13 @@ class TypeScriptRenderTests(unittest.TestCase):
         project = render_typescript(self.root / "project")
         taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
         self.assertIn(
-            "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+            "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
             taskfile,
         )
         self.assertIn("flatten: true", taskfile)
         self.assertNotIn(".devbase/taskfile.yml", taskfile)
         self.assertNotIn("remotes:", taskfile)
-        self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
+        self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
         self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
         self.assertIn("npm test", task_block(taskfile, "test"))
 
@@ -849,7 +846,9 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
         command = [sys.executable, str(DEVBASE_SCRIPT), *args, "--project", str(project)]
         if "--devbase" not in args:
             command.extend(["--devbase", str(REPO), "--remote"])
-        return run_command(command, project, offline_env())
+        env = offline_env()
+        env["XDG_CACHE_HOME"] = str(project.parent / "cache")
+        return run_command(command, project, env)
 
     def test_isolated_offline_sync_check_and_gates_fixture(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-ts-sync-") as tmp:
@@ -897,6 +896,11 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
 
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], 3)
+            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"config.toml", "gates.toml", "manifest.json"},
+            )
             self.assertEqual(
                 manifest["base_source"],
                 {
@@ -925,7 +929,11 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
             )
             self.assertEqual(manifest["files"]["LICENSE"]["source"], "packs/licenses/LICENSE.tmpl")
 
-            managed_taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+            config = devbase.load_config(project / ".devbase/config.toml")
+            commands = {
+                check.task_name: check.command
+                for check in devbase.load_profile_checks(REPO, None, config)
+            }
             for task_name in (
                 "dev:check-typescript-oxlint",
                 "dev:check-typescript-oxfmt-format",
@@ -935,8 +943,8 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
                 "dev:check-ci-zizmor",
                 "dev:check-core-license-policy",
             ):
-                self.assertIn(f"\n  {task_name}:\n", managed_taskfile)
-            managed_hooks = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+                self.assertIn(task_name, commands)
+            managed_hooks = devbase.render_hooks(REPO, manifest["components"])
             self.assertIn("name: oxlint", managed_hooks)
             self.assertIn("oxlint {staged_files}", managed_hooks)
             for absent_hook in ("name: vitest", "name: tsc", "name: oxfmt"):
@@ -945,7 +953,6 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
             for relative in (
                 ".devbase/config.toml",
                 ".devbase/gates.toml",
-                ".devbase/taskfile.yml",
                 ".devbase/manifest.json",
                 "taskfile.yml",
                 "mise.toml",

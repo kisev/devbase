@@ -77,17 +77,6 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 
-def task_block(text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
 def write_gates(
     project: Path,
     mapping: dict[str, str],
@@ -134,6 +123,9 @@ class SecurityTests(unittest.TestCase):
         env["NO_PROXY"] = ""
         env["no_proxy"] = ""
         env.pop("DEVBASE_HOME", None)
+        env.pop("DEVBASE_SOURCE", None)
+        env.pop("DEVBASE_TASKFILE", None)
+        env["XDG_CACHE_HOME"] = str(self.base / "cache")
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_GLOBAL"] = os.devnull
         env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -160,12 +152,17 @@ class SecurityTests(unittest.TestCase):
 
     def make_source(self) -> Path:
         source = self.base / "source"
-        (source / "scripts").mkdir(parents=True)
-        shutil.copy2(SCRIPT, source / "scripts" / "devbase.py")
-        shutil.copytree(REPO / "core", source / "core")
-        shutil.copytree(REPO / "stacks" / "core", source / "stacks" / "core")
-        shutil.copytree(REPO / "stacks" / "security", source / "stacks" / "security")
-        shutil.copytree(REPO / "packs", source / "packs")
+        for directory in (
+            "scripts",
+            "remote",
+            "core",
+            "stacks",
+            "templates/hooks",
+            "packs/licenses",
+        ):
+            shutil.copytree(
+                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
+            )
         self._git(source, "init")
         self._git(source, "add", "-A")
         self._git(source, "commit", "-m", "initial security fixture")
@@ -342,23 +339,17 @@ class SecurityTests(unittest.TestCase):
 
     # -- generated tasks and gates --------------------------------------
 
-    def test_generated_tasks_mapping_and_gate_rejection_name_security_keys(self) -> None:
+    def test_runtime_tasks_mapping_and_gate_rejection_name_security_keys(self) -> None:
         source = self.make_source()
         project = self.make_project(source, profiles=["core", "security"])
         sync = self.run_cli("sync", project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
 
-        taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        for check_id, expected in EXPECTED_SECURITY_CHECKS.items():
-            task_name = f"dev:check-security-{check_id}"
-            block = task_block(taskfile, task_name)
-            with self.subTest(check=check_id):
-                self.assertIn(f"      - {json.dumps(expected['command'])}", block)
-                self.assertIn('    dir: "{{.ROOT_DIR}}"', block)
-        for absent in ("dev:check-core-secrets", "dev:check-core-vulnerabilities"):
-            self.assertNotIn(absent, taskfile)
-
+        manifest = json.loads((project / ".devbase/manifest.json").read_text())
         mapping = self.check_mapping(source, project)
+        self.assertEqual(set(manifest["check_keys"]), set(mapping))
+        for absent in ("dev:check-core-secrets", "dev:check-core-vulnerabilities"):
+            self.assertNotIn(absent, mapping.values())
         self.assertEqual(mapping["security.secrets"], "dev:check-security-secrets")
         self.assertEqual(mapping["security.vulnerabilities"], "dev:check-security-vulnerabilities")
         self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
@@ -409,9 +400,7 @@ class SecurityTests(unittest.TestCase):
         preset_files = {k: v for k, v in self.snapshot(preset).items() if k not in excluded}
         explicit_files = {k: v for k, v in self.snapshot(explicit).items() if k not in excluded}
         self.assertEqual(preset_files, explicit_files)
-        self.assertIn(".devbase/taskfile.yml", preset_files)
-        self.assertIn(b"dev:check-security-secrets:", preset_files[".devbase/taskfile.yml"])
-        self.assertIn(b"dev:check-security-vulnerabilities:", preset_files[".devbase/taskfile.yml"])
+        self.assertNotIn(".devbase/taskfile.yml", preset_files)
 
         preset_manifest = json.loads(
             (preset / ".devbase" / "manifest.json").read_text(encoding="utf-8")
@@ -422,6 +411,7 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(preset_manifest["profiles"], ["core", "security"])
         self.assertEqual(explicit_manifest["profiles"], ["core"])
         self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
+        self.assertEqual(preset_manifest["check_keys"], explicit_manifest["check_keys"])
         self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
         self.assertEqual(preset_manifest["base_fingerprint"], explicit_manifest["base_fingerprint"])
         self.assertEqual(self.check_mapping(source, preset), self.check_mapping(source, explicit))
@@ -445,11 +435,9 @@ class SecurityTests(unittest.TestCase):
             self.assertNotIn(component, core_manifest["components"])
             self.assertIn(component, security_manifest["components"])
 
-        core_taskfile = (core_only / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        security_taskfile = (security / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        self.assertNotIn("dev:check-security-", core_taskfile)
-        self.assertIn("dev:check-security-secrets:", security_taskfile)
-        self.assertIn("dev:check-security-vulnerabilities:", security_taskfile)
+        for key in ("security.secrets", "security.vulnerabilities"):
+            self.assertNotIn(key, core_manifest["check_keys"])
+            self.assertIn(key, security_manifest["check_keys"])
         core_mapping = self.check_mapping(source, core_only)
         self.assertFalse(any(key.startswith("security.") for key in core_mapping))
         security_mapping = self.check_mapping(source, security)
@@ -465,8 +453,8 @@ class SecurityTests(unittest.TestCase):
                 self.assertFalse(entry["source"].startswith("stacks/security/"))
                 self.assertNotIn("security", destination)
 
-        core_lefthook = (core_only / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
-        security_lefthook = (security / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+        core_lefthook = DEVBASE.render_hooks(source, core_manifest["components"])
+        security_lefthook = DEVBASE.render_hooks(source, security_manifest["components"])
         self.assertEqual(core_lefthook, security_lefthook)
         self.assertEqual(security_lefthook.count("name: secret-scan"), 1)
         self.assertIn("gitleaks protect --staged --redact --no-banner", security_lefthook)
@@ -489,15 +477,12 @@ class SecurityTests(unittest.TestCase):
                 )
                 proc = self.run_cli("sync", project)
                 self.assertEqual(proc.returncode, 0, self.combined(proc))
-                taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-                excluded_task = f"dev:check-{excluded.replace('.', '-')}:"
-                present_task = f"dev:check-{present.replace('.', '-')}:"
-                self.assertNotIn(excluded_task, taskfile)
-                self.assertIn(present_task, taskfile)
-                self.assertIn("dev:check-core-license-policy:", taskfile)
                 manifest = json.loads(
                     (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
                 )
+                self.assertNotIn(excluded, manifest["check_keys"])
+                self.assertIn(present, manifest["check_keys"])
+                self.assertIn("core.license-policy", manifest["check_keys"])
                 self.assertNotIn(excluded, manifest["components"])
                 self.assertIn(present, manifest["components"])
                 self.assertIn("core.license-policy", manifest["components"])
@@ -517,9 +502,9 @@ class SecurityTests(unittest.TestCase):
         )
         proc = self.run_cli("sync", project=secrets_only)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = (secrets_only / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-security-secrets:", taskfile)
-        self.assertNotIn("dev:check-security-vulnerabilities:", taskfile)
+        keys = json.loads((secrets_only / ".devbase/manifest.json").read_text())["check_keys"]
+        self.assertIn("security.secrets", keys)
+        self.assertNotIn("security.vulnerabilities", keys)
         mapping = self.check_mapping(source, secrets_only)
         self.assertIn("security.secrets", mapping)
         self.assertNotIn("security.vulnerabilities", mapping)
@@ -550,6 +535,29 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(final_check.returncode, 0, self.combined(final_check))
 
     # -- fake scanner binaries ------------------------------------------
+
+    def scanner_fixture(self, check: str) -> tuple[Path, list[str]]:
+        source = self.make_source()
+        project = self.make_project(source, profiles=["core", "security"])
+        write_gates(project, self.check_mapping(source, project))
+        sync = self.run_cli("sync", project)
+        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        self.assertEqual(
+            {path.name for path in (project / ".devbase").iterdir()},
+            {"config.toml", "gates.toml", "manifest.json"},
+        )
+        return project, [
+            sys.executable,
+            "-I",
+            "-B",
+            str(source / "scripts/devbase.py"),
+            "run-check",
+            f"dev:check-security-{check}",
+            "--project",
+            ".",
+            "--devbase",
+            str(source),
+        ]
 
     def _write_executable(self, path: Path, body: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -610,16 +618,14 @@ class SecurityTests(unittest.TestCase):
         return [str(item) for item in data]
 
     def test_fake_gitleaks_argv_redaction_findings_and_no_marker_leak(self) -> None:
-        project = self.base / "gitleaks-project"
-        project.mkdir()
+        project, argv = self.scanner_fixture("secrets")
         (project / "neutral.txt").write_text("offline fixture without secrets\n", encoding="utf-8")
         bin_dir = self.base / "fake-bin-gitleaks"
         self._write_executable(bin_dir / "gitleaks", self._fake_gitleaks_body())
         argv_log = self.base / "gitleaks-argv.json"
         marker = "synthetic-" + hashlib.sha256(b"offline-marker").hexdigest()[:16]
         command = EXPECTED_SECURITY_CHECKS["secrets"]["command"]
-        argv = shlex.split(command)
-        self.assertEqual(argv, ["gitleaks", *GITLEAKS_ARGV])
+        self.assertEqual(shlex.split(command), ["gitleaks", *GITLEAKS_ARGV])
 
         env = self._offline_env(
             PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
@@ -635,7 +641,7 @@ class SecurityTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(finding.returncode, 1)
+        self.assertNotEqual(finding.returncode, 0)
         output = (finding.stdout or "") + (finding.stderr or "")
         self.assertNotIn(marker, output)
         self.assertTrue(finding.stdout.strip())
@@ -660,17 +666,13 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self._read_arg_log(argv_log), GITLEAKS_ARGV)
 
     def test_fake_trivy_argv_missing_db_fails_closed_and_cached_db_passes(self) -> None:
-        project = self.base / "trivy-project"
-        project.mkdir()
+        project, argv = self.scanner_fixture("vulnerabilities")
         (project / "neutral.txt").write_text("offline fixture without dependencies\n", "utf-8")
         bin_dir = self.base / "fake-bin-trivy"
         self._write_executable(bin_dir / "trivy", self._fake_trivy_body())
         argv_log = self.base / "trivy-argv.json"
         command = EXPECTED_SECURITY_CHECKS["vulnerabilities"]["command"]
-        argv = shlex.split(command)
-        self.assertEqual(argv, ["trivy", *TRIVY_ARGV])
-        self.assertNotIn("--download-db-only", argv)
-        self.assertFalse(any("license" in token.lower() for token in argv))
+        self.assertEqual(shlex.split(command), ["trivy", *TRIVY_ARGV])
 
         base_env = self._offline_env(
             PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
@@ -756,7 +758,7 @@ class SecurityTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(finding.returncode, 1)
+        self.assertNotEqual(finding.returncode, 0)
         self.assertNotIn("0 vulnerabilities", finding.stdout)
         self.assertIn("finding", finding.stdout.lower())
 

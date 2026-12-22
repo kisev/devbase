@@ -86,16 +86,7 @@ Non-mandatory core components can be excluded explicitly, including `core.licens
 
 ### `source`
 
-Optional path to a local DevBase checkout, relative to the project or absolute. It is used for local overrides.
-Remote adoption omits it and uses the remote Taskfile `dev:setup`/`dev:sync`/`dev:check` flow. That flow fetches the
-selected ref temporarily with no local DevBase checkout, symlink or source path required.
-
-- The default ref is `main`.
-- Release tags become normal after a release.
-- A full commit SHA is optional.
-- `--devbase` or `DEVBASE_HOME` overrides the base.
-- Local self-hosted DevBase uses `source = "."`.
-- `DEVBASE_SOURCE` is an optional remote-task override for offline tests and DevBase development.
+Omit `source` for consumers. Local self-hosted DevBase uses `source = "."`.
 
 The manifest records the resolved checkout as `schema_version = 3` `base_source`:
 
@@ -106,11 +97,8 @@ The manifest records the resolved checkout as `schema_version = 3` `base_source`
 
 The manifest also records content-based `base_fingerprint` and diagnostic `base_revision`.
 
-Remote `--remote` checks treat a newer upstream `main` commit as normal. They still report modified or missing managed
-files.
-
-For a pinned ref or explicit local checkout, `dev:check` recomputes `base_fingerprint` from the supplied checkout. It
-reports `STALE_BASE` or outdated provenance fail-closed without writes.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
 Explicit `dev:sync` is the reviewed update flow that writes updated managed files and provenance. Pinned CI sync
 (`--devbase` without remote semantics) fails closed before writes on fingerprint or commit mismatch or on drift. It
@@ -223,7 +211,7 @@ See [License policy reference](license-policy.md) for tiers, SPDX AND/OR/WITH ev
 qualified keys such as `"aqua:owenlamont/ryl"` and `"npm:markdownlint-cli2"`. It reports drift as a non-fatal warning
 without rewriting the file.
 
-Unselected components produce no artifacts, generated tasks or hook jobs.
+Unselected components produce no artifacts, runtime tasks or hook jobs.
 
 ## Base source and CI checkout contract
 
@@ -232,12 +220,11 @@ Consumers add the remote Taskfile include
 lefthook `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
 `configs: [remote/lefthook.yml]`. Then they run `task dev:setup`.
 
-Remote `dev:setup`/`dev:sync`/`dev:check` fetch the selected ref into a temporary directory or tool cache. They pass
-`--devbase <checkout>` with `--remote`. Remote adoption needs no local DevBase checkout, symlink or `source` path.
-
-The engine operates only on the supplied base checkout (`source`, `--devbase DIR` or `DEVBASE_HOME`). It does not fetch
-`base_source` or configuration itself. Hooks run offline against local config, and lefthook keeps its remote config
-clone in git metadata rather than project-owned files.
+No local DevBase checkout is required.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 For self-hosted DevBase with `source = "."`, the local checkout supplies both files and the exact commit recorded in
 `base_source`. Uncommitted local content is represented by `base_fingerprint` while `base_source.commit` remains the

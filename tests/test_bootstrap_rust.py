@@ -14,6 +14,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
 DEVBASE_SCRIPT = REPO / "scripts" / "devbase.py"
@@ -261,7 +263,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -364,6 +366,8 @@ def assert_no_stale_claims(test: unittest.TestCase, text: str, where: str) -> No
 def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
     source = root / "fixture-source"
     (source / "scripts").mkdir(parents=True)
+    shutil.copy2(REPO / "scripts/devbase_hooks.py", source / "scripts")
+    shutil.copytree(REPO / "remote", source / "remote")
     (source / "core").mkdir(parents=True)
     shutil.copy2(DEVBASE_SCRIPT, source / "scripts" / "devbase.py")
     shutil.copy2(BOOTSTRAP_SCRIPT, source / "scripts" / "bootstrap.py")
@@ -650,7 +654,7 @@ class RustTemplateRenderTests(unittest.TestCase):
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
             self.assertIn(
-                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
                 taskfile,
             )
             self.assertIn("flatten: true", taskfile)
@@ -733,7 +737,7 @@ class RustTemplateRenderTests(unittest.TestCase):
                 "sample-project",
                 "https://github.com/kisev/devbase.git",
                 "task dev:setup",
-                "no local DevBase checkout is required",
+                "No local DevBase checkout is required",
                 "Copyright (c) 2026 Sample Holder",
                 "clap",
                 "4.6.10",
@@ -868,6 +872,7 @@ class RustFixtureTests(unittest.TestCase):
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            env["XDG_CACHE_HOME"] = str(root / "cache")
             source, commit = make_isolated_source(root, env)
             project = root / "project"
             render = render_rust(
@@ -914,12 +919,7 @@ class RustFixtureTests(unittest.TestCase):
             self.assertEqual((project / "deny.toml").read_bytes(), deny_before)
 
             for destination in (
-                ".devbase/devbase.py",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
                 ".devbase/manifest.json",
-                ".devbase/packs/licenses/license_policy.py",
-                ".devbase/packs/licenses/license-policy.toml",
                 ".editorconfig",
                 ".github/actions/devbase-setup/action.yml",
                 ".github/workflows/devbase-fast.yml",
@@ -938,6 +938,11 @@ class RustFixtureTests(unittest.TestCase):
 
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], 3)
+            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"config.toml", "gates.toml", "manifest.json"},
+            )
             self.assertEqual(
                 manifest["base_source"],
                 {"url": BASE_SOURCE_URL, "commit": commit},
@@ -957,11 +962,6 @@ class RustFixtureTests(unittest.TestCase):
                 hashlib.sha256((project / "deny.toml").read_bytes()).hexdigest(),
             )
             for managed in (
-                ".devbase/devbase.py",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
-                ".devbase/packs/licenses/license_policy.py",
-                ".devbase/packs/licenses/license-policy.toml",
                 ".editorconfig",
                 "LICENSE",
                 "rustfmt.toml",
@@ -976,7 +976,11 @@ class RustFixtureTests(unittest.TestCase):
             self.assertTrue(license_text.startswith("MIT License\n\n"))
             self.assertIn("Copyright (c) 2026 Sample Holder\n", license_text)
 
-            managed_taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+            config = devbase.load_config(project / ".devbase/config.toml")
+            commands = {
+                check.task_name: check.command
+                for check in devbase.load_profile_checks(source, None, config)
+            }
             for task_name, command in (
                 ("dev:check-rust-rustfmt", "cargo fmt --all -- --check"),
                 (
@@ -987,15 +991,15 @@ class RustFixtureTests(unittest.TestCase):
                 ("dev:check-rust-deny", "cargo deny --offline check bans sources"),
                 (
                     "dev:check-core-license-policy",
-                    "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
                 ),
             ):
                 with self.subTest(task=task_name):
-                    self.assertIn(command, task_block(managed_taskfile, task_name))
+                    self.assertIn(command, commands[task_name])
             for stale in ("dev:check-core-secrets", "dev:check-core-vulnerabilities"):
-                self.assertNotIn(stale, managed_taskfile)
+                self.assertNotIn(stale, commands)
 
-            managed_lefthook = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+            managed_lefthook = devbase.render_hooks(source, manifest["components"])
             self.assertIn("name: rustfmt", managed_lefthook)
             self.assertIn("rustfmt --check {staged_files}", managed_lefthook)
             for absent in ("name: nextest", "name: deny", "cargo nextest", "cargo deny"):
@@ -1006,7 +1010,7 @@ class RustFixtureTests(unittest.TestCase):
             repeat = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1024,7 +1028,7 @@ class RustFixtureTests(unittest.TestCase):
             check = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "check",
                     "--project",
                     ".",
@@ -1042,7 +1046,7 @@ class RustFixtureTests(unittest.TestCase):
             dry_run = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1061,7 +1065,7 @@ class RustFixtureTests(unittest.TestCase):
             pinned = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1078,7 +1082,7 @@ class RustFixtureTests(unittest.TestCase):
             gates = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "gates",
                     "--project",
                     ".",

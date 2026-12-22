@@ -1670,6 +1670,150 @@ snapshots:
         self.assertNotEqual(missing_config.returncode, 0)
         self.assertIn("config not found", self.combined(missing_config))
 
+    def test_synced_runtime_runs_standalone_policy_without_project_copy(self) -> None:
+        project = self.project("runtime-license")
+        config_path = project / ".devbase" / "config.toml"
+        config_path.write_text(
+            "\n".join(
+                [
+                    "[devbase]",
+                    'profiles = ["core"]',
+                    "components = []",
+                    "exclude_components = []",
+                    f"source = {json.dumps(str(REPO_ROOT))}",
+                    "extensions = []",
+                    "",
+                    "[license]",
+                    'copyright_holder = "Runtime License Test"',
+                    'copyright_year = "2026"',
+                    "",
+                    "[license.policy]",
+                    "allow = []",
+                    "deny = []",
+                    "",
+                    "[overrides]",
+                    "exclude = []",
+                    "",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        cache = self.base / "cache"
+        env = os.environ.copy()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["XDG_CACHE_HOME"] = str(cache)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+        env["GIT_CONFIG_NOSYSTEM"] = "1"
+        sync = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "devbase.py"),
+                "sync",
+                "--project",
+                str(project),
+                "--remote",
+            ],
+            cwd=str(project),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(sync.returncode, 0, self.combined(sync))
+
+        entries = {
+            path.relative_to(project / ".devbase").as_posix()
+            for path in (project / ".devbase").rglob("*")
+            if path.is_file()
+        }
+        self.assertLessEqual(entries, {"config.toml", "manifest.json"})
+        self.assertFalse((project / ".devbase" / "packs").exists())
+
+        manifest = json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema_version"], 3)
+        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        self.assertNotIn(".devbase/packs/licenses/license_policy.py", manifest["files"])
+        self.assertNotIn(".devbase/packs/licenses/license-policy.toml", manifest["files"])
+        runtime = cache / "devbase" / manifest["base_source"]["commit"] / manifest["runtime_sha256"]
+        policy_script = runtime / "packs" / "licenses" / "license_policy.py"
+        policy_table = runtime / "packs" / "licenses" / "license-policy.toml"
+        self.assertTrue(policy_script.is_file(), runtime)
+        self.assertTrue(policy_table.is_file(), runtime)
+        self.assertEqual(
+            policy_script.read_bytes(),
+            (REPO_ROOT / "packs" / "licenses" / "license_policy.py").read_bytes(),
+        )
+        self.assertEqual(
+            policy_table.read_bytes(),
+            (REPO_ROOT / "packs" / "licenses" / "license-policy.toml").read_bytes(),
+        )
+
+        standalone = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(policy_script),
+                "licenses",
+                "--project",
+                str(project),
+            ],
+            cwd=str(project),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(standalone.returncode, 0, self.combined(standalone))
+        self.assertIn("no dependency manifests", standalone.stdout)
+
+        run_check = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(REPO_ROOT / "scripts" / "devbase.py"),
+                "run-check",
+                "dev:check-core-license-policy",
+                "--project",
+                str(project),
+                "--devbase",
+                str(REPO_ROOT),
+            ],
+            cwd=str(project),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(run_check.returncode, 0, self.combined(run_check))
+        self.assertIn("no dependency manifests", run_check.stdout)
+
+        isolated = self.base / "isolated-pack"
+        isolated.mkdir()
+        orphan = isolated / "license_policy.py"
+        orphan.write_bytes(policy_script.read_bytes())
+        missing_policy = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(orphan),
+                "licenses",
+                "--project",
+                str(project),
+            ],
+            cwd=str(project),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(missing_policy.returncode, 0)
+        self.assertIn("missing license policy table", self.combined(missing_policy))
+
     def test_pack_script_is_standalone_stdlib_only(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("scripts/devbase", text)

@@ -1,126 +1,169 @@
-# Include with flatten: true. Task resolves TASKFILE to the URL of this include.
+# Include with flatten: true. This reviewed include verifies cached bytes before execution.
 version: '3'
 
 tasks:
-  dev:setup:
-    desc: Initialize missing project config and gates, then sync managed files
+  dev:setup: &entry
+    desc: Initialize or restore the locked DevBase runtime and install Git hooks
     dir: "{{.ROOT_DIR}}"
     silent: true
-    cmds: &devbase
+    cmds:
       - |
-          set -eu
-          # A hook may point Git at the consumer even when using git -C.
-          unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_IMPLICIT_WORK_TREE
-          unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH
-          unset GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_NAMESPACE
-          url={{.TASKFILE | shellQuote}}
-          repo=https://github.com/kisev/devbase.git
-          format=
-          case "$url" in
-            "$repo//remote/taskfile.yml?ref="*) ref="${url#*ref=}" ;;
-            */kisev/devbase/*/remote/taskfile.yml)
-              ref="${url%/remote/taskfile.yml}"
-              ref="${ref##*/}"
-              case "$ref" in
-                *[!0-9a-f]*) echo "Expected a full DevBase SHA" >&2; exit 1 ;;
-              esac
-              case "${#ref}" in
-                40) format=sha1 ;;
-                64) format=sha256 ;;
-                *) exit 1 ;;
-              esac ;;
-            *) echo "Unsupported DevBase include URL or missing ref" >&2; exit 1 ;;
-          esac
-          case "$ref" in
-            '' | -* | *[!a-zA-Z0-9._-]*) echo "Invalid DevBase ref" >&2; exit 1 ;;
-          esac
-          cmd={{.TASK | trimPrefix "dev:" | shellQuote}}
-          set -- {{.CLI_ARGS}}
-          for arg in "$@"; do
-            case "$arg" in
-              --devbase | --devbase=*) python3 .devbase/devbase.py "$cmd" --project . "$@"; exit ;;
-            esac
-          done
-          src="${DEVBASE_SOURCE:-}"
-          if [ -n "$src" ] && [ -n "${CI:-}" ]; then
-            case "$cmd" in
-              check | sync) python3 .devbase/devbase.py "$cmd" --project . --devbase "$src" "$@"; exit ;;
-            esac
-          fi
-          if [ -z "$src" ]; then
-            src="$(mktemp -d "${TMPDIR:-/tmp}/devbase.XXXXXX")"
-            trap 'rm -rf "$src"' EXIT
-            if [ -z "$format" ]; then
-              git clone -q --depth 1 --branch "$ref" "$repo" "$src"
-            else
-              git init -q --object-format="$format" "$src"
-              git -C "$src" fetch -q --depth 1 --no-tags "$repo" "$ref"
-              git -C "$src" checkout -q --detach FETCH_HEAD
-              if [ "$(git -C "$src" rev-parse HEAD)" != "$ref" ]; then
-                echo "DevBase checkout does not match the requested commit" >&2
-                exit 1
-              fi
-            fi
-          fi
-          if [ -z "${CI:-}" ]; then export DEVBASE_SOURCE="$src"; fi
-          if [ "$cmd" = check ] && [ "$ref" != main ]; then
-            python3 "$src/scripts/devbase.py" check --project . --devbase "$src" "$@"
-          else
-            python3 "$src/scripts/devbase.py" "$cmd" --project . --devbase "$src" --remote "$@"
-          fi
+          python3 -I -B - {{.TASKFILE | shellQuote}} \
+            {{if .MATCH}}check-{{index .MATCH 0 | shellQuote}}{{else}}{{.TASK | trimPrefix "dev:"}}{{end}} \
+            {{.CLI_ARGS}} <<'PY'
+          import hashlib, json, os, re, subprocess, sys, tempfile
+          from pathlib import Path
+
+          url, command, *args = sys.argv[1:]
+          if args and (command != "sync" or any(
+                  arg not in ("--dry-run", "--resolve", "overwrite", "--resolve=overwrite") for arg in args)):
+              sys.exit("Only dev:sync --dry-run and --resolve overwrite are supported")
+          repo = "https://github.com/kisev/devbase.git"
+          sha = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
+          manifest = Path(".devbase/manifest.json")
+          ref = ""
+          if url.startswith(repo + "//remote/taskfile.yml?ref="):
+              ref = url.split("?ref=", 1)[1]
+              if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", ref):
+                  sys.exit("Invalid DevBase ref")
+          elif "://" in url:
+              ref = url.rsplit("/", 3)[-3]
+              if not sha.fullmatch(ref) or not url.endswith(f"/kisev/devbase/{ref}/remote/taskfile.yml"):
+                  sys.exit("Expected a full DevBase SHA")
+          if command.startswith("check-"):
+              args = ["dev:" + command, *args]
+              command = "run-check"
+          if command in ("setup", "hook", "hook-check", "staged"):
+              args += ["--ref", ref]
+
+          def launch(source, *options):
+              engine = source / "scripts/devbase.py"
+              if not engine.is_file() or engine.is_symlink():
+                  sys.exit("Missing DevBase engine: run task dev:setup")
+              sys.exit(subprocess.call([sys.executable, "-I", "-B", str(engine), command, *options, *args]))
+
+          # Keep the active staged index for shared hooks, isolate other Git operations.
+          for name in ("DIR COMMON_DIR WORK_TREE INDEX_FILE IMPLICIT_WORK_TREE OBJECT_DIRECTORY "
+                       "ALTERNATE_OBJECT_DIRECTORIES QUARANTINE_PATH PREFIX GRAFT_FILE SHALLOW_FILE "
+                       "REPLACE_REF_BASE NAMESPACE").split():
+              if name != "INDEX_FILE" or command in ("setup", "sync"):
+                  os.environ.pop("GIT_" + name, None)
+          source = os.environ.get("DEVBASE_SOURCE")
+          if source:
+              path = Path(source).resolve()
+              if ref or Path(url).resolve() != path / "remote/taskfile.yml":
+                  sys.exit("DEVBASE_TASKFILE must match DEVBASE_SOURCE")
+              if os.environ.get("CI"):
+                  if command == "setup":
+                      sys.exit("CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE")
+                  launch(path, "--devbase", str(path))
+              launch(path, "--devbase", str(path), "--remote")
+          if not ref:
+              if Path(url).resolve() != Path.cwd() / "remote/taskfile.yml":
+                  sys.exit("Unsupported DevBase include: supply DEVBASE_SOURCE")
+              launch(Path.cwd())
+
+          def locked():
+              data = json.loads(manifest.read_bytes())
+              base = data["base_source"]
+              commit = base["commit"]
+              digest = data["runtime_sha256"]
+              if (data["schema_version"] != 3 or base["url"] != repo or not sha.fullmatch(commit)
+                      or not re.fullmatch(r"[0-9a-f]{64}", digest) or (sha.fullmatch(ref) and commit != ref)):
+                  sys.exit("Invalid DevBase provenance: run task dev:sync")
+              return commit, digest
+
+          if command not in ("setup", "sync"):
+              try:
+                  commit, digest = locked()
+                  cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "devbase"
+                  root = cache / commit / digest
+                  if root.resolve() != root or root.is_relative_to(Path.cwd()):
+                      raise ValueError
+                  for directory in (cache, root.parent, root):
+                      info = directory.stat()
+                      if info.st_mode & 0o077 or info.st_uid != os.getuid():
+                          raise ValueError
+                  sums = hashlib.sha256()
+                  for name in sorted(p.relative_to(root).as_posix() for p in root.rglob("*")):
+                      path = root / name
+                      if path.is_symlink() or not (path.is_dir() or path.is_file()):
+                          raise ValueError
+                      if path.is_dir() and not any(path.iterdir()):
+                          raise ValueError
+                      if path.is_file():
+                          if path.stat().st_nlink != 1:
+                              raise ValueError
+                          sums.update(f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+                  if hashlib.sha256(f"{commit}\0{sums.hexdigest()}".encode()).hexdigest() != digest:
+                      raise ValueError
+              except (OSError, KeyError, TypeError, ValueError):
+                  sys.exit("Missing or invalid DevBase runtime: run task dev:setup")
+              launch(root, "--devbase", str(root), "--remote")
+
+          try:
+              target = locked()[0] if command == "setup" and manifest.exists() else ref
+          except (OSError, KeyError, TypeError, ValueError):
+              sys.exit("Invalid or outdated DevBase manifest: run task dev:sync")
+          os.environ["GIT_TERMINAL_PROMPT"] = "0"
+          with tempfile.TemporaryDirectory(prefix="devbase.") as tmp:
+              def git(*argv):
+                  return subprocess.check_output(["git", "-C", tmp, *argv], text=True).strip()
+              if sha.fullmatch(target):
+                  fmt = "sha1" if len(target) == 40 else "sha256"
+                  git("init", "-q", "--object-format=" + fmt)
+                  git("fetch", "-q", "--depth=1", "--no-tags", repo, target)
+                  git("checkout", "-q", "--detach", "FETCH_HEAD")
+                  if git("rev-parse", "HEAD") != target:
+                      sys.exit("DevBase checkout does not match the requested commit")
+              else:
+                  git("clone", "-q", "--depth=1", "--branch", target, repo, ".")
+              launch(Path(tmp), "--devbase", tmp, "--remote")
+          PY
 
   dev:sync:
-    desc: Sync selected managed files
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
+    <<: *entry
+    desc: Sync selected managed files and refresh the runtime
 
   dev:check:
-    desc: Check managed files and gates for drift
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
+    <<: *entry
+    desc: Verify the locked base, managed files and gates
 
   dev:gates:
+    <<: *entry
     desc: Validate the project gate mapping
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
 
   dev:measure:
+    <<: *entry
     desc: Measure verification tiers
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
 
   dev:fast:
-    desc: Run the fast tier from .devbase/gates.toml
+    <<: *entry
     aliases: [fast]
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
+    desc: Run the fast tier
 
   dev:pre-push:
-    desc: Run the pre-push tier from .devbase/gates.toml
+    <<: *entry
     aliases: [pre-push]
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
+    desc: Run the pre-push tier
 
   dev:full:
-    desc: Run the full merge gate from .devbase/gates.toml
+    <<: *entry
     aliases: [full]
-    dir: "{{.ROOT_DIR}}"
-    silent: true
-    cmds: *devbase
-
-  dev:check-core-sync-check:
-    desc: Check the project against the selected DevBase ref
-    cmds:
-      - task: dev:check
+    desc: Run the full merge gate
 
   dev:check-*:
-    desc: Run a selected component check from the synced Taskfile
-    dir: "{{.ROOT_DIR}}"
-    cmds:
-      - 'task --taskfile - dev:check-{{index .MATCH 0 | shellQuote}} < .devbase/taskfile.yml'
+    <<: *entry
+    desc: Run a selected component check
+
+  dev:hook:
+    <<: *entry
+    desc: Verify the offline hook environment and run Lefthook
+
+  dev:hook-check:
+    <<: *entry
+    desc: Verify the offline hook environment
+
+  dev:staged:
+    <<: *entry
+    desc: Run selected staged checks

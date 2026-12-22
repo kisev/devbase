@@ -105,13 +105,14 @@ EditorConfig. Проверка не записывает файлы.
 сегментам. Чтобы сузить выборку, укажите точные пути от корня проекта после `--`. Абсолютные пути и `..`
 недопустимы.
 
-```bash
-python3 .devbase/devbase.py check-shfmt -- "tools/build app.sh"
-python3 .devbase/devbase.py check-shfmt --staged -- "tools/build app.sh"
+Task передаёт `DEVBASE_RUNTIME` в проверку. Примеры внутреннего CLI:
+
+```text
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt -- "tools/build app.sh"
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt --staged -- "tools/build app.sh"
 ```
 
-Проверьте исключения перед `task dev:sync`. Если удалённый конфиг Lefthook обновился раньше локального
-движка, хук сохраняет прежнюю команду до синхронизации. При отключении компонента синхронизация может
+Хук использует закреплённую версию до `task dev:sync`. При исключении компонента sync может
 удалить ранее управляемый `.editorconfig`. Перед сменой владельца сохраните нужные настройки.
 
 ## Python: uv, ruff, ty и pytest

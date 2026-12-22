@@ -188,12 +188,17 @@ pack и требование гейта.
 ## Запуск и чтение проверки
 
 ```bash
-task dev:check-core-license-policy
-python3 .devbase/packs/licenses/license_policy.py licenses --project . --format text
-python3 .devbase/packs/licenses/license_policy.py licenses --project . --format json
+task --offline dev:check-core-license-policy
 ```
 
-Команда находится в license pack, а не в `.devbase/devbase.py`. Она не записывает файлы и не обращается к сети.
+Task задаёт `DEVBASE_RUNTIME` для дочерних процессов. Внутренний CLI поддерживает два формата вывода:
+
+```text
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project . --format text
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project . --format json
+```
+
+Команда находится в license pack, а не в `scripts/devbase.py`. Она не записывает файлы и не обращается к сети.
 
 Текстовый вывод детерминирован и отсортирован по идентичности пакета. Он включает решения `ALLOWED`, `DENIED`,
 `UNKNOWN` или `EXCEPTION`, идентичность пакета, выражение лицензии, тир и причину. `--format json` выдаёт

@@ -23,11 +23,15 @@ Project: `@@PROJECT_NAME@@`. DevBase is attached through remote GitHub Taskfile 
   licenses are checked offline with `[license.policy]` additions and exceptions kept explicit and reviewable.
   `core.license-policy` runs in `pre-push`/`full` only (never `fast`) with no hook; do not duplicate or weaken it with
   another license mechanism.
-- Materialize managed files only through `task dev:setup` on a fresh project or `task dev:sync`; verify drift, content
+- Run `task dev:setup` in a Git repository to initialize the external runtime and install offline hooks.
+  On an existing clone, setup restores the locked revision. Review the Task include before accepting its checksum.
+  Keep the Lefthook guard active and disable automatic installation with `no_auto_install: true`.
+  Use `task dev:sync` for reviewed updates. Verify drift, content
   fingerprint and gates with `task dev:check` and `task dev:sync -- --dry-run`. Do not hand-edit managed files
-  (`.devbase/**`, `LICENSE`, stack-managed config files, managed `.github/workflows/devbase-*.yml` and
+  (`.devbase/manifest.json`, `LICENSE`, stack-managed config files, managed `.github/workflows/devbase-*.yml` and
   `.github/actions/devbase-setup/action.yml`); update DevBase or project configuration and sync.
-- Keep project-owned files under project ownership: root `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs,
+- Keep project-owned files under project ownership: `.devbase/config.toml`, `.devbase/gates.toml`,
+  root `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs,
   `CHANGELOG.md`, `changelog/`, `AGENTS.md`, `README.md` and the CI caller `.github/workflows/ci.yml`. Sync never
   writes project-owned files; shared templates, checks and managed workflows come from the remote DevBase include or a
   temporary setup fetch, never a required local checkout.

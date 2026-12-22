@@ -2,7 +2,7 @@
 
 Tauri 2 Rust desktop GUI starter with a minimal TypeScript + Vite frontend, bootstrapped with DevBase. The root
 Taskfile includes shared DevBase tasks remotely from GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref
-by default; replace the ref with a release tag or commit SHA to pin it.
+by default. Keep the ref aligned with `lefthook.yml`.
 
 Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
 materialized as `LICENSE` by the `core.license` component.
@@ -24,21 +24,18 @@ materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-Run the setup and sync wrappers to materialize the managed taskfile and files; no local DevBase checkout is required:
+Run setup in a Git repository. No local DevBase checkout is required:
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
 npm ci
 task dev:check
 npm run tauri -- dev
 ```
 
-`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
-previews managed files without writing. `task dev:sync` and `task dev:check` obtain the configured DevBase ref
-temporarily and materialize DevBase-managed files for the selected `core`, `ci`, `rust` and `typescript` profiles,
-including root `.devbase/` fragments, `LICENSE`, `.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`,
+Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
+`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates the `core`, `ci`, `rust` and `typescript`
+profiles, including `LICENSE`, `.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`,
 `.oxlintrc.json`, `.oxfmtrc.json`, `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml`;
 check verifies managed files and drift. Never hand-edit managed files; change DevBase or project configuration and
 re-sync.
@@ -128,7 +125,8 @@ The `rust` profile selects `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `ru
 - `cargo-deny` is scoped to `cargo deny --offline check bans sources` and `deny.toml` configures `bans` and `sources`
   only. It intentionally defines no `[licenses]` or advisory database rules: dependency license policy stays owned by
   `core.license-policy` (`task dev:check-core-license-policy`,
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`), remains authoritative and fail-closed on
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`),
+  remains authoritative and fail-closed on
   denied or unknown licenses, and runs only in `pre-push`/`full` with no hook.
 - No hook or check fetches network configuration; keep tests, hooks and fixtures deterministic and offline.
 

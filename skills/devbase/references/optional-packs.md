@@ -95,7 +95,7 @@ and report this limitation without suppressing the finding.
 Direct GitHub.com callers can exclude `ci.github`. Use a full commit SHA for external `uses:` with
 `ci.zizmor`, even though GitHub accepts `main` and tags. Only DevBase enables `publish_ci = true` for
 `$/.github/actions/devbase-setup` at the called workflow revision. Local copies retain `./` setup.
-The verified `DEVBASE_SOURCE` enforces pinned check and sync. Both security components must be selected for
+The verified `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` enforce pinned check and sync. Select both security components for
 the security job. Full provisions its own Trivy cache when `security.vulnerabilities` is selected.
 
 ### Checks and pins
@@ -136,9 +136,10 @@ Fast maps to `task fast`. Pre-push maps to `task pre-push`. Full maps to `task f
 measurements without weakening local `full`.
 
 The setup action validates the manifest's public HTTPS `base_source.url` without tokens and requires an exact full
-lowercase commit. It checks out exactly that commit into a URL/commit keyed cache, verifies HEAD and calls
-`dev:check`/`dev:sync --devbase <checkout>`. Missing, legacy or malformed provenance fails closed before writes. Pinned
-CI sync is a clean no-op (`No changes`) or fails closed.
+lowercase commit. It checks out exactly that commit into a URL/commit keyed cache and verifies HEAD.
+Before Task loads, export `DEVBASE_SOURCE` as the verified checkout and `DEVBASE_TASKFILE` as the absolute path
+to its `remote/taskfile.yml`. Both check and sync use `--devbase <checkout>`. Missing, legacy or malformed
+provenance fails closed before writes. Pinned CI sync must print `No changes`. Never use CI to update the lock.
 
 ### Release policy
 
@@ -188,7 +189,8 @@ from local DevBase templates and writes no network resources.
   `--force` requires explicit operator permission.
 - `_common` provides `.devbase/config.toml` with no local `source` for remote adoption, `.devbase/gates.toml`,
   `taskfile.yml` with the remote GitHub include and `flatten: true`, `lefthook.yml` with the remote `remotes` config
-  `remote/lefthook.yml`, `mise.toml`, a project-owned `.github/workflows/ci.yml` caller, bilingual `docs/en/` and
+  `remote/lefthook.yml`, `no_auto_install: true` and `devbase-guard`, `mise.toml`,
+  a project-owned `.github/workflows/ci.yml` caller, bilingual `docs/en/` and
   `docs/ru/` indexes, root `CHANGELOG.md` language chooser and `changelog/en.md`/`changelog/ru.md` initial changelog
   files with language-switch links.
 - Generated projects run `task dev:setup` and need no local DevBase checkout, symlink or `source` path.

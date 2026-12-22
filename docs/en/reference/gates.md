@@ -57,7 +57,7 @@ Additional component checks are mapped only when their components are selected, 
 `"typescript.tsc" = "dev:check-typescript-tsc"`, `"typescript.vitest" = "dev:check-typescript-vitest"`,
 `"rust.nextest" = "dev:check-rust-nextest"`, `"rust.deny" = "dev:check-rust-deny"`,
 `"go.gofmt" = "dev:check-go-gofmt"` and `"go.govulncheck" = "dev:check-go-govulncheck"`. Selected CI components map
-`"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` and both generated tasks must
+`"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` and both runtime tasks must
 appear in `fast` and `full`; omitting either mapping or removing either task from `full` fails gate validation naming
 the check. Their tools are required while selected and cannot be excluded through `overrides.excluded_tools`. Selected
 optional security components map `"security.secrets" = "dev:check-security-secrets"` and
@@ -71,9 +71,10 @@ table rows and per-component IDs live in [Stack profiles and preferred dependenc
 ## License policy gate
 
 Because `core` always applies, `core.license-policy` is selected by default unless excluded. The license domain lives in
-the separate `packs/licenses/` pack, and its check key `core.license-policy` maps to generated task
+the separate `packs/licenses/` pack, and its check key `core.license-policy` maps to runtime task
 `dev:check-core-license-policy` (command
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .`). The check runs **only in `pre-push` and
+`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
+The check runs **only in `pre-push` and
 `full`** (not `fast`) and contributes no `pre-commit` hook. It must appear in `full` through `[profile_checks]` and
 must not be placed in `fast`; validation fails naming `core.license-policy` when it is unmapped or its task is missing
 from `full`. DevBase dogfooding places `dev:check-core-license-policy` in `required`, `pre-push` and `full`, and maps
@@ -81,7 +82,7 @@ both mandatory CI checks `"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.
 their tasks in `required`, `fast`, `pre-push` and `full`.
 
 `core.license-policy` and `core.license` are non-mandatory components: excluding `core.license-policy` with
-`exclude_components` removes the generated task, the pack requirement and the gate requirement; excluding `core.license`
+`exclude_components` removes the runtime task, the pack requirement and the gate requirement; excluding `core.license`
 removes the `LICENSE` artifact (and `[license]` holder/year requirement) without affecting the policy check.
 `rust.deny` (`cargo deny --offline check bans sources`) is limited to bans and sources and never replaces, relaxes or
 duplicates `core.license-policy`; when `core.license-policy` is selected, `dev:check-core-license-policy` stays required

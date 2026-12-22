@@ -176,18 +176,23 @@ reason = "Approved legal exception for internal compatibility; review 2026-12-19
 Overrides are reviewable config changes. They do not weaken the check, remove it from `full`, or move it from
 `pre-push`/`full` into `fast` or a commit hook.
 
-If a component is not needed, exclude `core.license-policy` explicitly. That removes its generated task, pack
+If a component is not needed, exclude `core.license-policy` explicitly. That removes its runtime task, pack
 requirement and gate requirement.
 
 ## Run and read the check
 
 ```bash
-task dev:check-core-license-policy
-python3 .devbase/packs/licenses/license_policy.py licenses --project . --format text
-python3 .devbase/packs/licenses/license_policy.py licenses --project . --format json
+task --offline dev:check-core-license-policy
 ```
 
-The command lives in the license pack, not in `.devbase/devbase.py`. It writes no files and makes no network requests.
+Task sets `DEVBASE_RUNTIME` for its subprocesses. The internal CLI supports these output formats:
+
+```text
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project . --format text
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project . --format json
+```
+
+The command lives in the license pack, not in `scripts/devbase.py`. It writes no files and makes no network requests.
 
 Text output is deterministic and sorted by package identity. It includes `ALLOWED`, `DENIED`, `UNKNOWN` or `EXCEPTION`
 decisions, package identity, license expression, tier and reason. `--format json` emits `schema_version = 1`, `ok`,

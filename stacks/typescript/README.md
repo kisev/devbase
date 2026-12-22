@@ -33,7 +33,7 @@ its `component`.
 | `tsc` | `typescript.tsc` | `tsc` | `tsc --noEmit` | `fast`, `full` |
 | `vitest` | `typescript.vitest` | `vitest` | `vitest run` | `pre-push`, `full` |
 
-Each selected component's checks are rendered as `dev:check-typescript-<id>` in `.devbase/taskfile.yml`, for example
+Each selected component's checks are available as `dev:check-typescript-<id>` at runtime, for example
 `dev:check-typescript-oxlint`, `dev:check-typescript-oxfmt-format`, `dev:check-typescript-tsc` and
 `dev:check-typescript-vitest`. Only selected components generate tasks. Every required check maps to at least one tier
 and to `full`; projects map `<profile>.<id>` check keys under `[profile_checks]` in `.devbase/gates.toml`, and those

@@ -15,7 +15,7 @@ task dev:measure
 The CLI behind the task is:
 
 ```text
-python3 .devbase/devbase.py measure --project .
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" measure --project .
 ```
 
 Each tier entry reports `tier`, `duration_ms` and `tasks` with `task`, `duration_ms` and `exit_code`. Use the same

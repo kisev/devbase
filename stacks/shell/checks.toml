@@ -14,5 +14,5 @@ id = "shfmt"
 component = "shell.shfmt"
 tool = "shfmt"
 description = "Check shell script formatting"
-command = "python3 .devbase/devbase.py check-shfmt"
+command = 'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt'
 tiers = ["fast", "full"]

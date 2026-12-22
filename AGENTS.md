@@ -8,20 +8,18 @@ Instructions for agents working in the DevBase repository.
 - Consumers adopt DevBase through remote GitHub includes: root `taskfile.yml` includes
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, root `lefthook.yml` uses
   `remotes` (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs: [remote/lefthook.yml]`), and
-  `task dev:setup` obtains the selected ref temporarily and syncs the project. The default ref is `main`; release tags
-  become normal after a release, and a full commit SHA is optional. No local DevBase checkout, symlink or `source` path
-  is required; `.devbase/config.toml` `source` is optional (local self-hosted DevBase uses `source = "."`), and
-  `DEVBASE_SOURCE` is an optional test/offline/DevBase-development override and the verified checkout in CI.
-  Task reads the include URL. Use a matching release tag for both Git includes. For SHA pins use
-  `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and after setup
-  `extends: [.devbase/lefthook.yml]`. Setup creates missing gate mappings. Project tasks override the `fast`,
-  `pre-push` and `full` aliases. The `dev:check-*` wildcard delegates to the synced Taskfile for selected checks.
-  Floating checks verify `config_fingerprint`, `check_keys` and managed files. Remote tasks fetch the selected ref
-  temporarily and pass `--remote`; floating `main` checks still detect modified/missing managed files without failing
-  solely because upstream advanced, explicit `dev:sync` applies updates, and pinned CI sync stays a clean no-op or
-  fails closed. The engine operates on a supplied checkout without fetching `base_source` itself; hooks are
-  deterministic, file-scoped and offline against local config with tool-managed remote include caches and skip
-  unselected components.
+  `no_auto_install: true`. Keep the `devbase-guard` job (`task --offline dev:hook-check`) and project jobs.
+  Match both refs: default `main`, release tags or full commit SHA. For SHA pins use
+  `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` with that SHA in `remotes`.
+  No local DevBase checkout, symlink or `source` path is required. Self-hosted DevBase uses `source = "."`.
+  Before Task loads, CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its absolute
+  `remote/taskfile.yml`. Treat the project and Task include as executable inputs. Review checksums separately.
+  `task dev:setup` initializes missing config and gates on adoption. It restores the exact manifest commit on clones
+  and installs the Git preflight (`task --offline dev:hook`) before Lefthook. Only `task dev:sync` follows updates.
+  Migrate old projects explicitly after replacing both entrypoints, then run setup. Protect edited legacy files.
+  Keep only config, gates and manifest under `.devbase/`. Verify the external private runtime before execution.
+  `dev:check-*` resolves selected checks only. Project tasks override `fast`, `pre-push` and `full`. Nested tasks
+  and staged checks run offline. Fail on missing inputs even for an empty commit. Recover with explicit setup.
 - Remote task bodies clear inherited Git bindings. Project hooks invoking Task must isolate that invocation before
   Git include resolution while retaining the original staged index for shared hooks. Serialize Task 3.55.0 loads on
   a shared cache and review changed `remote/taskfile.yml` bytes before updating a pinned checksum. Independent
@@ -81,12 +79,12 @@ Instructions for agents working in the DevBase repository.
   python set is unchanged).
 - `overrides.project_owned_configs = ["tombi.toml"]` requires selected `docs.tombi` and an existing regular
   root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
-  the file, including on forced sync. Omit empty overrides to preserve floating fingerprints.
+  the file, including on forced sync. Omit empty overrides to preserve fingerprints.
   Use Tombi's native `[[overrides]]` for separate lint and format exclusions. Keep both Lefthook matchers
-  working at root and nested paths in synced and floating jobs. Tombi reads staged paths from the working tree.
+  working at root and nested paths in locked jobs. Tombi reads staged paths from the working tree.
 - `shell.shfmt` uses `check-shfmt` for tracked working copies and `--staged` for active index blobs.
   Keep explicit paths subject to the same global and shfmt exclusions. Test both Lefthook matchers and
-  the legacy floating remote fallback. Project `.editorconfig` settings stay in effect.
+  revision-bound staged checks. Project `.editorconfig` settings stay in effect.
 - Stack expansion keeps the centralized catalog and adds `python.uv` (`uv lock --check`, `fast`/`full`,
   `python.uv` staged hook), `python.pytest` (`uv run pytest`, `pre-push`/`full`, no hook), optional `typescript`
   (`typescript.oxlint` with `.oxlintrc.json` and hook, `typescript.oxfmt` with `.oxfmtrc.json`, `typescript.tsc`,
@@ -179,7 +177,7 @@ Instructions for agents working in the DevBase repository.
   `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`. `core.license` is a light artifact-only component using
   `[license] copyright_holder` and `copyright_year` (no `spdx` field is required or validated). `core.license-policy`
   runs only in `pre-push`/`full` (not `fast`, no `pre-commit` hook), generated as `dev:check-core-license-policy` with
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`; the pack reads
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`; the pack reads
   `[license.policy] allow/deny/exceptions` from `.devbase/config.toml`. Policy tiers, SPDX AND/OR/WITH semantics,
   overrides and
   fail-closed `UNKNOWN`/GPL handling stay unchanged; offline prerequisites are Python `.venv` (`uv sync`), Rust cargo
@@ -196,11 +194,12 @@ Instructions for agents working in the DevBase repository.
   policy check is a `pre-push`/`full` selected-component check and has no staged `pre-commit` hook.
 - Provenance is content-based: manifest `schema_version = 3` records the selected `components`, pinned `base_source`
   (`url = "https://github.com/kisev/devbase.git"` and exact full commit SHA; moving refs are never stored), plus
+  `runtime_sha256` over the revision-bound runtime inventory, `check_keys`, `config_fingerprint` and
   `base_fingerprint` over the selected base inputs (template/script sources, selected hook snippets, selected
   `stacks/<profile>/checks.toml`, selected license pack sources/policy, `core/tools.toml`) and diagnostic
   `base_revision` git HEAD only. Legacy `schema_version = 1` and `schema_version = 2` manifests without
-  `base_source` are outdated and require explicit local sync to upgrade; unknown/unsupported versions fail closed naming
-  the manifest path and version.
+  `base_source` and schema 3 without runtime evidence require explicit local sync to upgrade.
+  Unknown versions fail closed naming the manifest path and version.
   `dev:check` reports `STALE_BASE`/outdated provenance fail-closed without writes only when `base_fingerprint` or
   provenance differs, never solely because HEAD advanced; local explicit `dev:sync` is the reviewed update flow, while
   pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and tree/manifest form a clean no-op.
@@ -245,7 +244,7 @@ Instructions for agents working in the DevBase repository.
   secrets. Offline stack fixtures never invoke `govulncheck` or depend on network tools.
 - Verify before marking tasks done: relevant unit tests, `task fast`, `task pre-push` and `task full` for merge-ready
   work.
-- `task hooks` installs DevBase's local lefthook hooks. `openspec validate --all` validates specs.
+- Only `task dev:setup` installs DevBase hooks. `openspec validate --all` validates specs.
 - As an advisory pre-archive review, run `openspec-verify-change` (`opsx verify`) and fix CRITICAL findings. It
   complements and never replaces the required checks or explicit operator approval. Verify does not replace tests,
   `task fast`, `task pre-push`, `task full` or `openspec validate --all`.

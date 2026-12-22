@@ -53,16 +53,13 @@ Consumers adopt DevBase through remote GitHub includes:
 No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release tags become normal
 after a release, and a full commit SHA is optional.
 
-Before reporting a result, the engine resolves the supplied base checkout (`source`, `--devbase DIR` or `DEVBASE_HOME`)
-and recomputes `base_fingerprint`.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
-Remote `dev:setup`/`dev:sync`/`dev:check` fetch the selected ref into a temporary directory or tool cache and pass
-`--devbase <checkout>` with `--remote`.
-
-Remote `dev:check` still reports modified or missing managed files and fails closed on gate errors. A newer upstream
-`main` commit is normal and does not fail the check by itself. Explicit `task dev:sync` is the reviewed update flow
-that writes updated managed files and provenance.
-
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 For a pinned ref or explicit local checkout, `dev:check` reports `STALE_BASE` or outdated provenance fail-closed without
 writes. Pinned CI sync (`--devbase` without remote semantics) fails closed before writes on fingerprint or commit
 mismatch or on drift, and requires a clean no-op.
@@ -163,8 +160,7 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
 
    - The default ref is `main`. Release tags become normal after a release, and a full commit SHA is optional.
    - No local DevBase checkout, symlink or `source` path is required.
-   - `DEVBASE_SOURCE` is an optional override for offline tests and DevBase development.
-   - `--devbase DIR` or `DEVBASE_HOME` overrides a supplied CI checkout.
+   - CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before Task.
    - A tag may resolve to a full commit at sync time. Only the resolved commit SHA is stored.
 
 4. Review and commit generated managed files and `.devbase/manifest.json` (`schema_version = 3`, `base_source` URL and
@@ -175,11 +171,9 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    - Unknown or unsupported versions fail closed naming the manifest path and version.
    - Project-owned files stay untouched by sync: source, docs, root `taskfile.yml`, root `lefthook.yml`,
      `.devbase/config.toml`, `.devbase/gates.toml` and `mise.toml`.
-   - Sync writes only selected components' artifacts, hook jobs and `dev:check-<profile>-<id>` tasks in the managed
-     `.devbase/taskfile.yml`.
+   - Selected checks resolve at runtime.
    - Source templates and checks live only under `stacks/`.
-   - The license pack lives under `packs/licenses/` and is materialized under `.devbase/packs/licenses/` for selected
-     license components.
+   - The selected `packs/licenses/` inputs stay outside the project.
    - Root config files are materialized managed files recorded in the manifest.
 
 5. Map existing required checks into `fast`/`pre-push`/`full` in `.devbase/gates.toml`, preserving every previously
@@ -199,7 +193,8 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    starts, including Trivy `0.77.0` (Apache-2.0) for the offline license inventory. Record exact commands, exit codes
    and durations in the project adoption evidence. Unit tests alone do not prove that profile tools install or run.
 
-   - Run `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in the `pre-push`/`full` context and
+   - Run `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+     in the `pre-push`/`full` context and
      record the offline license-policy outcome, including any explicit exception.
    - Missing Python `.venv` (`uv sync`) or Rust cargo cache (`cargo fetch --locked`) metadata does not affect commit or
      `fast`. It fails `pre-push`/`full` with an explicit prerequisite and never reports a false green.
@@ -237,14 +232,10 @@ Consumer SHA pinning is allowed.
 
 ## Updating the base content
 
-`task dev:check` obtains the selected base for remote checks. In non-remote mode, it recomputes `base_fingerprint` from
-the supplied local/CI checkout before reporting and fails closed on mismatch with recorded and current fingerprints
-before any write or `OK`.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
-With remote semantics, a newer upstream `main` commit is normal and does not fail the check by itself. Modified or
-missing managed files still fail closed.
-
-In non-remote mode, the command reports
+On a mismatch the engine reports
 `STALE_BASE recorded <fingerprint> current <fingerprint>` when the project's recorded `base_fingerprint` differs from
 the current selected DevBase inputs. It stops there and never rewrites files.
 
@@ -333,8 +324,7 @@ offline license policy check through the `packs/licenses/` pack.
 Source templates and checks live only under `stacks/`. The license pack lives under `packs/licenses/`. Active root
 config files and `LICENSE` are materialized managed files recorded in `.devbase/manifest.json`, not template sources.
 
-Component checks are declared in `stacks/<profile>/checks.toml` with a `component` field. Sync generates them as
-`dev:check-<profile>-<id>` tasks in `.devbase/taskfile.yml` only for selected components.
+The runtime resolves `dev:check-<profile>-<id>` from selected `stacks/<profile>/checks.toml` entries.
 
 The DevBase-owned task mapping is:
 
@@ -342,7 +332,7 @@ The DevBase-owned task mapping is:
 | --- | --- | --- |
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (maps `core.sync-check`) |
 | `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (maps `core.lefthook-validate`) |
-| `dev:check-core-license-policy` | `pre-push`, `full` | `python3 .devbase/packs/licenses/license_policy.py licenses --project .` (maps `core.license-policy`) |
+| `dev:check-core-license-policy` | `pre-push`, `full` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` (maps `core.license-policy`) |
 | `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (maps `ci.actionlint`) |
 | `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (maps `ci.zizmor`) |
 | `dev:check-docs-ryl-check` | `fast`, `pre-push`, `full` | `ryl check .` |
@@ -394,7 +384,7 @@ YAML frontmatter. Markdownlint still validates Markdown and all required gates s
 DevBase verifies itself with:
 
 ```bash
-task hooks                 # install local lefthook hooks in the DevBase checkout
+task dev:setup             # install the offline Git preflight
 task fast                  # fast inner-loop gate
 task pre-push              # pre-push gate
 task full                  # full merge gate
@@ -476,7 +466,7 @@ The baseline covers every required command of its selected components:
 - `actionlint -no-color -shellcheck= -pyflakes=` and
   `zizmor --offline --format plain --no-progress --color never .github/workflows` for selected CI checks.
 - the offline license policy check through
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in `pre-push`/`full`.
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` in `pre-push`/`full`.
 - the unit test suite, `openspec validate --all`, `lefthook validate` and the sync/check no-op check.
 - shellcheck/shfmt when shell components are selected.
 

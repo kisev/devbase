@@ -25,10 +25,10 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 | `nextest` | `rust.nextest` | `cargo-nextest` | `cargo nextest run` | `pre-push`, `full` |
 | `deny` | `rust.deny` | `cargo-deny` | `cargo deny --offline check bans sources` | `pre-push`, `full` |
 
-Each selected component's checks are rendered as `dev:check-rust-<id>` in `.devbase/taskfile.yml`, for example
+Each selected component's checks are available as `dev:check-rust-<id>` at runtime, for example
 `dev:check-rust-rustfmt`, `dev:check-rust-clippy`, `dev:check-rust-nextest` and `dev:check-rust-deny`. Only selected
 components generate tasks. Every required check maps to at least one tier and to `full`; projects map
-`<profile>.<id>` check keys (for example `"rust.nextest" = "dev:check-rust-nextest"`) to generated tasks under
+`<profile>.<id>` check keys (for example `"rust.nextest" = "dev:check-rust-nextest"`) to runtime tasks under
 `[profile_checks]` in `.devbase/gates.toml`, and those mapped tasks must appear in `full`. The `full` tier remains the
 mandatory merge gate.
 

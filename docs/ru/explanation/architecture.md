@@ -61,7 +61,7 @@ Core не содержит лицензионной логики. Он ренд�
 - каноническая таблица политики `license-policy.toml`;
 - шаблон `LICENSE.tmpl`.
 
-Выбранные лицензионные компоненты материализуют pack в `.devbase/packs/licenses/`.
+Выбранный пакет лицензий входит в проверенную внешнюю среду.
 
 `core.license` — лёгкий компонент только с артефактом, использующий `[license] copyright_holder` и
 `copyright_year`. Поле `spdx` не требуется и не валидируется. Вычисление политики, таблицы уровней и переопределения
@@ -76,7 +76,7 @@ Core не содержит лицензионной логики. Он ренд�
 лицензию, или явно разрешить `CONFLICT LICENSE`.
 
 `core.license-policy` запускает офлайн-проверку лицензий зависимостей через standalone CLI pack
-(`python3 .devbase/packs/licenses/license_policy.py licenses --project .`). Проверка идёт по
+(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`). Проверка идёт по
 `packs/licenses/license-policy.toml` с уровнями `allow`, `deny-strong`, `deny-weak` и fail-closed `unknown`.
 
 Проверка работает только в `pre-push` и `full`, не в `fast`. Хука `pre-commit` нет, поэтому коммиты и `fast` остаются
@@ -157,14 +157,13 @@ lefthook (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs
 `task dev:setup`. Локальная копия DevBase, символическая ссылка или путь `source` не требуются. Ref по умолчанию —
 `main`. Теги релиза становятся обычной формой после релиза, а полный commit SHA необязателен.
 
-Перед сообщением результата движок разрешает переданную копию базы (`source`, `--devbase DIR` или `DEVBASE_HOME`),
-проверяет commit источника и пересчитывает `base_fingerprint`. Удалённые `dev:setup`/`dev:sync`/`dev:check` загружают
-выбранный ref во временный каталог или кэш инструмента и передают `--devbase <checkout>` с `--remote`.
+`task dev:setup` настраивает новый проект, а в существующем клоне восстанавливает `base_source.commit`.
+Эта команда устанавливает офлайн-хук Git. Закреплённую версию обновляет только `task dev:sync`.
+Движок использует проверенные локальные файлы и сам не загружает `base_source`.
+CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
 
-В удалённой семантике `dev:check` по-прежнему сообщает об изменённых или отсутствующих управляемых файлах и ошибках
-гейтов fail-closed. Более новый commit upstream `main` нормален и сам по себе не валит проверку. Явный `task dev:sync`
-— проверенный процесс обновления, записывающий обновлённые управляемые файлы и происхождение.
-
+`task --offline dev:check` пересчитывает `base_fingerprint`, состав проверок и ожидаемые файлы по проверенным
+данным. Обновления `main` применяет только `task dev:sync`. При расхождениях проверка завершается ошибкой.
 Для закреплённого ref или явной локальной копии `dev:check` сообщает `STALE_BASE` или устаревшее происхождение
 fail-closed без записи. Закреплённый CI sync (`--devbase` без удалённой семантики) падает fail-closed до записи при
 несовпадении отпечатка или commit либо при дрейфе и требует чистого no-op.

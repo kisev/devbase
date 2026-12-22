@@ -16,12 +16,53 @@ Remote consumers adopt DevBase with:
 - `task dev:setup`.
 
 No local DevBase checkout, symlink or `source` path is required.
+In CI set `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its `remote/taskfile.yml`.
 
-## Procedure
+## Restore a clone
+
+Run `task dev:setup` after cloning or if the Task include, external runtime or Lefthook launcher is missing.
+Setup restores the exact manifest commit, even after `main` advances. It leaves tracked files untouched.
+If the commit is unavailable or conflicts with an explicit SHA, stop and check the reviewed manifest and refs.
+Do not substitute a newer checkout.
+
+The project and Task include can execute code before `runtime_sha256` is checked. Review the include and its
+checksum before accepting changes. Serialize Task 3.55.0 loads that share a cache.
+Keep `XDG_CACHE_HOME` outside the project. Its default is `~/.cache`. DevBase verifies every file under
+`$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` before running cached code.
+Unexpected files, links or modified bytes block execution. Use setup to recover a damaged entry.
+
+## Migrate a pilot project
+
+1. Save local edits. Replace both project-owned entrypoints using the [tutorial](../tutorials/getting-started.md).
+   Preserve project tasks and jobs. Keep matching refs, `DEVBASE_TASKFILE`, `no_auto_install: true` and
+   `task --offline dev:hook-check`. Review existing Git hooks and shared worktree settings before installation.
+
+2. Run the following commands one at a time. Review the plan before applying it:
+
+   ```bash
+   task dev:sync -- --dry-run
+   task dev:sync
+   task dev:setup
+   task --offline dev:hook-check
+   task --offline dev:check
+   task --offline full
+   ```
+
+3. Check that `.devbase/` contains only `config.toml`, `gates.toml` and `manifest.json`.
+   Sync upgrades schema 1, 2 or 3 without runtime evidence. It retires the old engine, Taskfile, Lefthook file,
+   license CLI and policy only if they are regular, owned files matching their recorded hashes.
+   A conflict blocks migration even with `--resolve overwrite`. Save custom work separately and reconcile
+   ownership, links and contents before retrying. Leave unrelated files intact.
+
+4. Setup alone installs the Git preflight. If another hook or incompatible shared launcher blocks installation,
+   coordinate with the worktree owners. Preserve their jobs and resolve the conflict before retrying setup.
+   To roll back, restore the reviewed project revision with its matching setup. Never mix layouts.
+
+## Update a migrated project
 
 1. **Choose the DevBase ref in the remote includes.**
 
-   - The default ref is `main`, so consumers receive updates while DevBase is in development.
+   - The default ref is `main`. Only `task dev:sync` updates the locked runtime.
    - Release tags become the normal released form after a release.
    - A full commit SHA is optional.
    - Remote `task dev:sync` fetches the selected ref into a temporary directory or tool cache and passes
@@ -33,8 +74,7 @@ No local DevBase checkout, symlink or `source` path is required.
 
 2. **Run `task dev:check`.**
 
-   - Remote `check` obtains the selected base temporarily. A newer upstream `main` commit is expected and does not fail
-     the check by itself.
+   - Check the locked runtime offline with `task --offline dev:check`.
    - Modified or missing managed files, gate mapping errors and malformed or outdated manifests fail closed without
      writes.
    - For a pinned ref or explicit local checkout, `check` recomputes `base_fingerprint` from the supplied checkout. It

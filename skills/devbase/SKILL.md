@@ -39,10 +39,10 @@ exist, and never create artifacts that belong to another reviewed change.
    `lefthook.yml`, and the current catalog in `scripts/devbase.py`. Consumers use remote GitHub includes: root
    `taskfile.yml` includes `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`,
    root `lefthook.yml` uses `remotes` on `https://github.com/kisev/devbase.git` with `ref: main` and
-   `configs: [remote/lefthook.yml]`, and `task dev:setup` fetches the selected ref temporarily and syncs. The default
-   ref is `main`; release tags become normal after a release, and a full commit SHA is optional. `.devbase/config.toml`
-   omits `source` for remote adoption (local self-hosted DevBase uses `source = "."`), and `DEVBASE_SOURCE` is only an
-   optional test/offline/DevBase-development override. Components are first-class units and profiles are presets over
+   `configs: [remote/lefthook.yml]`. Keep `no_auto_install: true` and the `devbase-guard` job running
+   `task --offline dev:hook-check`. See the [foundation reference](references/foundation.md) for both entrypoints.
+   Remote adoption omits `source` (self-hosted DevBase uses `source = "."`).
+   Components are first-class units and profiles are presets over
    the centralized catalog: core always applies, `profiles` is additive, `components` attaches individual components,
    and non-mandatory `exclude_components` removes selected ones. `core.sync` and `core.taskfile` are mandatory;
    unselected components materialize no files, tasks or hooks.
@@ -50,15 +50,13 @@ exist, and never create artifacts that belong to another reviewed change.
    acceptance tests, serialization points and verification; tasks are vertical independently mergeable slices with
    disjoint parallel write sets and one owner or sequencing for shared and generated files. A small local fix may use
    the minimal record.
-4. After explicit operator permission, run `task dev:setup` on a fresh project or use the sync and check flows.
-   `task dev:sync` is the explicit reviewed update flow that writes only selected managed files and provenance;
-   `task dev:check` writes nothing and fails closed on drift, stale content or outdated provenance (`STALE_BASE`).
-   Remote tasks fetch the selected ref temporarily and pass `--remote`, so a newer upstream `main` commit does not fail
-   check by itself while modified or missing managed files still fail closed. The engine operates on a supplied checkout
-   without fetching `base_source` itself; hooks run offline against local config with lefthook's tool-managed remote
-   include cache.
+4. With explicit operator permission, run `task dev:setup` to initialize a new project or restore the exact
+   manifest commit on a clone. Only setup installs the Git preflight (`task --offline dev:hook`).
+   Only `task dev:sync` follows updates. For a legacy project, replace both entrypoints, review the dry run,
+   sync explicitly and then run setup. Stop on conflicting hooks or shared checkouts and preserve local work.
+   Use `task --offline dev:check` to detect drift, stale content or outdated provenance without writes.
 5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
-   check declared by a selected component in `stacks/<profile>/checks.toml` is generated as
+   check declared by a selected component in `stacks/<profile>/checks.toml` is available as
    `dev:check-<profile>-<id>`, mapped under `[profile_checks]` in `.devbase/gates.toml`, and its mapped task must
    appear in `full`. Never weaken, drop or bypass a required check.
 6. Verify with relevant offline unit tests, `task fast`, `task pre-push`, `task full` for merge-ready work, and
@@ -69,7 +67,8 @@ exist, and never create artifacts that belong to another reviewed change.
 ## Current foundation summary
 
 - Review changed `remote/taskfile.yml` bytes before updating any pinned checksum. Serialize Task 3.55.0 calls
-  sharing an include cache. Project hooks must isolate Git bindings before Task loads includes.
+  sharing an include cache. Project hooks must isolate Git bindings before Task loads includes and
+  preserve the original staged index for shared checks.
   Independent online Linux calls can opt into `scripts/task_isolated.py` with cold private caches.
   Use ordinary Task for setup and offline hooks. See the adoption guide before copying the optional launcher.
 - For licenses, prepare each uv, Cargo and pnpm lock owner separately. See the foundation reference for
@@ -77,8 +76,7 @@ exist, and never create artifacts that belong to another reviewed change.
 - Setup seeds missing `.devbase/gates.toml` from selected checks. Preserve existing mappings and project tasks.
   Task aliases provide `fast`, `pre-push` and `full` unless the project defines them. Use `dev:full` to run the
   mapped tier directly. Change `main` in both includes for tags. For a SHA use the raw GitHub URL for
-  `remote/taskfile.yml` at that commit as described in the repository README and after setup use
-  `extends: [.devbase/lefthook.yml]`. Git includes in Task 3.55 and Lefthook 2.3.3 need branches or tags.
+  `remote/taskfile.yml` at that commit and set the same full SHA in Lefthook `remotes`.
 
 - **Remote adoption:** add the remote Taskfile include and lefthook `remotes` config, then run `task dev:setup`; no
   local DevBase checkout, symlink or `source` path is required. The default ref is `main`, release tags become normal
@@ -91,11 +89,13 @@ exist, and never create artifacts that belong to another reviewed change.
   `ci`, `security`); catalog metadata lives only in `scripts/devbase.py`, checks live in
   `stacks/<profile>/checks.toml`, and hooks live in
   `templates/hooks/<component>.yml`. There are no per-profile metadata files; the catalog is centralized.
-- **Manifest and provenance:** `.devbase/manifest.json` uses `schema_version = 3` and records selected `components`,
+- **Manifest and provenance:** Keep only `config.toml`, `gates.toml` and `manifest.json` under `.devbase/`.
+  `.devbase/manifest.json` uses `schema_version = 3` and records `runtime_sha256`, `config_fingerprint`,
+  `check_keys`, selected `components`,
   pinned `base_source` with public HTTPS `url = "https://github.com/kisev/devbase.git"` and exact full commit SHA,
   content-based `base_fingerprint` over selected base inputs, and diagnostic `base_revision` git HEAD only. Moving refs
-  are never stored, and advancing HEAD alone never makes a project stale. Legacy v1/v2 manifests without
-  `base_source` are outdated and require explicit local sync to upgrade; unknown or unsupported versions fail closed
+  are never stored, and advancing HEAD alone never makes a project stale. Legacy v1/v2 manifests and schema 3
+  without runtime evidence require explicit local sync. Unknown or unsupported versions fail closed
   naming the manifest path and version. Pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and
   tree/manifest form a clean no-op (`No changes`).
 - **License pack:** the standalone `packs/licenses/` pack owns the standard-library offline CLI `license_policy.py`,
@@ -117,7 +117,8 @@ exist, and never create artifacts that belong to another reviewed change.
 
 For GitHub.com callers, exclude `ci.github` when using published workflows directly. GitHub accepts `main` and
 tags, while `ci.zizmor` requires a full SHA for external `uses:`. Keep `publish_ci` unset in consumers.
-The published setup exports the verified `DEVBASE_SOURCE` for strict CI checks and sync.
+Before Task loads, CI sets `DEVBASE_SOURCE` to the verified checkout and `DEVBASE_TASKFILE` to its absolute
+`remote/taskfile.yml` path for strict CI checks and sync.
 
 Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
 expansion (Python `uv`/pytest, TypeScript on Node LTS `26.15.1` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go

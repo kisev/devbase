@@ -5,7 +5,8 @@
 This project is bootstrapped with DevBase.
 
 DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
-default; replace the ref with a release tag or commit SHA to pin it.
+default. Match the release tag or full commit SHA in both entrypoints. For a SHA use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` in Task.
 
 Replace the starter notes below as the project documentation grows.
 
@@ -13,8 +14,9 @@ Replace the starter notes below as the project documentation grows.
 
 - Project-owned files such as `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs and
   `.github/workflows/ci.yml` stay under project ownership.
-- Run `task dev:setup` on a fresh project, `task dev:sync` to materialize managed DevBase files, `task dev:check` to
-  verify drift and `task full` as the mandatory merge gate. No local DevBase checkout is required.
+- Run `task dev:setup` inside a Git repository. This installs the offline hooks and prepares the external runtime.
+  On a clone, it restores the commit recorded in `.devbase/manifest.json`. No local DevBase checkout is required.
+- Use `task dev:sync` for updates, `task dev:check` to verify drift and `task full` as the mandatory merge gate.
 
 ## Commit convention
 

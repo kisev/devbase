@@ -1,27 +1,24 @@
 # @@PROJECT_NAME@@
 
 Rust CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from GitHub
-(`https://github.com/kisev/devbase.git`) on the `main` ref by default; replace the ref with a release tag or commit SHA
-to pin it.
+(`https://github.com/kisev/devbase.git`) on the `main` ref by default.
 
 Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
 materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-Run the setup and sync wrappers to materialize the managed taskfile and files; no local DevBase checkout is required:
+Run setup in a Git repository. No local DevBase checkout is required:
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
 task dev:check
 task fast
 ```
 
-`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
-previews managed files without writing. `task dev:sync` materializes DevBase-managed files for the selected `core`, `ci`
-and `rust` profiles, including `rustfmt.toml`, `clippy.toml`, `deny.toml`, `LICENSE` and `.devbase/` files.
+Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
+`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates the selected `core`, `ci`
+and `rust` profiles, including `rustfmt.toml`, `clippy.toml`, `deny.toml` and `LICENSE`.
 `task dev:check` verifies managed files, content fingerprint, the license configuration and gates. Never hand-edit
 managed files; change DevBase or project configuration and re-sync.
 
@@ -65,7 +62,7 @@ downloads an advisory database; hooks and unit checks stay offline and determini
 ## License and cargo-deny boundary
 
 - `core.license-policy` remains the authoritative dependency license gate (`task dev:check-core-license-policy`,
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`). `deny.toml` and
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`). `deny.toml` and
   `cargo deny --offline check bans sources` cover only bans and sources: they define no license rules, do not duplicate
   or weaken `core.license-policy` and do not bypass its fail-closed unknown handling.
 - `[bans]` sets `multiple-versions = "warn"` and `wildcards = "allow"`; `[sources]` sets

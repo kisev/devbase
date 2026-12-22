@@ -276,6 +276,41 @@ class ToolchainTests(unittest.TestCase):
             self.assertFalse(any("electron" in key.lower() for key in tools))
             self.assertFalse(any("vitepress" in key.lower() for key in tools))
 
+    def test_external_runtime_inputs_and_selected_checks_are_bound(self) -> None:
+        for relative in (
+            "scripts/devbase.py",
+            "scripts/devbase_hooks.py",
+            "remote/taskfile.yml",
+            "remote/lefthook.yml",
+            "stacks/core/files/.devbase/lefthook.yml.tmpl",
+            "packs/licenses/license_policy.py",
+            "packs/licenses/license-policy.toml",
+        ):
+            with self.subTest(runtime_input=relative):
+                self.assertTrue((REPO / relative).is_file(), relative)
+
+        known_tools = {tool for tools in DEVBASE.COMPONENT_TOOLS.values() for tool in tools}
+        for checks_file in sorted((REPO / "stacks").glob("*/checks.toml")):
+            data = tomllib.loads(checks_file.read_text(encoding="utf-8"))
+            for check in data.get("checks", []):
+                with self.subTest(profile=checks_file.parent.name, check=check["id"]):
+                    self.assertIn(check["tool"], known_tools)
+                    command = check["command"]
+                    self.assertNotIn(".devbase/devbase.py", command)
+                    self.assertNotIn(".devbase/packs/", command)
+                    self.assertNotIn(".devbase/taskfile.yml", command)
+
+        core_checks = {
+            check["id"]: check
+            for check in tomllib.loads(
+                (REPO / "stacks" / "core" / "checks.toml").read_text(encoding="utf-8")
+            )["checks"]
+        }
+        self.assertEqual(
+            core_checks["license-policy"]["command"],
+            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+        )
+
     def test_selected_toolchain_binaries_start(self) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         config_data = tomllib.loads((REPO / ".devbase" / "config.toml").read_text(encoding="utf-8"))

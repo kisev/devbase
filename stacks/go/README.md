@@ -26,10 +26,10 @@ project's own defaults without a DevBase-managed Go configuration file.
 | `staticcheck` | `go.staticcheck` | `staticcheck` | `staticcheck ./...` | `fast`, `full` |
 | `govulncheck` | `go.govulncheck` | `govulncheck` | `govulncheck ./...` | `full` |
 
-Each selected component's checks are rendered as `dev:check-go-<id>` in `.devbase/taskfile.yml`, for example
+Each selected component's checks are available as `dev:check-go-<id>` at runtime, for example
 `dev:check-go-gofmt`, `dev:check-go-vet`, `dev:check-go-staticcheck` and `dev:check-go-govulncheck`. Only selected
 components generate tasks. Every required check maps to at least one tier and to `full`; projects map
-`go.<id>` check keys to generated tasks under `[profile_checks]` in `.devbase/gates.toml`, for example
+`go.<id>` check keys to runtime tasks under `[profile_checks]` in `.devbase/gates.toml`, for example
 `"go.gofmt" = "dev:check-go-gofmt"`, and those mapped tasks must appear in `full`. The `full` tier remains the mandatory
 merge gate.
 

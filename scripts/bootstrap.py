@@ -46,13 +46,16 @@ def available_templates(repo_root: Path = REPO_ROOT) -> list[str]:
     return sorted(names)
 
 
-def _validate_values(project: str, holder: str, year: str, devbase_source: str) -> dict[str, str]:
-    raw_values = (
+def _validate_values(
+    project: str, holder: str, year: str, devbase_source: str | None
+) -> dict[str, str]:
+    raw_values = [
         ("project", project),
         ("holder", holder),
         ("year", year),
-        ("devbase source", devbase_source),
-    )
+    ]
+    if devbase_source is not None:
+        raw_values.append(("devbase source", devbase_source))
     for label, value in raw_values:
         if not isinstance(value, str) or not value.strip():
             raise BootstrapError(f"{label} is required and must be non-empty")
@@ -60,20 +63,21 @@ def _validate_values(project: str, holder: str, year: str, devbase_source: str) 
             raise BootstrapError(f"{label} must be a single line")
         if any(unicodedata.category(char) == "Cc" for char in value):
             raise BootstrapError(f"{label} must not contain control characters")
+        if label in ("holder", "devbase source") and ('"' in value or "\\" in value):
+            raise BootstrapError(f"{label} must not contain double quotes or backslashes")
 
     if not PROJECT_RE.fullmatch(project):
         raise BootstrapError("project name may contain only letters, digits, '.', '_' and '-'")
     if not YEAR_RE.fullmatch(year):
         raise BootstrapError("year must be a four-digit year string")
-    for label, value in (("holder", holder), ("devbase source", devbase_source)):
-        if '"' in value or "\\" in value:
-            raise BootstrapError(f"{label} must not contain double quotes or backslashes")
-    return {
+    values = {
         "@@PROJECT_NAME@@": project,
         "@@COPYRIGHT_HOLDER@@": holder,
         "@@COPYRIGHT_YEAR@@": year,
-        "@@DEVBASE_SOURCE@@": devbase_source,
     }
+    if devbase_source is not None:
+        values["@@DEVBASE_SOURCE@@"] = devbase_source
+    return values
 
 
 def substitute_text(text: str, values: dict[str, str]) -> str:
@@ -320,7 +324,7 @@ def render_project(
     project: str,
     holder: str,
     year: str,
-    devbase_source: str,
+    devbase_source: str | None = None,
     output: str | Path,
     force: bool = False,
     repo_root: Path = REPO_ROOT,
@@ -384,7 +388,7 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument("--holder", required=True, help="Copyright holder")
     render_parser.add_argument("--year", required=True, help="Four-digit copyright year")
     render_parser.add_argument(
-        "--devbase-source", required=True, help="Path to the local DevBase checkout"
+        "--devbase-source", help="Optional value for custom templates using @@DEVBASE_SOURCE@@"
     )
     render_parser.add_argument("--output", required=True, help="Output project directory")
     render_parser.add_argument(

@@ -22,7 +22,6 @@ python3 scripts/bootstrap.py render docs-site \
   --project example-docs \
   --holder "Example Organization" \
   --year 2026 \
-  --devbase-source ../devbase \
   --output ../example-docs
 ```
 

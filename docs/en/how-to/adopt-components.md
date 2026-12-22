@@ -174,7 +174,7 @@ extensions = []
 If `LICENSE` is unmanaged and `core.license` remains selected, sync reports `CONFLICT LICENSE` and never overwrites it.
 Either keep the file via the exclusion above or explicitly run `task dev:sync -- --resolve overwrite` to adopt MIT.
 
-Excluding `core.license-policy` removes its generated task, pack requirement and gate requirement. Unlike `trivy`, the
+Excluding `core.license-policy` removes its runtime task, pack requirement and gate requirement. Unlike `trivy`, the
 component itself is excludable (Trivy is a required tool while the component is selected).
 
 The pack reads `[license.policy] allow/deny` and `[[license.policy.exceptions]]` from `.devbase/config.toml`. These
@@ -209,11 +209,8 @@ Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_sou
 require explicit `task dev:sync` to upgrade. Unknown or unsupported versions fail closed naming the manifest path and
 version.
 
-Remote `dev:check` obtains the selected base temporarily. A newer upstream `main` commit is expected and does not fail
-the check by itself. Modified or missing managed files still fail closed.
-
-For a pinned ref or explicit local checkout, `dev:check` recomputes `base_fingerprint` from the supplied checkout. It
-reports `STALE_BASE` or outdated provenance fail-closed without writes.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
 Explicit `task dev:sync` is the reviewed update flow that writes updated managed files and provenance. Pinned CI sync
 (`--devbase` without remote semantics) fails closed before writes on mismatch or drift and requires a clean no-op. An
@@ -229,9 +226,10 @@ Pinned CI `sync` prints exactly `No changes` or fails closed before writes on co
 drift. A mismatch requires the explicit reviewed update flow, not auto-sync. Sync never writes project-owned
 `.github/workflows/ci.yml`.
 
-Remote setup tasks acquire the selected ref explicitly. Engine commands operate on a supplied checkout with `--remote`
-when invoked by remote tasks. The engine does not fetch `base_source` itself. Hooks run offline against local config
-with lefthook's tool-managed remote config cache.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 ## Task cache and checksums
 

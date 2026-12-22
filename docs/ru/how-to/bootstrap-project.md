@@ -45,7 +45,6 @@ python3 scripts/bootstrap.py render python \
   --project example-python \
   --holder "Example Organization" \
   --year 2026 \
-  --devbase-source ../devbase \
   --output ../example-python
 ```
 
@@ -126,7 +125,6 @@ python3 scripts/bootstrap.py render tauri-rust-gui \
   --project example-tauri \
   --holder "Example Organization" \
   --year 2026 \
-  --devbase-source ../devbase \
   --output ../example-tauri
 ```
 
@@ -185,7 +183,7 @@ task fast
 - `typescript.vitest`;
 - `test` (`npm test` и `cargo nextest run`);
 - `dev:check-core-license-policy`
-  (`python3 .devbase/packs/licenses/license_policy.py licenses --project .`).
+  (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 
 Обе CI-проверки остаются в `fast`, `pre-push` и `full`.
 

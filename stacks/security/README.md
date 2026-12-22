@@ -24,9 +24,9 @@ and `trivy = "0.77.0"` pins without adding a new pin or scanner.
 | `vulnerabilities` | `security.vulnerabilities` | `trivy` | `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .` | `full` |
 
 Selected components render `dev:check-security-secrets` and `dev:check-security-vulnerabilities` in
-`.devbase/taskfile.yml`. Both checks run only in `full`: they are absent from `fast` and `pre-push`, and they have no
+the runtime catalog. Both checks run only in `full`: they are absent from `fast` and `pre-push`, and they have no
 `pre-commit` hook. Projects map `"security.secrets"` and `"security.vulnerabilities"` under `[profile_checks]` in
-`.devbase/gates.toml` to the generated tasks, and those mapped tasks must appear in `full`. Excluding a security
+`.devbase/gates.toml` to the runtime tasks, and those mapped tasks must appear in `full`. Excluding a security
 component with `exclude_components` removes only that component's task and gate requirement; the other security
 component and all selected core and license-policy checks remain required.
 

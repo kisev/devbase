@@ -11,8 +11,7 @@ maintenance tasks. Hooks run offline against local configuration.
 ## Prerequisites
 
 - Network access to GitHub when remote tasks fetch the selected DevBase ref (default `main`), plus `git`.
-- Python 3.12+ for the DevBase tool (standard library only). After setup the project uses its managed copy
-  `.devbase/devbase.py`.
+- Python 3.12+ (standard library only).
 - `task` for the Taskfile contract and `lefthook` for local git hooks.
 - The selected toolchain installed from explicit mise pins in `mise.toml`. See
   [Install the toolchain](../how-to/install-toolchain.md) and [Toolchain reference](../reference/toolchain.md).
@@ -74,9 +73,7 @@ Key settings:
 overrides any source with a supplied checkout for CI or tests. `DEVBASE_SOURCE` is an optional remote-task override for
 offline tests, fixtures and DevBase development, not part of default project configuration.
 
-Remote tasks obtain the selected ref in a temporary directory or tool cache and pass `--devbase <checkout>` with remote
-semantics to the engine. `task dev:setup` creates a default `.devbase/config.toml` when it is missing, then syncs
-managed files.
+CI sets `DEVBASE_TASKFILE` before Task parses includes and passes `--devbase <checkout>` to the engine.
 
 The manifest uses `schema_version = 3` with
 `base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-character lowercase commit SHA>" }`.
@@ -84,9 +81,8 @@ The URL is public HTTPS with no token. SHA-256 repositories use the full 64-char
 resolve to a full commit at sync time; moving refs are never stored. The manifest also records `base_fingerprint` and
 diagnostic `base_revision`.
 
-Because the default ref is `main` (a floating ref), a newer upstream commit is expected. Remote `dev:check` does not
-fail solely because upstream advanced, and still reports modified or missing managed files. Explicit `task dev:sync`
-applies updates.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
 ### License configuration
 
@@ -211,7 +207,7 @@ to a task missing from `full`.
 ## 3. Include the remote Taskfile
 
 The root `taskfile.yml` stays project-owned. It includes the remote DevBase Taskfile with `flatten: true`. This exposes
-`dev:setup`, `dev:sync`, `dev:check`, `dev:gates`, `dev:measure` and generated checks under their `dev:*` names.
+`dev:setup`, `dev:sync`, `dev:check`, `dev:gates`, `dev:measure` and selected checks under their `dev:*` names.
 
 The default ref is `main`; release tags become the normal released form after a release, and a full commit SHA is
 optional:
@@ -221,7 +217,7 @@ version: '3'
 
 includes:
   devbase:
-    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
 
 tasks:
@@ -233,7 +229,7 @@ tasks:
   devbase-check:
     desc: Check DevBase managed files and gates for drift
     cmds:
-      - task dev:check
+      - task --offline dev:check
 
   lefthook-validate:
     desc: Validate lefthook configuration
@@ -241,99 +237,70 @@ tasks:
       - lefthook validate
 ```
 
-Task caches the downloaded remote Taskfile under the project task cache. That cache is tool-managed and is not a
-project-owned DevBase checkout or a committed file.
+The project and Task include are executable. Review both before trusting the include or accepting a changed
+checksum. Task loads the include before runtime verification. Serialize Task 3.55.0 loads on a shared cache.
+Keep tool-managed caches out of Git.
 
-## 4. Add the remote lefthook config
+## 4. Configure Lefthook
 
-The project-owned `lefthook.yml` references the shared remote lefthook configuration instead of a local fragment:
+Merge this into `lefthook.yml`, preserving your project's jobs:
 
 ```yaml
-# Project-owned entrypoint. Shared jobs come from the DevBase remote config;
-# lefthook keeps its clone in its own git metadata cache.
+no_auto_install: true
 remotes:
   - git_url: https://github.com/kisev/devbase.git
     ref: main
-    configs:
-      - remote/lefthook.yml
+    configs: [remote/lefthook.yml]
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check
 ```
 
-Shared jobs are deterministic and file-scoped. They check the project's selected components before running, so
-unselected component tools are skipped, including core jobs when `core.lefthook` is excluded.
+For a release tag, replace `main` in both snippets. For a full commit SHA use the same SHA in `ref` and
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default.
 
-No generative LLM/OCR review runs in `pre-commit` or `pre-push`. Lefthook's remote config clone is tool-managed git
-metadata rather than a project-owned file.
+## 5. Install and verify
 
-## 5. Run setup and the Taskfile contract
-
-For a tag, change `main` in both snippets. Task 3.55 and Lefthook 2.3.3 clone Git includes by branch or tag.
-For a commit, set the Taskfile URL to `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`
-with the full SHA. After setup use `extends: [.devbase/lefthook.yml]` in place of `remotes` for the synced hooks.
-Review the trust prompt and license details, then run `lefthook install` after setup.
-
-Run `task dev:setup` from the project root. It fetches the selected DevBase ref temporarily, writes a default config if
-needed and syncs the selected managed files. No local clone, symlink or source path is required.
-
-Then use the Taskfile contract:
+From the Git project root run:
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
-task dev:sync -- --resolve overwrite
-task dev:check
-task dev:gates
-task dev:measure
+task --offline dev:check
+task --offline dev:gates
+task --offline fast
 ```
 
-The CLI behind those tasks is:
+First setup temporarily acquires the selected ref, creates missing config and gates, and syncs managed files.
+Only `.devbase/config.toml`, `.devbase/gates.toml` and `.devbase/manifest.json` belong under `.devbase/`.
+The engine, checks and selected packs live in a private external cache verified against `runtime_sha256`.
+Setup installs a Git pre-commit hook that runs `task --offline dev:hook` even for an empty commit.
+It verifies the runtime and cached Lefthook launcher before project jobs run. The launcher calls
+`task --offline dev:staged` to run selected jobs against the original index. Direct Lefthook runs rely on
+the guard for staged files and cannot enforce empty-commit preflight.
 
-```text
-python3 .devbase/devbase.py setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
-python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
-```
+On a new clone or a missing cache, run `task dev:setup` to restore the recorded commit without changing tracked
+files. Review `task dev:sync -- --dry-run` before `task dev:sync`. Sync updates the runtime without reinstalling
+hooks. For an older pilot, follow [Migration and recovery](../how-to/update-base.md) first.
 
-### Sync, check and measure
-
-`task dev:sync -- --dry-run` prints planned changes without writing.
-
-`task dev:sync` fetches the selected ref temporarily. It:
-
-- generates `dev:check-<profile>-<id>` tasks and per-component lefthook jobs only for selected components;
-- writes only managed destinations;
-- creates the configured MIT `LICENSE` via `core.license` and `dev:check-core-license-policy` via
-  `core.license-policy` from the `packs/licenses/` pack;
-- records provenance in `.devbase/manifest.json`.
-
-The manifest contains `schema_version = 3`, selected `components`, `base_source` with public HTTPS URL and exact full
-commit SHA, content-based `base_fingerprint` and diagnostic `base_revision`. Tags resolve to a full commit at sync time
-and moving refs are never stored.
-
-Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_source` are outdated and require explicit
-`task dev:sync` to upgrade. Unknown or unsupported versions fail closed naming the manifest path and version. Repeated
-sync with unchanged inputs is a no-op.
-
-`task dev:check` obtains the selected base temporarily for remote checks. With remote semantics, a newer upstream
-`main` commit is normal and does not fail the check by itself. Modified or missing managed files, gate mapping errors,
-outdated or unknown manifest versions and diagnostics still fail closed without writing.
-
-For a pinned ref or explicit local checkout, `dev:check` reports `STALE_BASE` and outdated provenance fail-closed. It
-exits non-zero on drift and never modifies files.
-
-Explicit `task dev:sync` is the reviewed update flow that writes updated managed files and provenance. Pinned CI sync
-(`--devbase` without remote semantics) fails closed before writes on fingerprint or commit mismatch or on drift, and
-requires a clean no-op. An offline manifest-only check without a base checkout is rejected because it cannot detect base
-drift or recompute the fingerprint.
-
-`task dev:measure` prints per-tier and per-task durations as JSON. Validate gates directly with
-`python3 .devbase/devbase.py gates --project .`.
+`task dev:check` reports drift (`STALE_BASE` for changed base content). `task dev:gates` validates the mappings.
+`task dev:measure` reports timings as JSON. Unknown or unselected `dev:check-*` names fail.
+The standard-library engine does not fetch `base_source`. It rejects an offline manifest-only check.
+Manifests with `schema_version = 1`, `schema_version = 2` or missing runtime evidence are outdated.
 
 ### Offline license policy
 
-Run the offline license policy through the pack CLI:
+The Task wrapper supplies `DEVBASE_RUNTIME` to child processes. These are the internal CLI forms:
+
+```text
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
+```
+
+Run the selected check from the project root:
 
 ```bash
-python3 .devbase/packs/licenses/license_policy.py licenses --project .
+task --offline dev:check-core-license-policy
 ```
 
 Use `--format json` for JSON output. The command writes no files and prints deterministic sorted findings (`ALLOWED`,

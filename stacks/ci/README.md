@@ -8,9 +8,9 @@ This directory is the source template and check contract home for the optional `
 
 - `checks.toml` — executable selected-component check contracts:
   - `actionlint` for `ci.actionlint`: `actionlint -no-color -shellcheck= -pyflakes=`, tiers `fast` and `full`,
-    generated task `dev:check-ci-actionlint`.
+    runtime task `dev:check-ci-actionlint`.
   - `zizmor` for `ci.zizmor`: `zizmor --offline --format plain --no-progress --color never .github/workflows`, tiers
-    `fast` and `full`, generated task `dev:check-ci-zizmor`.
+    `fast` and `full`, runtime task `dev:check-ci-zizmor`.
 - `files/.github/workflows/devbase-fast.yml.tmpl` — reusable `workflow_call` running `task fast` (15-minute timeout,
   cancelling concurrency).
 - `files/.github/workflows/devbase-pre-push.yml.tmpl` — reusable `workflow_call` running `task pre-push` (20-minute
@@ -43,8 +43,9 @@ copies. DevBase sets top-level `publish_ci = true` to render `@@CI_SETUP@@` as `
 at the workflow commit. Other projects retain the local setup reference by default. The project-specific
 `.github/actionlint.yaml` handles the missing-ref diagnostic for that exact action in the five published workflows.
 
-Setup exports `DEVBASE_SOURCE` after verifying the manifest checkout. Security requires both selected components
-and generated tasks. Full provisions a separate Trivy database when `security.vulnerabilities` is selected.
+Setup exports `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` after verifying the manifest checkout.
+Security requires both selected components
+and runtime tasks. Full provisions a separate Trivy database when `security.vulnerabilities` is selected.
 
 ## Managed contract
 
@@ -74,7 +75,7 @@ and generated tasks. Full provisions a separate Trivy database when `security.vu
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire
   the selected ref temporarily; the engine operates on a supplied checkout and hooks stay offline with tool-managed
   remote include caches.
-- The security workflow consumes the separate optional security pack's generated tasks and does not duplicate or weaken
+- The security workflow consumes the separate optional security pack's runtime tasks and does not duplicate or weaken
   `core.license-policy` (`dev:check-core-license-policy`/`packs/licenses/`) or reference removed core secret/vulnerability
   component names. The docs-site workflow owns no VitePress pin, Bun dependency or server runtime; VitePress template and
   pin remain with the separate docs-site change.

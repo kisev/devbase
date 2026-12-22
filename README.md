@@ -4,33 +4,35 @@
 
 DevBase shares development tools, components, presets and verification gates across repositories.
 
-## Adopt from GitHub
-
 No local DevBase checkout, symlink or `source` path is required. Add the remote include to your project `taskfile.yml`:
 
 ```yaml
 version: '3'
 includes:
   devbase:
-    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
 ```
 
 Point `lefthook.yml` at the remote lefthook config:
 
 ```yaml
+no_auto_install: true
 remotes:
   - git_url: https://github.com/kisev/devbase.git
     ref: main
     configs: [remote/lefthook.yml]
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check
 ```
 
-Run `task dev:setup` in a Git repo with SHA-256 support, Python 3.12+, Task 3.55 and Lefthook 2.3.3. It fetches the base
-temporarily and creates missing config and gates. Review the license, run `lefthook install`, then `task dev:gates`,
-`task fast`, `task pre-push` and `task full`. Project tasks take precedence. Keep tool caches out of Git.
-The default ref is `main`. Use matching release tags (`0.1.0` or `0.1` for patches). For a full commit SHA use
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and after setup replace `remotes`
-with `extends: [.devbase/lefthook.yml]`. Apply reviewed updates with `task dev:sync`.
+Review the Task include before trusting it. In Git with Python 3.12+, Task 3.55 and Lefthook 2.3.3, run
+`task dev:setup` to initialize or restore the locked runtime and install hooks. Keep tool caches out of Git.
+Run `task --offline dev:check` and `task --offline full`. [Migrate or update](docs/en/how-to/update-base.md) with
+`task dev:sync`. The default ref is `main`. Use matching release tags or a full commit SHA in Lefthook and
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` for a SHA in Task.
 
 ## What ships
 
@@ -50,8 +52,6 @@ Call [published workflows](docs/en/how-to/configure-ci.md) directly by excluding
 
 DevBase dogfoods its tools, follows [Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions)
 and uses `openspec-verify-change` (`opsx verify`) for advisory review.
-
-## Documentation
 
 - [chooser](docs/README.md) · [English index](docs/en/README.md) · [Русский](docs/ru/README.md) ·
   [stacks](docs/en/reference/stacks.md) · [security](docs/en/reference/security.md) · [CI](docs/en/reference/ci.md)

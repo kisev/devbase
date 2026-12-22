@@ -199,7 +199,7 @@ CHECK_FIXTURES = {
         'component = "core.license-policy"\n'
         'tool = "trivy"\n'
         'description = "Check dependency licenses against the DevBase license policy"\n'
-        'command = "python3 .devbase/packs/licenses/license_policy.py licenses --project ."\n'
+        """command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'\n"""
         'tiers = ["pre-push", "full"]\n'
     ),
     "docs": (
@@ -469,6 +469,8 @@ class DevbaseCoreTests(unittest.TestCase):
         source = Path(tempfile.mkdtemp(prefix="source-", dir=self.base))
         (source / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
+        shutil.copyfile(REPO_ROOT / "scripts/devbase_hooks.py", source / "scripts/devbase_hooks.py")
+        shutil.copytree(REPO_ROOT / "remote", source / "remote")
         for relative, content in TEMPLATES.items():
             path = source / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -481,6 +483,17 @@ class DevbaseCoreTests(unittest.TestCase):
         self._git(source, "add", "-A")
         self._git(source, "commit", "-m", "initial fixture")
         return source
+
+    def tasks(self, project: Path) -> str:
+        config = DEVBASE.load_config(project / ".devbase/config.toml")
+        source = DEVBASE.resolve_source(project, config, None)
+        checks = DEVBASE.load_profile_checks(source, None, config)
+        return "tasks:\n" + DEVBASE.render_profile_check_tasks(checks, "")
+
+    def hooks(self, project: Path) -> str:
+        config = DEVBASE.load_config(project / ".devbase/config.toml")
+        source = DEVBASE.resolve_source(project, config, None)
+        return DEVBASE.render_hooks(source, DEVBASE.effective_components(config))
 
     def _git(self, repo: Path, *args: str) -> str:
         proc = subprocess.run(
@@ -614,9 +627,6 @@ class DevbaseCoreTests(unittest.TestCase):
 
         for expected in (
             ".editorconfig",
-            ".devbase/taskfile.yml",
-            ".devbase/lefthook.yml",
-            ".devbase/devbase.py",
             ".ryl.toml",
             "tombi.toml",
             ".markdownlint-cli2.jsonc",
@@ -638,7 +648,7 @@ class DevbaseCoreTests(unittest.TestCase):
         ty_config = tomllib.loads((project / "ty.toml").read_text(encoding="utf-8"))
         self.assertEqual(ty_config["python-version"], "3.12")
         self.assertEqual(ty_config["exclude"], [".devbase"])
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertIn("\n  dev:check-python-ty:\n", taskfile)
         self.assertNotIn("dev:check-python-mypy:", taskfile)
 
@@ -649,11 +659,8 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertNotIn(".shellcheckrc", manifest["files"])
         self.assertNotIn("rustfmt.toml", manifest["files"])
         self.assertNotIn(".oxlintrc.json", manifest["files"])
-        self.assertEqual(
-            (project / ".devbase/devbase.py").read_bytes(),
-            (source / "scripts/devbase.py").read_bytes(),
-        )
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assertFalse((project / ".devbase/devbase.py").exists())
+        hook_text = self.hooks(project)
         self.assertIn("    - name: ryl-check", hook_text)
         self.assertIn("    - name: ruff", hook_text)
         self.assertNotIn("shellcheck", hook_text)
@@ -671,7 +678,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(manifest["profiles"], ["core"])
         for component in ("security.secrets", "security.vulnerabilities"):
             self.assertNotIn(component, manifest["components"])
-        taskfile = (core_project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(core_project)
         self.assertNotIn("dev:check-security-", taskfile)
         mapping = self.check_mapping(source, ["core"])
         for key in ("security.secrets", "security.vulnerabilities"):
@@ -688,7 +695,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(manifest["profiles"], ["core", "security"])
         self.assertIn("security.secrets", manifest["components"])
         self.assertIn("security.vulnerabilities", manifest["components"])
-        taskfile = (security_project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(security_project)
         self.assertIn("\n  dev:check-security-secrets:\n", taskfile)
         self.assertIn("\n  dev:check-security-vulnerabilities:\n", taskfile)
         mapping = self.check_mapping(source, ["core", "security"])
@@ -844,25 +851,10 @@ class DevbaseCoreTests(unittest.TestCase):
         policy_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "core.license-policy"
         ]
+        self.assertEqual(policy_artifacts, [])
         self.assertEqual(
-            [
-                (artifact.source, artifact.destination, artifact.tool, artifact.raw)
-                for artifact in policy_artifacts
-            ],
-            [
-                (
-                    "packs/licenses/license_policy.py",
-                    ".devbase/packs/licenses/license_policy.py",
-                    "devbase-script",
-                    True,
-                ),
-                (
-                    "packs/licenses/license-policy.toml",
-                    ".devbase/packs/licenses/license-policy.toml",
-                    "devbase-script",
-                    True,
-                ),
-            ],
+            DEVBASE.LICENSE_INPUTS,
+            ("packs/licenses/license_policy.py", "packs/licenses/license-policy.toml"),
         )
         self.assertEqual(
             DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script", "trivy")
@@ -1124,14 +1116,16 @@ class DevbaseCoreTests(unittest.TestCase):
         project = self.make_project(config)
         sync = self.run_cli("sync", project=project, source=source)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertIn("\n  dev:check-core-license-policy:\n", taskfile)
         self.assertIn(
-            '"python3 .devbase/packs/licenses/license_policy.py licenses --project ."',
+            json.dumps(
+                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
+            ),
             taskfile,
         )
         self.assertNotIn("python3 .devbase/devbase.py licenses --project .", taskfile)
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         self.assertNotIn("license-policy", hook_text)
         checks = {
             check.check_id: check for check in DEVBASE.load_profile_checks(source, ["core"], config)
@@ -1139,27 +1133,10 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(checks["license-policy"].tiers, ("pre-push", "full"))
         self.assertEqual(checks["license-policy"].tool, "trivy")
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest["files"][".devbase/packs/licenses/license_policy.py"]["source"],
-            "packs/licenses/license_policy.py",
-        )
-        self.assertEqual(
-            manifest["files"][".devbase/packs/licenses/license_policy.py"]["tool"],
-            "devbase-script",
-        )
-        self.assertTrue(manifest["files"][".devbase/packs/licenses/license_policy.py"]["sha256"])
-        self.assertEqual(
-            manifest["files"][".devbase/packs/licenses/license-policy.toml"]["source"],
-            "packs/licenses/license-policy.toml",
-        )
-        self.assertEqual(
-            (project / ".devbase/packs/licenses/license_policy.py").read_text(encoding="utf-8"),
-            TEMPLATES["packs/licenses/license_policy.py"],
-        )
-        self.assertEqual(
-            (project / ".devbase/packs/licenses/license-policy.toml").read_text(encoding="utf-8"),
-            TEMPLATES["packs/licenses/license-policy.toml"],
-        )
+        self.assertRegex(manifest["runtime_sha256"], r"^[a-f0-9]{64}$")
+        self.assertFalse((project / ".devbase/packs").exists())
+        inputs = DEVBASE.runtime_inputs(source, {}, manifest["components"])
+        self.assertTrue(set(DEVBASE.LICENSE_INPUTS).issubset(inputs))
         mapping = self.check_mapping(source, ["core"])
         self.assertIn("core.license-policy", mapping)
         self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
@@ -1243,8 +1220,8 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         excluded = self.run_cli("sync", project=project, source=source)
         self.assertEqual(excluded.returncode, 0, self.combined(excluded))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
+        hook_text = self.hooks(project)
         self.assertNotIn("dev:check-core-license-policy:", taskfile)
         self.assertNotIn("license-policy", hook_text)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1285,9 +1262,6 @@ class DevbaseCoreTests(unittest.TestCase):
 
         for expected in (
             ".editorconfig",
-            ".devbase/taskfile.yml",
-            ".devbase/lefthook.yml",
-            ".devbase/devbase.py",
             "LICENSE",
             ".ryl.toml",
         ):
@@ -1306,7 +1280,7 @@ class DevbaseCoreTests(unittest.TestCase):
         ):
             self.assertFalse((project / absent).exists(), absent)
 
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertIn("\n  dev:check-core-core-sanity:\n", taskfile)
         self.assertIn("\n  dev:check-docs-ryl-check:\n", taskfile)
         self.assertIn("\n  dev:check-docs-ryl-format:\n", taskfile)
@@ -1319,7 +1293,7 @@ class DevbaseCoreTests(unittest.TestCase):
         ):
             self.assertNotIn(unselected, taskfile)
 
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         self.assertNotIn("license-policy", hook_text)
         self.assertIn("    - name: ryl-check", hook_text)
         self.assertIn("    - name: ryl-format", hook_text)
@@ -1343,11 +1317,6 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(
             set(manifest["files"]),
             {
-                ".devbase/devbase.py",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
-                ".devbase/packs/licenses/license_policy.py",
-                ".devbase/packs/licenses/license-policy.toml",
                 ".editorconfig",
                 "LICENSE",
                 ".ryl.toml",
@@ -1440,7 +1409,7 @@ class DevbaseCoreTests(unittest.TestCase):
             self.assertTrue((project / present).is_file(), present)
         self.assertFalse((project / "tombi.toml").exists())
 
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertNotIn("dev:check-docs-tombi:", taskfile)
         for selected_task in (
             "dev:check-docs-ryl-check:",
@@ -1450,7 +1419,7 @@ class DevbaseCoreTests(unittest.TestCase):
         ):
             self.assertIn(selected_task, taskfile)
 
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         self.assertNotIn("tombi-lint", hook_text)
         for selected_hook in ("ryl-check", "ryl-format", "markdownlint", "mdformat"):
             self.assertIn(f"name: {selected_hook}", hook_text)
@@ -1514,12 +1483,12 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertTrue((project / "ruff.toml").is_file())
         self.assertFalse((project / "ty.toml").exists())
 
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertIn("dev:check-python-ruff-check:", taskfile)
         self.assertIn("dev:check-python-ruff-format:", taskfile)
         self.assertNotIn("dev:check-python-ty:", taskfile)
 
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         self.assertIn("    - name: ruff", hook_text)
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(
@@ -1555,7 +1524,7 @@ class DevbaseCoreTests(unittest.TestCase):
             for line in hook_text.splitlines():
                 lines.append("    " + line)
         expected = "pre-commit:\n  jobs:\n" + "\n".join(lines) + "\n"
-        actual = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        actual = self.hooks(project)
         self.assertEqual(actual, expected)
         self.assertNotIn("\n\n", actual)
 
@@ -1737,9 +1706,6 @@ class DevbaseCoreTests(unittest.TestCase):
 
         managed = [
             ".editorconfig",
-            ".devbase/taskfile.yml",
-            ".devbase/lefthook.yml",
-            ".devbase/devbase.py",
             ".devbase/manifest.json",
             ".ryl.toml",
             "tombi.toml",
@@ -1767,7 +1733,7 @@ class DevbaseCoreTests(unittest.TestCase):
         dry = self.run_cli("sync", "--dry-run", project=project, source=source)
         self.assertEqual(dry.returncode, 0, self.combined(dry))
         self.assertIn("CREATE .editorconfig", dry.stdout)
-        self.assertIn("CREATE .devbase/devbase.py", dry.stdout)
+        self.assertIn("CREATE .devbase/manifest.json", dry.stdout)
         self.assertEqual(self.snapshot(project), snapshot)
         self.assertFalse((project / ".editorconfig").exists())
         self.assertFalse((project / ".devbase/manifest.json").exists())
@@ -1775,30 +1741,30 @@ class DevbaseCoreTests(unittest.TestCase):
         sync = self.run_cli("sync", project=project, source=source)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
 
-        template = source / "stacks/core/files/.devbase/taskfile.yml.tmpl"
+        template = source / "packs/licenses/LICENSE.tmpl"
         template.write_text(template.read_text(encoding="utf-8") + "# v2\n", encoding="utf-8")
         self.write_config(project, self.make_config(source, profiles=["core"]))
         before = self.snapshot(project)
 
         dry2 = self.run_cli("sync", "--dry-run", project=project, source=source)
         self.assertEqual(dry2.returncode, 0, self.combined(dry2))
-        self.assertIn("UPDATE .devbase/taskfile.yml", dry2.stdout)
+        self.assertIn("UPDATE LICENSE", dry2.stdout)
         self.assertIn("REMOVE .ryl.toml", dry2.stdout)
         self.assertEqual(self.snapshot(project), before)
         self.assertTrue((project / ".ryl.toml").exists())
-        self.assertNotIn("# v2", (project / ".devbase/taskfile.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("# v2", (project / "LICENSE").read_text(encoding="utf-8"))
 
     def test_local_edit_refusal_has_no_partial_writes_and_resolve_overwrites(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
         self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
         manifest_before = (project / ".devbase/manifest.json").read_bytes()
-        taskfile_before = (project / ".devbase/taskfile.yml").read_bytes()
+        license_before = (project / "LICENSE").read_bytes()
 
         (project / ".editorconfig").write_text("LOCAL EDIT\n", encoding="utf-8")
         (project / ".ryl.toml").write_text("LOCAL YAML EDIT\n", encoding="utf-8")
         (project / "tombi.toml").unlink()
-        template = source / "stacks/core/files/.devbase/taskfile.yml.tmpl"
+        template = source / "packs/licenses/LICENSE.tmpl"
         template.write_text(template.read_text(encoding="utf-8") + "# v2\n", encoding="utf-8")
 
         refused = self.run_cli("sync", project=project, source=source)
@@ -1806,7 +1772,7 @@ class DevbaseCoreTests(unittest.TestCase):
         output = self.combined(refused)
         self.assertIn("CONFLICT .editorconfig", output)
         self.assertIn("CONFLICT .ryl.toml", output)
-        self.assertEqual((project / ".devbase/taskfile.yml").read_bytes(), taskfile_before)
+        self.assertEqual((project / "LICENSE").read_bytes(), license_before)
         self.assertFalse((project / "tombi.toml").exists())
         self.assertEqual((project / ".editorconfig").read_text(encoding="utf-8"), "LOCAL EDIT\n")
         self.assertEqual((project / ".ryl.toml").read_text(encoding="utf-8"), "LOCAL YAML EDIT\n")
@@ -1817,7 +1783,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("root = true", (project / ".editorconfig").read_text(encoding="utf-8"))
         self.assertIn("exclude = []", (project / ".ryl.toml").read_text(encoding="utf-8"))
         self.assertTrue((project / "tombi.toml").is_file())
-        self.assertIn("# v2", (project / ".devbase/taskfile.yml").read_text(encoding="utf-8"))
+        self.assertIn("# v2", (project / "LICENSE").read_text(encoding="utf-8"))
 
     def test_missing_managed_file_is_recreated(self) -> None:
         source = self.make_source()
@@ -2074,7 +2040,7 @@ class DevbaseCoreTests(unittest.TestCase):
         project = self.make_project(self.make_config(source, profiles=["core", "python", "rust"]))
         proc = self.run_cli("sync", project=project, source=source)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         for nested_task in (
             "dev:check-core-core-sanity:",
             "dev:check-python-ruff-check:",
@@ -2135,7 +2101,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertTrue((project / ".oxlintrc.json").is_file())
         self.assertTrue((project / ".oxfmtrc.json").is_file())
 
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertEqual(taskfile.count("dev:check-node-"), 2)
         self.assertIn("dev:check-node-oxlint:", taskfile)
         self.assertIn("dev:check-node-oxfmt:", taskfile)
@@ -2159,7 +2125,7 @@ class DevbaseCoreTests(unittest.TestCase):
             manifest["files"][".oxfmtrc.json"]["source"],
             "stacks/node/files/.oxfmtrc.json.tmpl",
         )
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         self.assertIn("name: oxlint", hook_text)
 
         self.write_config(
@@ -2174,7 +2140,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(excluded.returncode, 0, self.combined(excluded))
         self.assertTrue((project / ".oxlintrc.json").is_file())
         self.assertFalse((project / ".oxfmtrc.json").exists())
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         self.assertIn("dev:check-node-oxlint:", taskfile)
         self.assertNotIn("dev:check-node-oxfmt:", taskfile)
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
@@ -2199,7 +2165,7 @@ class DevbaseCoreTests(unittest.TestCase):
             "deny.toml",
         ):
             self.assertTrue((project / present).is_file(), present)
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(project)
         for task_name in (
             "dev:check-python-uv-lock:",
             "dev:check-python-pytest:",
@@ -2232,7 +2198,7 @@ class DevbaseCoreTests(unittest.TestCase):
         ):
             self.assertIn(command, taskfile)
 
-        hook_text = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(project)
         for hook_name in ("uv-lock", "rustfmt", "gofmt"):
             self.assertIn(f"name: {hook_name}", hook_text)
         self.assertEqual(hook_text.count("name: oxlint"), 1)
@@ -2347,7 +2313,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertTrue((rust_only / "deny.toml").is_file())
         self.assertFalse((rust_only / "rustfmt.toml").exists())
-        taskfile = (rust_only / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(rust_only)
         self.assertIn("dev:check-rust-deny:", taskfile)
         self.assertNotIn("dev:check-rust-nextest:", taskfile)
         self.assertNotIn("dev:check-rust-rustfmt:", taskfile)
@@ -2360,10 +2326,10 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertFalse((tsc_only / ".oxlintrc.json").exists())
         self.assertFalse((tsc_only / ".oxfmtrc.json").exists())
-        taskfile = (tsc_only / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(tsc_only)
         self.assertIn("dev:check-typescript-tsc:", taskfile)
         self.assertNotIn("dev:check-typescript-vitest:", taskfile)
-        hook_text = (tsc_only / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hook_text = self.hooks(tsc_only)
         self.assertNotIn("name: oxlint", hook_text)
 
         exclusions = (
@@ -2389,7 +2355,7 @@ class DevbaseCoreTests(unittest.TestCase):
                 )
                 proc = self.run_cli("sync", project=project, source=source)
                 self.assertEqual(proc.returncode, 0, self.combined(proc))
-                taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+                taskfile = self.tasks(project)
                 self.assertNotIn(absent_task, taskfile)
                 self.assertIn(present_task, taskfile)
                 manifest = json.loads(
@@ -2501,7 +2467,7 @@ class DevbaseCoreTests(unittest.TestCase):
         oxfmt = json.loads((keep_typescript / ".oxfmtrc.json").read_text(encoding="utf-8"))
         self.assertIs(oxlint["typescript"], True)
         self.assertIs(oxfmt["typescript"], True)
-        taskfile = (keep_typescript / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(keep_typescript)
         self.assertIn("dev:check-typescript-oxlint:", taskfile)
         self.assertIn("dev:check-typescript-oxfmt-format:", taskfile)
         self.assertNotIn("dev:check-node-", taskfile)
@@ -2539,7 +2505,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("node.oxlint", manifest["components"])
         self.assertIn("typescript.tsc", manifest["components"])
         self.assertIn("typescript.vitest", manifest["components"])
-        taskfile = (keep_node / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(keep_node)
         self.assertIn("dev:check-node-oxlint:", taskfile)
         self.assertIn("dev:check-typescript-tsc:", taskfile)
         self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
@@ -2557,7 +2523,7 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         oxlint = json.loads((component_exclusion / ".oxlintrc.json").read_text(encoding="utf-8"))
         self.assertIs(oxlint["typescript"], True)
-        taskfile = (component_exclusion / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        taskfile = self.tasks(component_exclusion)
         self.assertIn("dev:check-typescript-oxlint:", taskfile)
         self.assertNotIn("dev:check-node-oxlint:", taskfile)
 
@@ -3010,9 +2976,9 @@ class DevbaseCoreTests(unittest.TestCase):
         }
         proc = self.run_cli("sync", project=project, source=source, env=offline_env)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("{{.TASK}}", taskfile)
-        self.assertIn("{{if .CI}}ci{{end}}", taskfile)
+        taskfile = self.tasks(project)
+        self.assertIn("{{.ROOT_DIR}}", taskfile)
+        self.assertNotIn(".devbase/taskfile.yml", proc.stdout)
         check = self.run_cli("check", project=project, source=source, env=offline_env)
         self.assertEqual(check.returncode, 0, self.combined(check))
 

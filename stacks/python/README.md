@@ -40,12 +40,12 @@ prefer `uv`/`ruff`/`ty`/`pytest` where selected, and avoid third-party runtime d
 | `uv-lock` | `python.uv` | `uv` | `uv lock --check` | `fast`, `full` |
 | `pytest` | `python.pytest` | `pytest` | `uv run pytest` | `pre-push`, `full` |
 
-Each selected component's checks are rendered as `dev:check-python-<id>` in `.devbase/taskfile.yml`, for example
+Each selected component's checks are available as `dev:check-python-<id>` at runtime, for example
 `dev:check-python-ruff-check`, `dev:check-python-ruff-format`, `dev:check-python-ty`,
 `dev:check-python-uv-lock` and `dev:check-python-pytest`. Only selected components generate tasks. `pytest` stays out
 of `fast` and commit hooks: `dev:check-python-pytest` runs only in `pre-push` and `full`, and `python.pytest` has no
 hook snippet. Every required check maps to at least one tier and to `full`; projects map `<profile>.<id>` check keys
-(such as `python.uv-lock` and `python.pytest`) to generated tasks under `[profile_checks]` in
+(such as `python.uv-lock` and `python.pytest`) to runtime tasks under `[profile_checks]` in
 `.devbase/gates.toml`, and those mapped tasks must appear in `full`. The `full` tier remains the mandatory merge gate.
 
 ## Knobs and defaults
@@ -56,7 +56,7 @@ hook snippet. Every required check maps to at least one tier and to `full`; proj
   spaces and LF line endings.
 - `ty.toml` (component `python.ty`): `[environment] python-version = "3.12"`; `[src] exclude` always lists `build`,
   `dist`, `.venv`, `vendor` and `.devbase`, with `overrides.paths.ty` (plus the global `overrides.exclude`) appended as
-  TOML-quoted patterns. `.devbase` is excluded so the synced `.devbase/devbase.py` copy is not type-checked.
+  TOML-quoted patterns. The `.devbase` state directory is excluded.
 - `python.uv` (component `python.uv`): manages no configuration template; the project owns `pyproject.toml` and
   `uv.lock`. The `uv-lock` check runs `uv lock --check` in `fast`/`full`, and the hook runs the same command when
   `pyproject.toml` or `uv.lock` is staged. The canonical pin is `uv = "0.14.0"`.

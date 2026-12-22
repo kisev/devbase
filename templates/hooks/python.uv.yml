@@ -1,4 +1,4 @@
 # DevBase python.uv component hook jobs (staged files only, deterministic).
 - name: uv-lock
   glob: "{pyproject.toml,uv.lock}"
-  run: uv lock --check
+  run: uv lock --check --offline

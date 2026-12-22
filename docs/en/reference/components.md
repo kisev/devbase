@@ -12,14 +12,14 @@ and components are defined by the engine and the profile check/template files un
 
 ## Component catalog
 
-| Component | Profile preset | Artifacts | Checks / generated tasks | Hook job(s) |
+| Component | Profile preset | Artifacts | Checks / runtime tasks | Hook job(s) |
 | --- | --- | --- | --- | --- |
-| `core.sync` | `core` (mandatory runtime) | `.devbase/devbase.py` and sync contract | `core.sync-check` -> `dev:check-core-sync-check` | none |
-| `core.taskfile` | `core` (mandatory runtime) | `.devbase/taskfile.yml` | none (`dev:sync`, `dev:check`, `dev:measure` facade) | none |
-| `core.lefthook` | `core` | `.devbase/lefthook.yml` | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | shared job wiring |
+| `core.sync` | `core` (mandatory runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | none |
+| `core.taskfile` | `core` (mandatory runtime) | — | none (`dev:sync`, `dev:check`, `dev:measure` facade) | none |
+| `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | shared job wiring |
 | `core.editorconfig` | `core` | `.editorconfig` | none | none |
 | `core.license` | `core` | `LICENSE` (MIT) | none (light artifact-only component; no `spdx` validation) | none |
-| `core.license-policy` | `core` | none (license pack CLI/policy under `.devbase/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 .devbase/packs/licenses/license_policy.py licenses --project .`, `pre-push`/`full`) | none |
+| `core.license-policy` | `core` | none (license pack CLI/policy under `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | none |
 | `docs.ryl` | `docs` | `.ryl.toml` | `docs.ryl-check`, `docs.ryl-format` -> `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format` | `ryl-check`, `ryl-format` |
 | `docs.tombi` | `docs` | `tombi.toml` | `docs.tombi-lint`, `docs.tombi-format` -> `dev:check-docs-tombi-lint`, `dev:check-docs-tombi-format` | `tombi-lint`, `tombi-format` |
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
@@ -99,8 +99,8 @@ example `exclude_components = ["core.license"]` keeps an existing unmanaged `LIC
 ## Check contracts
 
 Each `stacks/<profile>/checks.toml` declares executable contracts with fields `id`, `component`, `tool`, `description`,
-`command` and `tiers`. `sync` renders only selected components' checks as managed `dev:check-<profile>-<id>` tasks in
-`.devbase/taskfile.yml`. Every required selected component check must be mapped under `[profile_checks]` in
+`command` and `tiers`. The runtime resolves selected checks as `dev:check-<profile>-<id>`.
+Every required selected component check must be mapped under `[profile_checks]` in
 `.devbase/gates.toml` to a task that appears in `full`; check keys keep the form `<profile>.<check_id>`. The
 `core.license-policy` check is a `pre-push`/`full` check and must not be placed in `fast` or a commit hook. New
 stack checks follow the same selected-component rule: `python.pytest`, `typescript.vitest`, `rust.nextest` and

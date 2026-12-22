@@ -13,6 +13,27 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Thin consumer runtime on 2026-12-22
+
+Sync retired five managed runtime copies and refreshed the setup action and four workflows. Repeating sync
+reported `No changes`. Discovery, `pre-push` and `full` each passed 417 tests. OpenSpec validated 20 items.
+The first discovery run caught two obsolete fixture paths and a lost alternate Git index in the shfmt check.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task dev:sync` | 0 | 0.201 |
+| `task dev:check` | 0 | 0.191 |
+| `python3 -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 204.443 |
+| `openspec validate --all` | 0 | 0.905 |
+| `task fast` | 0 | 10.884 |
+| `task pre-push` | 0 | 216.043 |
+| `task full` | 0 | 215.873 |
+
+An isolated self-host clone preserved the original checkout's existing Git hook. `task dev:setup` installed
+the preflight (exit 0, 0.233 s). `git hook run pre-commit` passed 13 staged jobs (exit 0, 2.356 s).
+With an empty index and `remote/lefthook.yml` removed, the same command failed (exit 201, 0.202 s).
+Restoring the launcher made it pass (exit 0, 0.239 s). Git transport was restricted to local files.
+
 ## Tombi exclusions on 2026-12-22
 
 `python3 -m unittest discover -s tests -p test_project_tombi.py -v` passed five tests in 8.480 s (exit 0).

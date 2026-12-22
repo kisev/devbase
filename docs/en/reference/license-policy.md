@@ -46,11 +46,10 @@ See [Manage drift](../how-to/manage-drift.md) for conflict resolution and [Confi
 
 ## License pack and integration
 
-The separate license pack is sourced from `packs/licenses/` and materialized for selected license components under
-`.devbase/packs/licenses/`:
+The verified runtime keeps the following inputs outside the project:
 
 - `packs/licenses/license_policy.py` — standalone standard-library Python CLI; the dependency license evaluator,
-  inventory reconciliation and policy validation live here, not in `.devbase/devbase.py`.
+  inventory reconciliation and policy validation live here, not in `scripts/devbase.py`.
 - `packs/licenses/license-policy.toml` — canonical policy tier table (schema version 1), part of the content
   fingerprint when selected.
 - `packs/licenses/LICENSE.tmpl` — canonical MIT license artifact template rendered by the light `core.license`
@@ -59,16 +58,17 @@ The separate license pack is sourced from `packs/licenses/` and materialized for
 `core.license-policy` is a non-mandatory component in the `core` preset. It materializes no project config artifact
 beyond the selected pack files and provides:
 
-- check `core.license-policy` in `stacks/core/checks.toml`, rendered as generated task
+- check `core.license-policy` in `stacks/core/checks.toml`, rendered as runtime task
   `dev:check-core-license-policy` with command
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .` in the `pre-push` and `full` tiers only.
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+  in the `pre-push` and `full` tiers only.
   It is **not** part of `fast`;
 - no `pre-commit` hook. Commits and `fast` remain independent of dependency license metadata and do not require Python
   `.venv` or Rust cargo cache state;
 - required gate mapping under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`, with the
   mapped task appearing in `full` (DevBase dogfooding places it in required, `pre-push` and `full`, not `fast`).
 
-Excluding `core.license-policy` removes its generated task, pack requirement and gate requirement. It uses Trivy
+Excluding `core.license-policy` removes its runtime task, pack requirement and gate requirement. It uses Trivy
 `0.77.0` as a required tool when selected: `trivy` cannot be opted out with `overrides.excluded_tools` while
 `core.license-policy` is selected, though the component itself can be excluded. Policy overrides live in the project's
 `.devbase/config.toml` `[license.policy]` table and are read by the pack CLI; core validation does not interpret them.
@@ -299,13 +299,13 @@ declaring manifests with empty inventory never take the clean path, so the comma
 ## CLI behavior
 
 ```text
-python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
 ```
 
-The license CLI is provided by the separate license pack, not by `.devbase/devbase.py`; `devbase.py` exposes only
+The license CLI is provided by the separate license pack, not by `scripts/devbase.py`; `devbase.py` exposes only
 `sync`, `check`, `measure` and `gates`. `--project DIR` defaults to the current directory; `--policy PATH` selects an
 alternate policy table and defaults to `license-policy.toml` beside the pack script. The license pack CLI has no
-`--devbase` option; `--devbase DIR` belongs only to `.devbase/devbase.py` for overriding `[devbase] source` with a
+`--devbase` option; `--devbase DIR` belongs only to `scripts/devbase.py` for overriding `[devbase] source` with a
 supplied local/CI base checkout. `--format text` is the default deterministic output sorted by package identity. Each text
 finding has the form
 `DECISION package license-expression tier=<tier> [selected=<branch>] [reason=<reason>]`, using decisions `ALLOWED`,

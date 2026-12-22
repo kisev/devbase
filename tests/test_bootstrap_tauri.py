@@ -14,6 +14,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
 DEVBASE_SCRIPT = REPO / "scripts" / "devbase.py"
@@ -179,13 +181,8 @@ EXPECTED_COMPONENTS = [
     "typescript.vitest",
 ]
 EXPECTED_MANAGED_FILES = {
-    ".devbase/devbase.py",
-    ".devbase/taskfile.yml",
-    ".devbase/lefthook.yml",
     ".editorconfig",
     "LICENSE",
-    ".devbase/packs/licenses/license_policy.py",
-    ".devbase/packs/licenses/license-policy.toml",
     ".github/actions/devbase-setup/action.yml",
     ".github/workflows/devbase-fast.yml",
     ".github/workflows/devbase-pre-push.yml",
@@ -361,7 +358,7 @@ def task_block(taskfile_text: str, task_name: str) -> str:
 
 
 def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+(\S+)\s*$", block))
+    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
 
 
 def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
@@ -466,6 +463,8 @@ def assert_no_stale_contracts(test: unittest.TestCase, text: str, where: str) ->
 def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
     source = root / "fixture-source"
     (source / "scripts").mkdir(parents=True)
+    shutil.copy2(REPO / "scripts/devbase_hooks.py", source / "scripts")
+    shutil.copytree(REPO / "remote", source / "remote")
     (source / "core").mkdir(parents=True)
     shutil.copy2(DEVBASE_SCRIPT, source / "scripts" / "devbase.py")
     shutil.copy2(BOOTSTRAP_SCRIPT, source / "scripts" / "bootstrap.py")
@@ -977,13 +976,13 @@ class TauriTemplateRenderTests(unittest.TestCase):
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
             self.assertIn(
-                "taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
                 taskfile,
             )
             self.assertIn("flatten: true", taskfile)
             self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
-            self.assertIn("task dev:check", task_block(taskfile, "devbase-check"))
+            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
             self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
             test_block = task_block(taskfile, "test")
             self.assertIn("npm test", test_block)
@@ -1142,7 +1141,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "cargo nextest run",
                 "cargo deny --offline check bans sources",
                 "core.license-policy",
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
                 "authoritative",
                 "pre-push",
                 "never in `fast`",
@@ -1181,11 +1180,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             quick_start = quick_start.split("```", 1)[0]
             quick_lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
             self.assertEqual(quick_lines[0], "task dev:setup")
-            setup_index = quick_lines.index("task dev:setup")
-            dry_run = quick_lines.index("task dev:sync -- --dry-run")
-            task_sync = quick_lines.index("task dev:sync")
-            self.assertLess(setup_index, dry_run)
-            self.assertLess(dry_run, task_sync)
+            self.assertNotIn("task dev:sync", quick_lines)
             self.assertIn("npm ci", quick_lines)
             self.assertIn("npm run tauri -- dev", quick_lines)
             self.assertNotIn("DEVBASE_SOURCE", readme)
@@ -1256,6 +1251,7 @@ class TauriFixtureTests(unittest.TestCase):
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            env["XDG_CACHE_HOME"] = str(root / "cache")
             source, _commit = make_isolated_source(root, env)
             project = root / "project"
             render = render_tauri(
@@ -1270,7 +1266,8 @@ class TauriFixtureTests(unittest.TestCase):
             quick_start = quick_start.split("```", 1)[0]
             lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
             self.assertEqual(lines[0], "task dev:setup")
-            self.assertEqual(lines[1], "task dev:sync -- --dry-run")
+            self.assertEqual(lines[1], "npm ci")
+            subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
             self.assertNotIn("DEVBASE_SOURCE", readme)
             caller_before = (project / ".github/workflows/ci.yml").read_bytes()
             proc = run_command(
@@ -1278,6 +1275,8 @@ class TauriFixtureTests(unittest.TestCase):
                     sys.executable,
                     str(source / "scripts" / "devbase.py"),
                     "setup",
+                    "--ref",
+                    "main",
                     "--project",
                     str(project),
                     "--devbase",
@@ -1288,10 +1287,10 @@ class TauriFixtureTests(unittest.TestCase):
                 env,
             )
             self.assertEqual(proc.returncode, 0, combined(proc))
+            self.assertIn(
+                "task --offline dev:hook", (project / ".git/hooks/pre-commit").read_text()
+            )
             for relative in (
-                ".devbase/devbase.py",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
                 ".devbase/manifest.json",
                 ".github/workflows/devbase-fast.yml",
                 ".github/workflows/devbase-pre-push.yml",
@@ -1309,6 +1308,7 @@ class TauriFixtureTests(unittest.TestCase):
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            env["XDG_CACHE_HOME"] = str(root / "cache")
             source, commit = make_isolated_source(root, env)
             project = root / "project"
             render = render_tauri(
@@ -1364,6 +1364,11 @@ class TauriFixtureTests(unittest.TestCase):
                 (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
             )
             self.assertEqual(manifest["schema_version"], 3)
+            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"config.toml", "gates.toml", "manifest.json"},
+            )
             self.assertEqual(
                 manifest["base_source"],
                 {"url": BASE_SOURCE_URL, "commit": commit},
@@ -1404,7 +1409,11 @@ class TauriFixtureTests(unittest.TestCase):
             self.assertTrue(license_text.startswith("MIT License\n\n"))
             self.assertIn("Copyright (c) 2026 Sample Holder\n", license_text)
 
-            managed_taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            config = devbase.load_config(project / ".devbase/config.toml")
+            commands = {
+                check.task_name: check.command
+                for check in devbase.load_profile_checks(source, None, config)
+            }
             for task_name, command in (
                 (
                     "dev:check-ci-actionlint",
@@ -1427,11 +1436,11 @@ class TauriFixtureTests(unittest.TestCase):
                 ("dev:check-typescript-vitest", "vitest run"),
                 (
                     "dev:check-core-license-policy",
-                    "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
                 ),
             ):
                 with self.subTest(task=task_name):
-                    self.assertIn(command, task_block(managed_taskfile, task_name))
+                    self.assertIn(command, commands[task_name])
             for absent in (
                 "dev:check-core-secrets",
                 "dev:check-core-vulnerabilities",
@@ -1439,9 +1448,9 @@ class TauriFixtureTests(unittest.TestCase):
                 "dev:check-go-",
                 "dev:check-docs-",
             ):
-                self.assertNotIn(absent, managed_taskfile)
+                self.assertNotIn(absent, "\n".join(commands))
 
-            managed_lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            managed_lefthook = devbase.render_hooks(source, manifest["components"])
             for needle in (
                 "gitleaks protect --staged --redact --no-banner",
                 "name: actionlint",
@@ -1474,8 +1483,6 @@ class TauriFixtureTests(unittest.TestCase):
             for relative in (
                 ".devbase/config.toml",
                 ".devbase/gates.toml",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
                 ".devbase/manifest.json",
                 "README.md",
                 "AGENTS.md",
@@ -1496,7 +1503,7 @@ class TauriFixtureTests(unittest.TestCase):
             repeat = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1514,7 +1521,7 @@ class TauriFixtureTests(unittest.TestCase):
             check = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "check",
                     "--project",
                     ".",
@@ -1532,7 +1539,7 @@ class TauriFixtureTests(unittest.TestCase):
             dry_run = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1551,7 +1558,7 @@ class TauriFixtureTests(unittest.TestCase):
             pinned = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "sync",
                     "--project",
                     ".",
@@ -1568,7 +1575,7 @@ class TauriFixtureTests(unittest.TestCase):
             gates = run_command(
                 [
                     sys.executable,
-                    ".devbase/devbase.py",
+                    str(source / "scripts/devbase.py"),
                     "gates",
                     "--project",
                     ".",

@@ -34,10 +34,9 @@ plus `components = ["security.secrets"]` selects only secret scanning. All other
 | `security.secrets` | `secrets` / `security.secrets` | `dev:check-security-secrets` | `gitleaks = "8.30.1"` (MIT) | `gitleaks dir . --redact --no-banner --exit-code 1` | `full` only | none |
 | `security.vulnerabilities` | `vulnerabilities` / `security.vulnerabilities` | `dev:check-security-vulnerabilities` | `trivy = "0.77.0"` (Apache-2.0) | `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .` | `full` only | none |
 
-Both checks are `full`-only: they are absent from `fast` and `pre-push` and have no `pre-commit` hook. `sync` renders
-only selected components' checks as `dev:check-<profile>-<id>` tasks in `.devbase/taskfile.yml`; when the security
-components are selected, the exact `dev:check-security-secrets` and `dev:check-security-vulnerabilities` tasks are
-generated and `[profile_checks]` must map each selected component's check key to its task in `full`:
+Both checks are `full`-only: they are absent from `fast` and `pre-push` and have no `pre-commit` hook.
+The runtime resolves only selected checks as `dev:check-<profile>-<id>` tasks. Map each selected check
+under `[profile_checks]` to its task in `full`:
 
 ```toml
 full = [
@@ -68,7 +67,7 @@ profiles = ["core", "security"]
 exclude_components = ["security.secrets"]
 ```
 
-Excluding a security component with `exclude_components` removes only that component's generated task, manifest
+Excluding a security component with `exclude_components` removes only that component's runtime task, manifest
 component and gate requirement. The other security component remains selected and required, and selected core and
 license-policy checks remain mapped and required. Selecting, excluding or failing a security component never removes or
 bypasses `core.license-policy` when it is selected.

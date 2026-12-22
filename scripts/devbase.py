@@ -12,8 +12,11 @@ import hashlib
 import json
 import os
 import re
+import runpy
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
@@ -154,24 +157,15 @@ COMPONENT_TOOLS = {
     "go.staticcheck": ("staticcheck",),
     "go.govulncheck": ("govulncheck",),
 }
+HOOK_TEMPLATE = "stacks/core/files/.devbase/lefthook.yml.tmpl"
+LICENSE_INPUTS = ("packs/licenses/license_policy.py", "packs/licenses/license-policy.toml")
+RETIRED = {
+    ".devbase/devbase.py": "scripts/devbase.py",
+    ".devbase/taskfile.yml": "stacks/core/files/.devbase/taskfile.yml.tmpl",
+    ".devbase/lefthook.yml": HOOK_TEMPLATE,
+    **{f".devbase/{name}": name for name in LICENSE_INPUTS},
+}
 CATALOG = (
-    Artifact(
-        "core", "core.sync", "scripts/devbase.py", ".devbase/devbase.py", "devbase-script", raw=True
-    ),
-    Artifact(
-        "core",
-        "core.taskfile",
-        "stacks/core/files/.devbase/taskfile.yml.tmpl",
-        ".devbase/taskfile.yml",
-        "taskfile",
-    ),
-    Artifact(
-        "core",
-        "core.lefthook",
-        "stacks/core/files/.devbase/lefthook.yml.tmpl",
-        ".devbase/lefthook.yml",
-        "lefthook",
-    ),
     Artifact(
         "core",
         "core.editorconfig",
@@ -185,22 +179,6 @@ CATALOG = (
         "packs/licenses/LICENSE.tmpl",
         "LICENSE",
         "devbase-script",
-    ),
-    Artifact(
-        "core",
-        "core.license-policy",
-        "packs/licenses/license_policy.py",
-        ".devbase/packs/licenses/license_policy.py",
-        "devbase-script",
-        raw=True,
-    ),
-    Artifact(
-        "core",
-        "core.license-policy",
-        "packs/licenses/license-policy.toml",
-        ".devbase/packs/licenses/license-policy.toml",
-        "devbase-script",
-        raw=True,
     ),
     Artifact(
         "docs",
@@ -821,6 +799,13 @@ def render_profile_check_tasks(profile_checks: list[ProfileCheck], template_text
     return "\n\n".join(blocks)
 
 
+def render_hooks(source: Path, components: list[str]) -> str:
+    template = (source / HOOK_TEMPLATE).read_text(encoding="utf-8")
+    if "core.lefthook" not in components:
+        template = "pre-commit:\n  parallel: true\n  jobs:\n@@HOOK_JOBS@@\n"
+    return render_template(template, HOOK_TEMPLATE, {}, components, source)
+
+
 def _resolve_config_value(config: dict[str, Any], path: str, token: str, source_name: str) -> str:
     current: Any = config
     for part in path.split("."):
@@ -957,36 +942,105 @@ def build_desired(
     return desired
 
 
-def base_fingerprint(
+def runtime_inputs(
     source: Path,
     desired: dict[str, dict[str, Any]],
     components: list[str],
-) -> str:
-    inputs: dict[str, str] = {}
-    for info in desired.values():
-        relative = info["artifact"].source
-        path = source / relative
-        try:
-            inputs[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError as exc:
-            raise DevbaseError(f"missing source artifact: {relative}") from exc
+) -> list[str]:
+    inputs = {
+        "scripts/devbase.py",
+        "scripts/devbase_hooks.py",
+        "remote/taskfile.yml",
+        "remote/lefthook.yml",
+        "core/tools.toml",
+        HOOK_TEMPLATE,
+    }
+    inputs.update(info["artifact"].source for info in desired.values())
+    inputs.update(f"stacks/{p}/checks.toml" for p in _represented_profiles(components))
+    if "core.license-policy" in components:
+        inputs.update(LICENSE_INPUTS)
     for component in components:
-        hook_rel = f"templates/hooks/{component}.yml"
-        hook_path = source / hook_rel
-        if hook_path.is_file():
-            inputs[hook_rel] = hashlib.sha256(hook_path.read_bytes()).hexdigest()
-    for profile in _represented_profiles(components):
-        checks_rel = f"stacks/{profile}/checks.toml"
-        checks_path = source / checks_rel
-        if not checks_path.is_file():
-            raise DevbaseError(f"missing profile checks file for profile {profile}: {checks_rel}")
-        inputs[checks_rel] = hashlib.sha256(checks_path.read_bytes()).hexdigest()
-    extra_rel = "core/tools.toml"
-    extra_path = source / extra_rel
-    if extra_path.is_file():
-        inputs[extra_rel] = hashlib.sha256(extra_path.read_bytes()).hexdigest()
-    payload = "".join(f"{path}\0{inputs[path]}\n" for path in sorted(inputs)).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+        hook = f"templates/hooks/{component}.yml"
+        if (source / hook).is_file():
+            inputs.add(hook)
+    return sorted(inputs)
+
+
+def _fingerprint(source: Path, inputs: list[str]) -> str:
+    digest = hashlib.sha256()
+    for name in inputs:
+        path = source / name
+        if path.resolve() != path or not path.is_file():
+            raise DevbaseError(f"missing or unsafe source artifact: {name}")
+        digest.update(f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return digest.hexdigest()
+
+
+def base_fingerprint(
+    source: Path, desired: dict[str, dict[str, Any]], components: list[str]
+) -> str:
+    return _fingerprint(source, runtime_inputs(source, desired, components))
+
+
+def _runtime_digest(commit: str, fingerprint: str) -> str:
+    return hashlib.sha256(f"{commit}\0{fingerprint}".encode()).hexdigest()
+
+
+def _cache_matches(root: Path, inputs: list[str], fingerprint: str) -> bool:
+    if (
+        not root.is_dir()
+        or root.is_symlink()
+        or root.stat().st_mode & 0o077
+        or root.stat().st_uid != os.getuid()
+    ):
+        return False
+    files = []
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            return False
+        if path.is_dir() and not any(path.iterdir()):
+            return False
+        if path.is_file():
+            if path.stat().st_nlink != 1:
+                return False
+            files.append(path.relative_to(root).as_posix())
+    return sorted(files) == inputs and _fingerprint(root, inputs) == fingerprint
+
+
+def _publish_runtime(
+    project: Path, source: Path, inputs: list[str], manifest: dict[str, Any], *, restore: bool
+) -> None:
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "devbase"
+    parent = cache / manifest["base_source"]["commit"]
+    target = parent / manifest["runtime_sha256"]
+    if target.resolve() != target or target.is_relative_to(project):
+        raise DevbaseError("unsafe DevBase cache path: use an external absolute XDG_CACHE_HOME")
+    for directory in (cache, parent):
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if directory.stat().st_mode & 0o077 or directory.stat().st_uid != os.getuid():
+            raise DevbaseError(f"expected a private DevBase cache: {directory}")
+    fingerprint = manifest["base_fingerprint"]
+    if _cache_matches(target, inputs, fingerprint):
+        return
+    if target.exists() and not restore:
+        raise DevbaseError("invalid DevBase runtime: run task dev:setup")
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
+        staging = Path(tmp) / "runtime"
+        staging.mkdir(mode=0o700)
+        for name in inputs:
+            path = staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, path)
+        if not _cache_matches(staging, inputs, fingerprint):
+            raise DevbaseError("runtime changed during setup")
+        if restore and target.exists() and not _cache_matches(target, inputs, fingerprint):
+            target.rename(Path(tmp) / "invalid")
+        try:
+            staging.rename(target)
+        except OSError:
+            # Another project may have published the same immutable entry concurrently.
+            if not _cache_matches(target, inputs, fingerprint):
+                raise
 
 
 def _manifest_entry(artifact: Artifact, sha256: str) -> dict[str, str]:
@@ -1042,6 +1096,7 @@ def build_manifest(
     return {
         "schema_version": 3,
         "base_source": normalized_base_source,
+        "runtime_sha256": _runtime_digest(normalized_base_source["commit"], base_fingerprint),
         "base_fingerprint": base_fingerprint,
         "base_revision": revision,
         "profiles": list(profiles),
@@ -1119,6 +1174,8 @@ def load_manifest(project: Path) -> dict[str, Any] | None:
     for destination, entry in data["files"].items():
         if not isinstance(destination, str) or not isinstance(entry, dict):
             raise DevbaseError(f"invalid manifest {manifest_path}: invalid files entry")
+        if destination not in RETIRED and not any(a.destination == destination for a in CATALOG):
+            raise DevbaseError(f"unrecognized managed destination: {destination}")
         for key in ("source", "profile", "tool", "sha256"):
             if not isinstance(entry.get(key), str):
                 raise DevbaseError(
@@ -1179,6 +1236,15 @@ def _config_fingerprint(config: dict[str, Any]) -> str:
     return hashlib.sha256(dump_config(config).encode("utf-8")).hexdigest()
 
 
+def _project_path(project: Path, destination: str) -> Path:
+    path = project / destination
+    if path.resolve() != path or (
+        path.exists() and (not path.is_file() or path.stat().st_nlink != 1)
+    ):
+        raise DevbaseError(f"unsafe project destination: {destination}")
+    return path
+
+
 def cmd_sync(
     project: Path,
     devbase_override: str | None,
@@ -1208,9 +1274,8 @@ def cmd_sync(
     )
 
     old_manifest = load_manifest(project)
-    if remote or (old_manifest and "config_fingerprint" in old_manifest):
-        new_manifest["config_fingerprint"] = _config_fingerprint(config)
-        new_manifest["check_keys"] = [check.key for check in profile_checks]
+    new_manifest["config_fingerprint"] = _config_fingerprint(config)
+    new_manifest["check_keys"] = [check.key for check in profile_checks]
     if old_manifest is not None:
         old_schema = old_manifest.get("schema_version")
         if old_schema != 3:
@@ -1251,6 +1316,9 @@ def cmd_sync(
     ):
         new_manifest["base_revision"] = old_manifest["base_revision"]
         new_manifest["base_source"] = old_manifest["base_source"]
+        new_manifest["runtime_sha256"] = _runtime_digest(
+            old_manifest["base_source"]["commit"], fingerprint
+        )
     new_manifest_bytes = serialize_manifest(new_manifest).encode("utf-8")
 
     old_manifest_path = project / MANIFEST_REL
@@ -1265,7 +1333,7 @@ def cmd_sync(
 
     for destination in sorted(desired):
         info = desired[destination]
-        destination_path = project / destination
+        destination_path = _project_path(project, destination)
         status: str | None = None
         if destination_path.exists() and destination_path.is_dir():
             raise DevbaseError(f"destination is a directory: {destination}")
@@ -1292,7 +1360,7 @@ def cmd_sync(
         if destination in config["overrides"].get("project_owned_configs", []):
             actions.append(("RELEASE", destination))
             continue
-        destination_path = project / destination
+        destination_path = _project_path(project, destination)
         if not destination_path.exists():
             continue
         if destination_path.is_dir():
@@ -1301,6 +1369,16 @@ def cmd_sync(
         entry = old_files[destination]
         recorded_hash = entry.get("sha256") if isinstance(entry, dict) else None
         current_hash = hashlib.sha256(current).hexdigest()
+        if destination in RETIRED and (
+            entry["source"] != RETIRED[destination]
+            or entry["profile"] != "core"
+            or entry["tool"]
+            != {".devbase/lefthook.yml": "lefthook", ".devbase/taskfile.yml": "taskfile"}.get(
+                destination, "devbase-script"
+            )
+            or current_hash != recorded_hash
+        ):
+            raise DevbaseError(f"CONFLICT {destination}: preserve local changes before migration")
         if current_hash == recorded_hash or force:
             actions.append(("REMOVE", destination))
             removals.append(destination)
@@ -1341,6 +1419,14 @@ def cmd_sync(
             print("No changes")
         return 1 if conflicts else 0
 
+    if remote and source != project:
+        _publish_runtime(
+            project,
+            source,
+            runtime_inputs(source, desired, components),
+            new_manifest,
+            restore=False,
+        )
     for destination, content in writes:
         destination_path = project / destination
         destination_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1349,6 +1435,10 @@ def cmd_sync(
         destination_path = project / destination
         if destination_path.exists() and not destination_path.is_dir():
             destination_path.unlink()
+    if any(name.startswith(".devbase/packs/") for name in removals):
+        for directory in (project / ".devbase/packs/licenses", project / ".devbase/packs"):
+            if directory.is_dir() and not any(directory.iterdir()):
+                directory.rmdir()
     if manifest_changed:
         old_manifest_path.parent.mkdir(parents=True, exist_ok=True)
         old_manifest_path.write_bytes(new_manifest_bytes)
@@ -1489,7 +1579,7 @@ def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: b
             task_start = time.monotonic()
             try:
                 proc = subprocess.run(
-                    ["task", str(task_name)],
+                    ["task", "--offline", str(task_name)],
                     cwd=str(project),
                     capture_output=True,
                     text=True,
@@ -1565,15 +1655,13 @@ def _tool_drift_warnings(project: Path, source: Path) -> list[str]:
 def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = False) -> int:
     config = load_config(project / CONFIG_REL)
     source = resolve_source(project, config, devbase_override)
-    if remote:
-        return _check_synced_project(project, config)
     config = validate_config(config, source)
     profiles = canonical_profiles(config, source)
     components = effective_components(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
     desired = build_desired(project, source, config, profiles, profile_checks)
     fingerprint = base_fingerprint(source, desired, components)
-    pinned_checkout = devbase_override is not None
+    pinned_checkout = devbase_override is not None and not remote
 
     issues: list[str] = []
     gates_path = project / GATES_REL
@@ -1599,11 +1687,12 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
             issues.append(f"MISSING {MANIFEST_REL}")
     else:
         recorded_files = manifest["files"]
-        if "config_fingerprint" in manifest:
-            if manifest["config_fingerprint"] != _config_fingerprint(config):
-                issues.append(f"OUTDATED {CONFIG_REL}: run task dev:sync")
-            if not gates_path.exists():
-                issues.append(f"MISSING {GATES_REL}")
+        if manifest.get("config_fingerprint") != _config_fingerprint(config):
+            issues.append(f"OUTDATED {CONFIG_REL}: run task dev:sync")
+        if manifest.get("check_keys") != [check.key for check in profile_checks]:
+            issues.append(f"OUTDATED {MANIFEST_REL} check_keys")
+        if (remote or pinned_checkout) and not gates_path.exists():
+            issues.append(f"MISSING {GATES_REL}")
         recorded_fingerprint = manifest.get("base_fingerprint")
         if recorded_fingerprint != fingerprint:
             issues.append(f"STALE_BASE recorded {recorded_fingerprint} current {fingerprint}")
@@ -1614,10 +1703,13 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
             )
         if "base_source" not in manifest:
             issues.append(f"OUTDATED {MANIFEST_REL} base_source missing")
-        elif schema_version == 3 and pinned_checkout:
-            current_commit = resolve_source_commit(source)
+        elif schema_version == 3:
             recorded_commit = manifest["base_source"]["commit"]
-            if recorded_commit != current_commit:
+            if manifest.get("runtime_sha256") != _runtime_digest(recorded_commit, fingerprint):
+                issues.append(f"OUTDATED {MANIFEST_REL} runtime_sha256: run task dev:sync")
+            if pinned_checkout and recorded_commit != (
+                current_commit := resolve_source_commit(source)
+            ):
                 issues.append(
                     f"BASE_SOURCE_COMMIT recorded {recorded_commit} current {current_commit}"
                 )
@@ -1633,7 +1725,7 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
 
     for destination in sorted(desired):
         info = desired[destination]
-        destination_path = project / destination
+        destination_path = _project_path(project, destination)
         entry = recorded_files.get(destination)
         exists = destination_path.is_file()
         if not exists:
@@ -1670,31 +1762,43 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     return 0
 
 
-def _check_synced_project(project: Path, config: dict[str, Any]) -> int:
-    """Compare consumer inputs and outputs to the last sync, independently of moving main."""
-    if config["overrides"].get("project_owned_configs"):
-        _check_project_configs(project, validate_config(config))
+def _dispatch(
+    project: Path, override: str | None, command: str, ref: str, task: str | None, remote: bool
+) -> int:
+    config = validate_config(load_config(project / CONFIG_REL))
+    source = resolve_source(project, config, override)
+    components = effective_components(config)
+    checks = load_profile_checks(source, None, config)
     manifest = load_manifest(project)
-    if manifest is None:
-        raise DevbaseError(f"MISSING {MANIFEST_REL}")
-    keys = _str_list(manifest.get("check_keys", []), "manifest.check_keys")
-    if manifest["schema_version"] != 3 or "core.sync-check" not in keys:
+    if (
+        not manifest
+        or manifest.get("components") != components
+        or manifest.get("config_fingerprint") != _config_fingerprint(config)
+        or manifest.get("check_keys") != [check.key for check in checks]
+        or manifest["schema_version"] != 3
+        or manifest.get("runtime_sha256")
+        != _runtime_digest(manifest["base_source"]["commit"], manifest["base_fingerprint"])
+    ):
         raise DevbaseError(f"OUTDATED {MANIFEST_REL}: run task dev:sync")
-    issues = validate_gates_data(load_gates_file(project), check_keys=keys)
-    if manifest.get("config_fingerprint") != _config_fingerprint(config):
-        issues.append(f"OUTDATED {CONFIG_REL}: run task dev:sync")
-    for destination, entry in manifest["files"].items():
-        path = project / destination
-        if not path.is_file():
-            issues.append(f"MISSING {destination}")
-        elif hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
-            issues.append(f"MODIFIED {destination}")
-    for issue in issues:
-        print(issue)
-    if issues:
-        return 1
-    print("OK")
-    return 0
+    _check_project_configs(project, config)
+    os.environ["DEVBASE_RUNTIME"] = str(source)
+    if command != "run-check":
+        yaml = render_hooks(source, components) if command == "staged" else ""
+        hooks = runpy.run_path(str(source / "scripts/devbase_hooks.py"))
+        return hooks["run"](command, project, source, ref, yaml)
+    for check in checks:
+        if check.task_name == task:
+            if check.key == "core.sync-check":
+                return cmd_check(project, override, remote=remote)
+            body = render_profile_check_tasks([check], "")
+            return subprocess.run(
+                ["task", "--offline", "--taskfile", "-", check.task_name],
+                input=f"version: '3'\ntasks:\n{body}\n",
+                text=True,
+                cwd=project,
+                check=False,
+            ).returncode
+    raise DevbaseError(f"unknown or unselected check: {task}")
 
 
 def _default_config_text(project: Path) -> str:
@@ -1747,13 +1851,30 @@ def _default_gates(checks: list[ProfileCheck]) -> str:
             or tier in check.tiers
             or (tier == "pre-push" and "fast" in check.tiers)
         ]
-        lines.append(f"{tier} = {json.dumps(names)}")
+        # A trailing comma keeps even short arrays multiline under Tombi.
+        if names:
+            lines.append(f"{tier} = [")
+            lines.extend(f"  {json.dumps(name)}," for name in names)
+            lines.append("]")
+        else:
+            lines.append(f"{tier} = []")
     lines.extend(["", "[profile_checks]"])
     lines.extend(f'"{check.key}" = "{check.task_name}"' for check in checks)
     return "\n".join(lines) + "\n"
 
 
 def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = False) -> int:
+    manifest = load_manifest(project)
+    if manifest:
+        if cmd_check(project, devbase_override):
+            return 1
+        config = load_config(project / CONFIG_REL)
+        source = resolve_source(project, config, devbase_override)
+        if source != project:
+            desired = build_desired(project, source, config, None)
+            inputs = runtime_inputs(source, desired, effective_components(config))
+            _publish_runtime(project, source, inputs, manifest, restore=True)
+        return 0
     config_path = project / CONFIG_REL
     if not config_path.is_file():
         config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1932,6 +2053,14 @@ def main(argv: list[str] | None = None) -> int:
         "setup", help="Create default project config when missing, then sync managed files"
     )
     _add_common_options(setup_parser, suppress=True)
+    setup_parser.add_argument("--ref")
+    for command in ("hook", "hook-check", "staged"):
+        hook = subparsers.add_parser(command)
+        _add_common_options(hook, suppress=True)
+        hook.add_argument("--ref", default="")
+    run_check = subparsers.add_parser("run-check")
+    _add_common_options(run_check, suppress=True)
+    run_check.add_argument("task")
     for tier in TIERS:
         _add_common_options(subparsers.add_parser(tier, help=f"Run the {tier} tier"), suppress=True)
 
@@ -1951,6 +2080,8 @@ def main(argv: list[str] | None = None) -> int:
     devbase = args.devbase
 
     try:
+        for path in (CONFIG_REL, MANIFEST_REL, GATES_REL):
+            _project_path(project, path)
         remote = bool(getattr(args, "remote", False))
         if args.command == "sync":
             return cmd_sync(project, devbase, bool(args.dry_run), args.resolve, remote=remote)
@@ -1961,14 +2092,26 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "measure":
             return cmd_measure(project, devbase, remote=remote)
         if args.command == "setup":
-            return cmd_setup(project, devbase, remote=remote)
+            result = cmd_setup(project, devbase, remote=remote)
+            if result or args.ref is None:
+                return result
+            return _dispatch(project, devbase, "install", args.ref, None, remote)
+        if args.command in ("hook", "hook-check", "staged", "run-check"):
+            return _dispatch(
+                project,
+                devbase,
+                args.command,
+                getattr(args, "ref", ""),
+                getattr(args, "task", None),
+                remote,
+            )
         if args.command in TIERS:
             return cmd_tier(project, devbase, args.command)
         if args.command == "check-shfmt":
             return cmd_check_shfmt(project, args.staged, args.files)
         if args.command == "component-enabled":
             return cmd_component_enabled(project, list(args.components))
-    except DevbaseError as exc:
+    except (DevbaseError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2

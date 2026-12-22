@@ -7,18 +7,16 @@ is included or used.
 ## Setup
 
 DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
-default; replace the ref with a release tag or commit SHA to pin it. No local DevBase checkout is required.
+default. Run setup in a Git repository. No local DevBase checkout is required.
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
 task dev:check
 npm ci
 ```
 
-`task dev:setup` obtains the selected DevBase ref temporarily and syncs the project; `task dev:sync -- --dry-run`
-previews managed files without writing. `task dev:sync` materializes managed DevBase files, including docs checks and
+Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
+`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates managed files, including docs configuration and
 the selected `ci` GitHub Actions workflows; `task dev:check` verifies managed files and drift. The VitePress dependency
 is pinned exactly in `package.json` and `package-lock.json`; content and configuration remain project-owned.
 

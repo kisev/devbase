@@ -20,6 +20,9 @@ REMOTE_LEFTHOOK = ROOT / "remote" / "lefthook.yml"
 def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None):
     merged_env = os.environ.copy()
     merged_env.pop("DEVBASE_HOME", None)
+    if "--project" in args:
+        project = Path(args[args.index("--project") + 1])
+        merged_env["XDG_CACHE_HOME"] = str(project.parent / "cache")
     if env:
         merged_env.update(env)
     return subprocess.run(
@@ -41,15 +44,17 @@ class RemoteIncludesTests(unittest.TestCase):
             "dev:check:",
             "dev:gates:",
             "dev:measure:",
-            "dev:check-core-sync-check:",
+            "dev:hook:",
+            "dev:hook-check:",
+            "dev:staged:",
             "dev:check-*:",
-            "< .devbase/taskfile.yml",
         ):
             self.assertIn(task, text)
         self.assertIn("{{.TASKFILE | shellQuote}}", text)
         self.assertNotIn("DEVBASE_REF", text)
         self.assertIn("DEVBASE_SOURCE", text)
-        self.assertEqual(text.count('git -C "$src" fetch'), 1)
+        self.assertEqual(text.count('git("fetch"'), 1)
+        self.assertNotIn(".devbase/taskfile.yml", text)
         self.assertIn("--remote", text)
         self.assertIn("{{.ROOT_DIR}}", text)
         self.assertNotIn('source = "../devbase"', text)
@@ -57,12 +62,8 @@ class RemoteIncludesTests(unittest.TestCase):
     def test_remote_lefthook_guards_component_jobs(self):
         text = REMOTE_LEFTHOOK.read_text(encoding="utf-8")
         self.assertIn("pre-commit:", text)
-        self.assertIn("component-enabled core.lefthook", text)
-        self.assertIn("component-enabled docs.markdownlint", text)
-        self.assertIn("component-enabled docs.mdformat", text)
-        self.assertIn("component-enabled python.ruff", text)
-        self.assertIn("component-enabled node.oxlint typescript.oxlint", text)
-        self.assertIn("if [ -f .devbase/devbase.py ]", text)
+        self.assertIn("task --offline dev:staged", text)
+        self.assertNotIn(".devbase/devbase.py", text)
         self.assertNotIn("remotes:", text)
 
     def test_setup_creates_config_and_syncs_without_local_checkout(self):
@@ -77,8 +78,10 @@ class RemoteIncludesTests(unittest.TestCase):
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], 3)
             self.assertEqual(manifest["base_source"]["url"], "https://github.com/kisev/devbase.git")
-            self.assertTrue((project / ".devbase/devbase.py").is_file())
-            self.assertTrue((project / ".devbase/taskfile.yml").is_file())
+            self.assertEqual(
+                {p.name for p in (project / ".devbase").iterdir()},
+                {"manifest.json", "config.toml", "gates.toml"},
+            )
             self.assertFalse((project / "devbase").exists())
 
             check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
@@ -90,7 +93,7 @@ class RemoteIncludesTests(unittest.TestCase):
             disabled = run_cli("component-enabled", "--project", str(project), "docs.mdformat")
             self.assertEqual(disabled.returncode, 1)
 
-    def test_remote_check_ignores_upstream_only_changes(self):
+    def test_remote_check_recomputes_fingerprint(self):
         with tempfile.TemporaryDirectory(prefix="devbase-remote-float-") as raw:
             project = Path(raw) / "project"
             project.mkdir()
@@ -104,19 +107,19 @@ class RemoteIncludesTests(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
             check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-            self.assertIn("OK", check.stdout)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn("STALE_BASE", check.stdout)
 
-            managed = project / ".devbase/devbase.py"
+            managed = project / "LICENSE"
             managed.write_text(
                 managed.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8"
             )
             drift = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
             self.assertNotEqual(drift.returncode, 0)
-            self.assertIn("MODIFIED .devbase/devbase.py", drift.stdout)
+            self.assertIn("MODIFIED LICENSE", drift.stdout)
 
 
-class GitConsumerTests(unittest.TestCase):
+class GitConsumerFixture(unittest.TestCase):
     """Use native includes with an isolated Git transport and tool caches."""
 
     upstream_format = "sha1"
@@ -180,13 +183,12 @@ class GitConsumerTests(unittest.TestCase):
             taskfile = taskfile.replace(
                 "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main", raw
             )
-            hooks = "extends: [.devbase/lefthook.yml]\n"
+            ref = self.sha
         (self.project / "taskfile.yml").write_text(
             taskfile.replace("ref=main", f"ref={ref}") + extra
         )
         (self.project / "lefthook.yml").write_text(hooks.replace("ref: main", f"ref: {ref}"))
         self.run_tool("task", "-y", "dev:setup")
-        self.run_tool("lefthook", "install")
         self.assertTrue((self.project / ".git/hooks/pre-commit").is_file())
         self.assertFalse(list(self.project.parent.glob("devbase.*")))
         self.run_tool("task", "dev:gates")
@@ -195,6 +197,8 @@ class GitConsumerTests(unittest.TestCase):
             "commit"
         ]
 
+
+class GitConsumerTests(GitConsumerFixture):
     def test_readme(self):
         self.assertEqual(self.include(), self.main)
         for tier in ("fast", "pre-push", "full"):
@@ -205,10 +209,14 @@ class GitConsumerTests(unittest.TestCase):
         (self.project / "sample.py").write_text("x=1\n")
         self.run_tool("git", "add", "sample.py")
         self.run_tool("lefthook", "run", "pre-commit")
-        self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
+        self.env.update(
+            CI="true",
+            DEVBASE_SOURCE=str(self.base),
+            DEVBASE_TASKFILE=str(self.base / "remote/taskfile.yml"),
+        )
         self.assertEqual(self.run_tool("task", "dev:sync"), "No changes")
         self.run_tool("task", "dev:check")
-        del self.env["CI"], self.env["DEVBASE_SOURCE"]
+        del self.env["CI"], self.env["DEVBASE_SOURCE"], self.env["DEVBASE_TASKFILE"]
         with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
             out.write("\nNext license revision\n")
         self.run_tool("git", "commit", "-qam", "test: update license", cwd=self.base)

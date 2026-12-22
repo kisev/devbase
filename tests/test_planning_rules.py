@@ -403,8 +403,9 @@ class PlanningFragmentsTest(unittest.TestCase):
     def test_commit_convention_adds_no_gate_task_hook_ci_check_or_tool(self):
         configured_paths = [
             ROOT / ".devbase" / "gates.toml",
-            ROOT / ".devbase" / "taskfile.yml",
-            ROOT / ".devbase" / "lefthook.yml",
+            ROOT / "remote" / "taskfile.yml",
+            ROOT / "remote" / "lefthook.yml",
+            ROOT / "stacks/core/files/.devbase/lefthook.yml.tmpl",
             ROOT / "taskfile.yml",
             ROOT / "lefthook.yml",
             ROOT / "core" / "tools.toml",
@@ -676,8 +677,9 @@ class PlanningFragmentsTest(unittest.TestCase):
     def test_changelog_convention_adds_no_gate_task_hook_ci_check_or_tool(self):
         configured_paths = [
             ROOT / ".devbase" / "gates.toml",
-            ROOT / ".devbase" / "taskfile.yml",
-            ROOT / ".devbase" / "lefthook.yml",
+            ROOT / "remote" / "taskfile.yml",
+            ROOT / "remote" / "lefthook.yml",
+            ROOT / "stacks/core/files/.devbase/lefthook.yml.tmpl",
             ROOT / "taskfile.yml",
             ROOT / "lefthook.yml",
             ROOT / "core" / "tools.toml",

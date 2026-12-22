@@ -1,4 +1,7 @@
-# Project-owned lefthook entrypoint. Shared jobs live in the locally synced
-# fragment; no remote include is fetched at hook time.
-extends:
-  - .devbase/lefthook.yml
+no_auto_install: true
+extends: [remote/lefthook.yml]
+
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check

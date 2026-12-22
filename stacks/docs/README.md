@@ -26,12 +26,12 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 | `markdownlint` | `docs.markdownlint` | `markdownlint` | `markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"` | `fast`, `full` |
 | `mdformat` | `docs.mdformat` | `mdformat` | `find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) -prune -o -type f -name '*.md' -print0 \| xargs -0 -r mdformat --check --exclude 'skills/**'` | `fast`, `full` |
 
-Each selected component's checks are rendered as `dev:check-docs-<id>` in `.devbase/taskfile.yml`, for example
+Each selected component's checks are available as `dev:check-docs-<id>` at runtime, for example
 `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format`, `dev:check-docs-markdownlint` and
 `dev:check-docs-mdformat`. Only selected components generate tasks: selecting `docs.ryl` alone generates
 `dev:check-docs-ryl-check` and `dev:check-docs-ryl-format` and no other docs check task, and excluding `docs.tombi`
 omits `dev:check-docs-tombi-lint` and `dev:check-docs-tombi-format`. Every required check maps to at least one tier and
-to `full`; projects map `<profile>.<id>` check keys to generated tasks under `[profile_checks]` in
+to `full`; projects map `<profile>.<id>` check keys to runtime tasks under `[profile_checks]` in
 `.devbase/gates.toml`, and those mapped tasks must appear in `full`. The `full` tier remains the mandatory merge gate.
 
 ## Knobs and defaults

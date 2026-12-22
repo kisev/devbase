@@ -52,6 +52,6 @@ task dev:check
 task fast
 ```
 
-Managed workflow and action references remain local to the repository. Remote DevBase Taskfile and lefthook includes use
-the configured GitHub ref and may be fetched or cached by their tools; no persistent DevBase checkout is committed.
+Managed workflow and action references remain local to the repository. CI uses the Taskfile from the verified
+checkout. Run `task dev:setup` locally to restore the locked runtime and install offline hooks.
 Optional `npm run docs:llms` output is not a required deployment gate.

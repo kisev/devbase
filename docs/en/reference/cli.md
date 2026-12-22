@@ -11,33 +11,26 @@ Consumers adopt a project through:
 
 No local DevBase checkout, symlink or `source` path is required.
 
-After setup a consuming project runs its synced copy of the standard-library tool:
+Task sets `DEVBASE_RUNTIME` for subprocesses. Internal CLI syntax:
 
 ```text
-python3 .devbase/devbase.py setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
+python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
 ```
 
-The license policy CLI lives in the separate license pack, not in `.devbase/devbase.py`:
+The license policy CLI lives in the separate license pack, not in `scripts/devbase.py`:
 
 ```text
-python3 .devbase/packs/licenses/license_policy.py licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
 ```
 
 ## Arguments and base acquisition
 
 `--project DIR` defaults to the current directory.
 
-Remote `dev:setup`/`dev:sync`/`dev:check` fetch the selected ref into a temporary directory or tool cache and pass
-`--devbase <checkout>` with `--remote`.
-
-- The default ref is `main`.
-- Release tags become normal after a release.
-- A full commit SHA is optional.
-- `DEVBASE_SOURCE` is an optional remote-task override for offline tests, fixtures and DevBase development. It is
-  never a required project setting.
-
-For `.devbase/devbase.py`, `--devbase DIR` or `DEVBASE_HOME` overrides the optional `[devbase] source` with a supplied
-local or CI base checkout.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 The engine operates on a supplied checkout and does not fetch `base_source` or configuration itself. Hooks run offline
 against local config, and remote includes use tool-managed caches.
@@ -52,7 +45,8 @@ The license pack CLI has no `--devbase` option. It accepts:
 forwarded through Task's `CLI_ARGS`.
 
 The `dev:check-core-license-policy` task invokes the license pack CLI
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .` in the `pre-push` and `full` tiers only. It is
+`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
+in the `pre-push` and `full` tiers only. It is
 not in `fast` and has no `pre-commit` hook.
 
 Selected `ci.actionlint`/`ci.zizmor` components add generated `dev:check-ci-actionlint` and
@@ -62,14 +56,10 @@ Selected `ci.actionlint`/`ci.zizmor` components add generated `dev:check-ci-acti
 
 ### `setup`
 
-Missing gates are seeded from selected checks. Setup validates existing mappings without rewriting them.
-`dev:fast`, `dev:pre-push` and `dev:full` execute mapped tasks through Task. A project can override the
-short aliases. The include URL supplies the ref. Tag and SHA checks use strict checkout comparison.
-With `CI` and `DEVBASE_SOURCE` set, check and sync use the supplied checkout in strict pinned mode.
-
-`setup` creates a default `.devbase/config.toml` when it is missing and runs sync. Remote `task dev:setup` fetches the
-selected ref temporarily and passes `--remote`, so fresh projects need no pre-existing DevBase checkout, symlink or
-`source` path.
+On first adoption setup acquires the selected ref and initializes missing config and gates.
+With a thin manifest it restores the exact commit and verifies `runtime_sha256` without changing project files.
+Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
+The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
 
 ### `sync [--dry-run] [--resolve overwrite]`
 
@@ -77,9 +67,7 @@ selected ref temporarily and passes `--remote`, so fresh projects need no pre-ex
 `typescript` on `.oxlintrc.json`/`.oxfmtrc.json`, fail-closed before writes. The error names the destination and both
 components.
 
-It renders only selected components' templates and hook snippets. It generates only selected components'
-`dev:check-<profile>-<id>` tasks in `.devbase/taskfile.yml`, writes only managed destinations, and records provenance in
-`.devbase/manifest.json`.
+Sync refreshes the runtime and `.devbase/manifest.json` without reinstalling hooks.
 
 Provenance under `schema_version = 3`:
 
@@ -109,11 +97,10 @@ fails before writes. Run `dev:check`, fix drift and use the explicit local or up
 
 ### `check`
 
-`check` resolves the supplied base checkout (`source`, `--devbase DIR`, `DEVBASE_HOME` or a remote task's temporary
-fetch).
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
-Without remote semantics, it recomputes `base_fingerprint` before reporting. It fails closed on mismatch with recorded
-and current fingerprints before any write or `OK`. It reports fail-closed:
+The following errors block verification:
 
 - missing or modified managed files;
 - gate mapping errors;
@@ -122,8 +109,12 @@ and current fingerprints before any write or `OK`. It reports fail-closed:
 
 It exits non-zero without changing files.
 
-With `--remote`, a newer upstream `main` commit is normal and does not fail the check by itself. Modified or missing
-managed files, gate errors, and malformed or outdated manifests still fail closed.
+`task --offline dev:check-<profile>-<id>` rejects unknown or unselected checks.
+With `src` pointing to the verified checkout, the equivalent internal command is:
+
+```text
+python3 -I -B "$src/scripts/devbase.py" run-check dev:check-<profile>-<id> --project . --devbase "$src"
+```
 
 `check` reports `STALE_BASE recorded <recorded> current <current>` when recorded and current `base_fingerprint`
 differ. A different `base_revision` alone is not stale.

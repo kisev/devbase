@@ -1,8 +1,7 @@
 # @@PROJECT_NAME@@
 
 Standard-library Go CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from
-GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref by default; replace the ref with a release tag or
-commit SHA to pin it.
+GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref by default.
 
 The starter uses the standard-library `flag` package for command-line parsing and `testing` for unit tests; it has no
 third-party runtime dependencies.
@@ -12,20 +11,19 @@ materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-No local DevBase checkout is required:
+Run setup in a Git repository. No local DevBase checkout is required:
 
 ```bash
 task dev:setup
-task dev:sync -- --dry-run
-task dev:sync
 task dev:check
 task test
 task fast
 ```
 
-`task dev:sync -- --dry-run` previews managed files without writing. `task dev:sync` materializes DevBase-managed files
-for the selected `core`, `ci` and `go` profiles, including `LICENSE`, `.editorconfig`, `.devbase/` fragments, the
-managed GitHub workflows/action and the Go check tasks. `task dev:check` verifies managed files, content fingerprint,
+Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
+`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates the selected `core`, `ci` and `go` profiles,
+including `LICENSE`, `.editorconfig` and the managed GitHub workflows/action.
+`task dev:check` verifies managed files, content fingerprint,
 the license configuration and gates. Never hand-edit managed files; change DevBase or project configuration and
 re-sync. The root `.github/workflows/ci.yml` caller stays project-owned and is never written by sync.
 
@@ -90,7 +88,7 @@ never invoke `govulncheck` and require no network access or module download.
 ## License policy
 
 - `core.license-policy` is the authoritative dependency license gate
-  (`task dev:check-core-license-policy`, `python3 .devbase/devbase.py licenses --project .`). It reads `go.mod` and
+  (`task dev:check-core-license-policy`). It reads `go.mod` and
   `go.sum` metadata offline and fails closed on denied or unknown licenses; keep module metadata available in the local
   module cache when dependencies are added.
 - `[license.policy] allow` and `deny` in `.devbase/config.toml` are empty by default. Project overrides must be

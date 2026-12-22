@@ -5,7 +5,7 @@
 The optional `ci` profile adds GitHub Actions lint, offline workflow audit, managed reusable workflows and a pinned
 base-source setup contract to the centralized component catalog. Selecting `ci` is equivalent to selecting
 `ci.actionlint`, `ci.zizmor` and `ci.github`; each component is individually attachable and excludable, and unselected
-components materialize no artifacts, generated tasks or hook jobs. No declarative `stacks/ci/profile.toml` or component
+components materialize no artifacts, runtime tasks or hook jobs. No declarative `stacks/ci/profile.toml` or component
 fragment exists: the profile, components and artifact destinations live in `scripts/devbase.py`, `stacks/ci/checks.toml`,
 `stacks/ci/files/` and `templates/hooks/ci.*.yml`.
 
@@ -119,27 +119,30 @@ run offline against local config with lefthook's tool-managed remote config cach
    and no credential helper, fetches by the exact commit, detaches `HEAD` at that commit, verifies
    `git rev-parse HEAD` equals the recorded full commit and fails closed on fetch, checkout or verification failure. It
    never checks out `main`, a branch or a moving tag and never falls back to another ref.
-4. It passes the verified checkout as `--devbase <checkout>` to
-   `python3 .devbase/devbase.py check --project . --devbase <checkout>` and to pinned
-   `python3 .devbase/devbase.py sync --project . --devbase <checkout>`. `dev:check` recomputes `base_fingerprint` from
+4. It passes the verified checkout as `--devbase <checkout>` to `check` and `sync`.
+   `dev:check` recomputes `base_fingerprint` from
    that checkout and reports `STALE_BASE`/mismatch non-zero without writes. Pinned CI sync must print exactly
    `No changes`; a commit/fingerprint mismatch, any planned file or manifest change, conflict or drift fails closed
    before writes and directs the operator to the explicit reviewed local update flow. Setup never auto-syncs or
    auto-updates provenance and prints no secret values; only mise tool installation may use the automatic local GitHub
    token.
 
-After verifying `HEAD`, setup exports `DEVBASE_SOURCE` for subsequent remote tasks. In CI they reuse the verified
-checkout for strict checks even if the workflow ref changes. A manifest alone cannot verify the fingerprint.
-Task and lefthook may download their remote includes separately.
+Setup requires `runtime_sha256` and a clean, verified checkout. With `src` set to its absolute path,
+bind both inputs before Task parses the project:
+
+```bash
+export DEVBASE_SOURCE="$src"
+export DEVBASE_TASKFILE="$src/remote/taskfile.yml"
+python3 -I -B "$src/scripts/devbase.py" check --project . --devbase "$src"
+python3 -I -B "$src/scripts/devbase.py" sync --project . --devbase "$src"
+```
 
 ## Security workflow boundary
 
-`devbase-security.yml` consumes the optional security profile's generated tasks `dev:check-security-secrets`
+`devbase-security.yml` consumes the optional security profile's runtime tasks `dev:check-security-secrets`
 (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy `0.77.0`) from the separate security pack. It first
-checks for both `security.secrets` and `security.vulnerabilities` in the verified manifest and both tasks in
-`.devbase/taskfile.yml`. Any missing prerequisite fails the job before provisioning. Each full job with
-`security.vulnerabilities` selected provisions its own database under `$RUNNER_TEMP/devbase-trivy` and exports
-`TRIVY_CACHE_DIR` before running the complete gate and measurements.
+checks both `components` and executable `check_keys` before provisioning. Missing selections fail the job.
+When `security.vulnerabilities` is selected, provision `TRIVY_CACHE_DIR` before running the full gate.
 
 The workflow restores `.cache/trivy` with `actions/cache`, provisions the vulnerability database online in a separate
 explicit step with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` where `TRIVY_CACHE_DIR` is

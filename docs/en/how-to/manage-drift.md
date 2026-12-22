@@ -12,7 +12,7 @@ Drift is any difference between the project and the selected component output:
 
 ## Detect drift
 
-Run `task dev:check` or `python3 .devbase/devbase.py check --project .`. It exits non-zero when drift exists and never
+Run `task dev:check`. It exits non-zero when drift exists and never
 modifies files.
 
 A missing or hand-edited managed file is named in the report and rejected by the next sync.
@@ -31,13 +31,8 @@ Remote adoption uses:
 
 No local DevBase checkout, symlink or `source` path is required.
 
-Remote `check` obtains the selected base temporarily. It does not fail solely because upstream `main` advanced.
-Modified or missing managed files still fail closed.
-
-### Non-remote checks
-
-Before reporting in non-remote mode, `check` recomputes `base_fingerprint` from the supplied local/CI checkout. It fails
-closed on mismatch with recorded and current fingerprints before any write or `OK`, never modifying files.
+`task --offline dev:check` recomputes `base_fingerprint`, the effective checks and expected files from
+verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or invalid evidence fails closed.
 
 An offline manifest-only check without the base checkout is rejected because it cannot detect base drift or recompute
 the fingerprint.
@@ -61,8 +56,10 @@ Manifest provenance problems fail closed.
 Local self-hosted DevBase uses `source = "."` and resolves `base_source` from its local checkout. The engine operates on
 a supplied checkout and does not fetch `base_source` itself.
 
-Remote tasks acquire the selected ref explicitly and pass `--remote`. Hooks run offline against local config with
-lefthook's tool-managed remote config cache.
+`task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
+It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
+The engine uses verified local inputs and does not fetch `base_source` itself.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
 
 The optional `ci` profile's `devbase-setup` composite action checks out the exact public HTTPS commit with no token into
 a cache/temp directory keyed by URL and commit. It passes `--devbase <checkout>` to `dev:check`/`dev:sync`.
@@ -103,7 +100,8 @@ A managed `LICENSE` follows normal drift rules. A local edit conflicts. A change
 The license pack reads `[license.policy]` overrides from `.devbase/config.toml`. They do not cause managed-file drift.
 
 The license check (`dev:check-core-license-policy` /
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .`) runs only in `pre-push` and `full`, not `fast`,
+`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`)
+runs only in `pre-push` and `full`, not `fast`,
 and has no `pre-commit` hook.
 
 It exits non-zero on:

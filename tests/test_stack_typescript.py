@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,7 @@ class TypeScriptStackTests(unittest.TestCase):
         env.pop("DEVBASE_HOME", None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["GIT_TERMINAL_PROMPT"] = "0"
+        env["XDG_CACHE_HOME"] = str(self.base / "cache")
         return env
 
     def make_config(
@@ -143,6 +145,8 @@ class TypeScriptStackTests(unittest.TestCase):
         return project
 
     def run_cli(self, command: str, *extra: str, project: Path) -> subprocess.CompletedProcess[str]:
+        if command == "sync" and "--remote" not in extra:
+            extra = (*extra, "--remote")
         return subprocess.run(
             [sys.executable, str(SCRIPT), command, "--project", str(project), *extra],
             cwd=str(project),
@@ -154,6 +158,87 @@ class TypeScriptStackTests(unittest.TestCase):
 
     def combined(self, proc: subprocess.CompletedProcess[str]) -> str:
         return (proc.stdout or "") + (proc.stderr or "")
+
+    def manifest(self, project: Path) -> dict:
+        return json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
+
+    def runtime_dir(self, project: Path) -> Path:
+        manifest = self.manifest(project)
+        self.assertEqual(manifest["schema_version"], 3)
+        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        runtime = (
+            self.base
+            / "cache"
+            / "devbase"
+            / manifest["base_source"]["commit"]
+            / manifest["runtime_sha256"]
+        )
+        self.assertTrue(runtime.is_dir(), f"missing verified runtime cache {runtime}")
+        return runtime
+
+    def assert_thin_devbase(self, project: Path) -> None:
+        entries = {
+            path.relative_to(project / ".devbase").as_posix()
+            for path in (project / ".devbase").rglob("*")
+            if path.is_file()
+        }
+        self.assertLessEqual(entries, {"config.toml", "gates.toml", "manifest.json"})
+        self.assertFalse((project / ".devbase" / "devbase.py").exists())
+        self.assertFalse((project / ".devbase" / "taskfile.yml").exists())
+        self.assertFalse((project / ".devbase" / "lefthook.yml").exists())
+        self.assertFalse((project / ".devbase" / "packs").exists())
+
+    def render_hooks(self, project: Path) -> str:
+        manifest = self.manifest(project)
+        return DEVBASE.render_hooks(REPO, manifest["components"])
+
+    def check_keys(self, project: Path) -> set[str]:
+        return set(self.manifest(project)["check_keys"])
+
+    def make_fake_tools(
+        self, directory: Path, names: tuple[str, ...], log: Path, *, exit_code: int = 0
+    ) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            tool = directory / name
+            tool.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' \"{name} $*\" >> {json.dumps(str(log))}\n"
+                f"exit {exit_code}\n",
+                encoding="utf-8",
+            )
+            tool.chmod(0o755)
+
+    def run_check(
+        self,
+        task_name: str,
+        project: Path,
+        *,
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        runtime = self.runtime_dir(project)
+        run_env = self.offline_env()
+        if env:
+            run_env.update(env)
+        return subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(runtime / "scripts" / "devbase.py"),
+                "run-check",
+                task_name,
+                "--project",
+                str(project),
+                "--devbase",
+                str(runtime),
+            ],
+            cwd=str(project),
+            env=run_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
     def snapshot(self, root: Path) -> dict[str, bytes]:
         return {
@@ -245,8 +330,31 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
         self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
         self.assertEqual(preset_manifest["base_fingerprint"], explicit_manifest["base_fingerprint"])
+        self.assertEqual(preset_manifest["runtime_sha256"], explicit_manifest["runtime_sha256"])
+        self.assertEqual(preset_manifest["check_keys"], explicit_manifest["check_keys"])
         for component in EXPECTED_COMPONENTS:
             self.assertIn(component, preset_manifest["components"])
+        for project in (preset, explicit):
+            self.assert_thin_devbase(project)
+            runtime = self.runtime_dir(project)
+            for runtime_input in (
+                "scripts/devbase.py",
+                "scripts/devbase_hooks.py",
+                "remote/taskfile.yml",
+                "remote/lefthook.yml",
+                "stacks/typescript/checks.toml",
+                "templates/hooks/typescript.oxlint.yml",
+                "packs/licenses/license_policy.py",
+                "packs/licenses/license-policy.toml",
+            ):
+                self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
+            for absent in (
+                ".devbase/devbase.py",
+                ".devbase/taskfile.yml",
+                ".devbase/lefthook.yml",
+                ".devbase/packs/licenses/license_policy.py",
+            ):
+                self.assertNotIn(absent, self.manifest(project)["files"])
         self.assertEqual(
             self.selected_checks(self.make_config(profiles=["core", "typescript"])),
             self.selected_checks(
@@ -261,12 +369,24 @@ class TypeScriptStackTests(unittest.TestCase):
         sync = self.run_cli("sync", project=project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
 
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
+        self.assert_thin_devbase(project)
+        self.runtime_dir(project)
+        manifest = self.manifest(project)
+        keys = set(manifest["check_keys"])
+        fake_bin = self.base / "bin-typescript-tasks"
+        log = self.base / "typescript-tasks-invocations.log"
+        self.make_fake_tools(fake_bin, ("oxlint", "oxfmt", "tsc", "vitest"), log)
+        check_env = {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
         for check_id, (_component, _tool, command, tiers) in EXPECTED_CHECKS.items():
             task_name = f"dev:check-typescript-{check_id}"
+            key = f"typescript.{check_id}"
             with self.subTest(check=check_id):
-                self.assertIn(f"\n  {task_name}:\n", taskfile)
-                self.assertIn(f"      - {json.dumps(command)}", taskfile)
+                self.assertIn(key, keys)
+                log.unlink(missing_ok=True)
+                result = self.run_check(task_name, project, env=check_env)
+                self.assertEqual(result.returncode, 0, self.combined(result))
+                lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+                self.assertIn(command, lines)
                 check = next(
                     check
                     for check in DEVBASE.load_profile_checks(REPO, None, config)
@@ -274,8 +394,14 @@ class TypeScriptStackTests(unittest.TestCase):
                 )
                 self.assertEqual(check.tiers, tiers)
                 self.assertEqual(check.task_name, task_name)
-        self.assertNotIn("dev:check-node-", taskfile)
-        self.assertIn("dev:check-typescript-vitest:\n", taskfile)
+        self.assertFalse(any(key.startswith("node.") for key in keys))
+        self.assertTrue(all(f"typescript.{check_id}" in keys for check_id in EXPECTED_CHECKS))
+        before = log.read_text(encoding="utf-8") if log.exists() else ""
+        unknown = self.run_check("dev:check-typescript-missing", project, env=check_env)
+        self.assertNotEqual(unknown.returncode, 0)
+        self.assertIn("dev:check-typescript-missing", self.combined(unknown))
+        after = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertEqual(after, before)
 
     def test_gate_mapping_and_missing_full_rejection(self) -> None:
         config = self.make_config(profiles=["core", "typescript"])
@@ -415,7 +541,8 @@ class TypeScriptStackTests(unittest.TestCase):
         project = self.make_project(self.make_config(profiles=["core", "typescript"]), "hooks")
         sync = self.run_cli("sync", project=project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        rendered_hooks = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+        self.assert_thin_devbase(project)
+        rendered_hooks = self.render_hooks(project)
         self.assertEqual(rendered_hooks.count("name: oxlint"), 1)
         for absent_name in ("name: oxfmt", "name: tsc", "name: vitest"):
             self.assertNotIn(absent_name, rendered_hooks)
@@ -432,12 +559,13 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertFalse((tsc_only / ".oxlintrc.json").exists())
         self.assertFalse((tsc_only / ".oxfmtrc.json").exists())
-        taskfile = (tsc_only / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
-        self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertNotIn("dev:check-typescript-oxfmt-format:", taskfile)
-        self.assertNotIn("dev:check-typescript-vitest:", taskfile)
-        hooks = (tsc_only / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assert_thin_devbase(tsc_only)
+        keys = self.check_keys(tsc_only)
+        self.assertIn("typescript.tsc", keys)
+        self.assertNotIn("typescript.oxlint", keys)
+        self.assertNotIn("typescript.oxfmt-format", keys)
+        self.assertNotIn("typescript.vitest", keys)
+        hooks = self.render_hooks(tsc_only)
         self.assertNotIn("name: oxlint", hooks)
 
         excluded = self.make_project(
@@ -449,15 +577,15 @@ class TypeScriptStackTests(unittest.TestCase):
         )
         proc = self.run_cli("sync", project=excluded)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = (excluded / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertIn("dev:check-typescript-oxfmt-format:", taskfile)
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
-        self.assertNotIn("dev:check-typescript-vitest:", taskfile)
-        manifest = json.loads((excluded / ".devbase/manifest.json").read_text(encoding="utf-8"))
+        self.assert_thin_devbase(excluded)
+        keys = self.check_keys(excluded)
+        self.assertIn("typescript.oxlint", keys)
+        self.assertIn("typescript.oxfmt-format", keys)
+        self.assertIn("typescript.tsc", keys)
+        self.assertNotIn("typescript.vitest", keys)
+        manifest = self.manifest(excluded)
         self.assertNotIn("typescript.vitest", manifest["components"])
-        self.assertNotIn("typescript.vitest", manifest["components"])
-        hooks = (excluded / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hooks = self.render_hooks(excluded)
         self.assertNotIn("vitest", hooks)
 
         excluded_lint = self.make_project(
@@ -471,11 +599,12 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertFalse((excluded_lint / ".oxlintrc.json").exists())
         self.assertTrue((excluded_lint / ".oxfmtrc.json").is_file())
-        hooks = (excluded_lint / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        self.assert_thin_devbase(excluded_lint)
+        hooks = self.render_hooks(excluded_lint)
         self.assertNotIn("name: oxlint", hooks)
-        taskfile = (excluded_lint / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
+        keys = self.check_keys(excluded_lint)
+        self.assertNotIn("typescript.oxlint", keys)
+        self.assertIn("typescript.tsc", keys)
 
         legacy_node = self.make_project(
             self.make_config(profiles=["core", "node"]),
@@ -485,11 +614,12 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertEqual(checks_for_profile("node")["oxlint"][3], ("fast", "full"))
         self.assertEqual(checks_for_profile("node")["oxfmt"][3], ("fast", "full"))
-        taskfile = (legacy_node / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-node-oxlint:", taskfile)
-        self.assertIn("dev:check-node-oxfmt:", taskfile)
-        self.assertNotIn("dev:check-typescript-", taskfile)
-        manifest = json.loads((legacy_node / ".devbase/manifest.json").read_text(encoding="utf-8"))
+        self.assert_thin_devbase(legacy_node)
+        keys = self.check_keys(legacy_node)
+        self.assertIn("node.oxlint", keys)
+        self.assertIn("node.oxfmt", keys)
+        self.assertFalse(any(key.startswith("typescript.") for key in keys))
+        manifest = self.manifest(legacy_node)
         self.assertEqual(
             manifest["files"][".oxlintrc.json"]["source"],
             "stacks/node/files/.oxlintrc.json.tmpl",
@@ -498,7 +628,7 @@ class TypeScriptStackTests(unittest.TestCase):
             manifest["files"][".oxfmtrc.json"]["source"],
             "stacks/node/files/.oxfmtrc.json.tmpl",
         )
-        hooks = (legacy_node / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+        hooks = self.render_hooks(legacy_node)
         self.assertIn("name: oxlint", hooks)
         self.assertIn("oxlint {staged_files}", hooks)
         ok = self.run_cli("check", project=legacy_node)
@@ -574,10 +704,11 @@ class TypeScriptStackTests(unittest.TestCase):
             manifest["files"][".oxlintrc.json"]["source"],
             "stacks/node/files/.oxlintrc.json.tmpl",
         )
-        taskfile = (resolved_node / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-node-oxlint:", taskfile)
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
-        self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
+        self.assert_thin_devbase(resolved_node)
+        keys = self.check_keys(resolved_node)
+        self.assertIn("node.oxlint", keys)
+        self.assertIn("typescript.tsc", keys)
+        self.assertNotIn("typescript.oxlint", keys)
 
         resolved_typescript = self.make_project(
             self.make_config(
@@ -595,9 +726,10 @@ class TypeScriptStackTests(unittest.TestCase):
             manifest["files"][".oxlintrc.json"]["source"],
             "stacks/typescript/files/.oxlintrc.json.tmpl",
         )
-        taskfile = (resolved_typescript / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertNotIn("dev:check-node-", taskfile)
+        self.assert_thin_devbase(resolved_typescript)
+        keys = self.check_keys(resolved_typescript)
+        self.assertIn("typescript.oxlint", keys)
+        self.assertFalse(any(key.startswith("node.") for key in keys))
 
         cross = self.make_project(
             self.make_config(
@@ -726,12 +858,18 @@ class TypeScriptStackTests(unittest.TestCase):
         for relative in (
             ".oxlintrc.json",
             ".oxfmtrc.json",
-            ".devbase/taskfile.yml",
-            ".devbase/lefthook.yml",
-            ".devbase/devbase.py",
             ".devbase/manifest.json",
         ):
             self.assertTrue((project / relative).is_file(), relative)
+        for absent in (
+            ".devbase/taskfile.yml",
+            ".devbase/lefthook.yml",
+            ".devbase/devbase.py",
+            ".devbase/packs",
+        ):
+            self.assertFalse((project / absent).exists(), absent)
+        self.assert_thin_devbase(project)
+        self.runtime_dir(project)
 
         for relative in (".oxlintrc.json", ".oxfmtrc.json"):
             text = (project / relative).read_text(encoding="utf-8")
@@ -741,18 +879,18 @@ class TypeScriptStackTests(unittest.TestCase):
             json.loads((project / ".oxlintrc.json").read_text(encoding="utf-8"))["ignorePatterns"],
             ["generated/"],
         )
-        taskfile = (project / ".devbase/taskfile.yml").read_text(encoding="utf-8")
-        for task_name in (
-            "dev:check-typescript-oxlint",
-            "dev:check-typescript-oxfmt-format",
-            "dev:check-typescript-tsc",
-            "dev:check-typescript-vitest",
+        manifest = self.manifest(project)
+        keys = set(manifest["check_keys"])
+        for key in (
+            "typescript.oxlint",
+            "typescript.oxfmt-format",
+            "typescript.tsc",
+            "typescript.vitest",
         ):
-            self.assertIn(f"\n  {task_name}:\n", taskfile)
-        hooks = (project / ".devbase/lefthook.yml").read_text(encoding="utf-8")
+            self.assertIn(key, keys)
+        hooks = self.render_hooks(project)
         self.assertIn("name: oxlint", hooks)
         self.assertNotIn("name: vitest", hooks)
-        manifest = json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["profiles"], ["core", "typescript"])
         self.assertEqual(
             manifest["files"][".oxlintrc.json"]["source"],
@@ -770,6 +908,107 @@ class TypeScriptStackTests(unittest.TestCase):
         repeat = self.run_cli("sync", project=project)
         self.assertEqual(repeat.returncode, 0, self.combined(repeat))
         self.assertIn("no changes", repeat.stdout.lower())
+
+    def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
+        self.assertIsNotNone(shutil.which("lefthook"), "lefthook must be installed")
+        project = self.make_project(
+            self.make_config(profiles=["core", "typescript"]), "staged-hooks"
+        )
+        (project / "remote").mkdir(parents=True)
+        (project / "remote" / "lefthook.yml").write_bytes(
+            (REPO / "remote" / "lefthook.yml").read_bytes()
+        )
+        (project / "lefthook.yml").write_text(
+            "no_auto_install: true\n"
+            "extends: [remote/lefthook.yml]\n"
+            "\n"
+            "pre-commit:\n"
+            "  jobs:\n"
+            "    - name: devbase-guard\n"
+            "      run: task --offline dev:hook-check\n",
+            encoding="utf-8",
+        )
+        sync = self.run_cli("sync", project=project)
+        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        runtime = self.runtime_dir(project)
+        env = self.offline_env()
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+        env["GIT_CONFIG_NOSYSTEM"] = "1"
+        for command in (
+            ["git", "init", "-qb", "main"],
+            ["git", "config", "user.name", "DevBase Stack Test"],
+            ["git", "config", "user.email", "devbase-test@example.invalid"],
+        ):
+            result = subprocess.run(
+                command, cwd=project, env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+        (project / "sample.ts").write_text("export const value = 1;\n", encoding="utf-8")
+        add = subprocess.run(
+            ["git", "add", "sample.ts"],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(add.returncode, 0, add.stderr)
+
+        fake_bin = self.base / "bin-ts-staged"
+        log = self.base / "ts-staged-invocations.log"
+        self.make_fake_tools(fake_bin, ("gitleaks", "oxlint", "oxfmt", "tsc", "vitest"), log)
+        hook_env = env.copy()
+        hook_env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+        staged = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(runtime / "scripts" / "devbase.py"),
+                "staged",
+                "--project",
+                str(project),
+                "--devbase",
+                str(runtime),
+            ],
+            cwd=project,
+            env=hook_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(staged.returncode, 0, self.combined(staged))
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("oxlint sample.ts", lines)
+        self.assertFalse(
+            any("oxfmt" in line or "tsc" in line or "vitest" in line for line in lines)
+        )
+
+        self.make_fake_tools(fake_bin, ("oxlint",), log, exit_code=4)
+        log.unlink(missing_ok=True)
+        failure = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(runtime / "scripts" / "devbase.py"),
+                "staged",
+                "--project",
+                str(project),
+                "--devbase",
+                str(runtime),
+            ],
+            cwd=project,
+            env=hook_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn(
+            "oxlint sample.ts",
+            log.read_text(encoding="utf-8").splitlines() if log.exists() else [],
+        )
 
 
 if __name__ == "__main__":

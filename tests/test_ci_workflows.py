@@ -85,47 +85,6 @@ EXPECTED_CANCEL = {
     "devbase-docs-site.yml": "false",
 }
 
-FIXTURE_SOURCE_FILES = {
-    "stacks/core/files/.editorconfig.tmpl": "root = true\n",
-    "stacks/core/files/.devbase/taskfile.yml.tmpl": (
-        "version: '3'\n\ntasks:\n@@PROFILE_CHECK_TASKS@@\n"
-    ),
-    "stacks/core/files/.devbase/lefthook.yml.tmpl": (
-        "pre-commit:\n  parallel: true\n  jobs:\n@@HOOK_JOBS@@\n"
-    ),
-    "stacks/core/checks.toml": (
-        "# DevBase executable check contract for the core profile.\n\n"
-        "[[checks]]\n"
-        'id = "sync-check"\n'
-        'component = "core.sync"\n'
-        'tool = "devbase-script"\n'
-        'description = "Check managed files, base fingerprint and gates"\n'
-        'command = "python3 .devbase/devbase.py check --project ."\n'
-        'tiers = ["fast", "pre-push", "full"]\n\n'
-        "[[checks]]\n"
-        'id = "lefthook-validate"\n'
-        'component = "core.lefthook"\n'
-        'tool = "lefthook"\n'
-        'description = "Validate local lefthook configuration"\n'
-        'command = "lefthook validate"\n'
-        'tiers = ["fast", "full"]\n\n'
-        "[[checks]]\n"
-        'id = "license-policy"\n'
-        'component = "core.license-policy"\n'
-        'tool = "trivy"\n'
-        'description = "Check dependency licenses against the DevBase license policy"\n'
-        'command = "python3 .devbase/packs/licenses/license_policy.py licenses --project ."\n'
-        'tiers = ["pre-push", "full"]\n'
-    ),
-    "packs/licenses/LICENSE.tmpl": (
-        "MIT License\n\n"
-        "Copyright (c) @@CONFIG:license.copyright_year@@ "
-        "@@CONFIG:license.copyright_holder@@\n"
-    ),
-    "packs/licenses/license_policy.py": "#!/usr/bin/env python3\n# fixture license pack\n",
-    "packs/licenses/license-policy.toml": "schema_version = 1\n",
-}
-
 
 def read_template(destination: str, *, publish: bool = False) -> str:
     source = DESTINATIONS[destination]
@@ -292,6 +251,8 @@ def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         env[key] = unreachable
     env["NO_PROXY"] = ""
     env.pop("DEVBASE_HOME", None)
+    env.pop("DEVBASE_SOURCE", None)
+    env.pop("DEVBASE_TASKFILE", None)
     env.pop("GIT_DEFAULT_HASH", None)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
@@ -397,22 +358,6 @@ def read_fake_args_log(path: Path) -> list[list[str]]:
     if current:
         entries.append(current)
     return entries
-
-
-def task_commands(text: str, task_name: str) -> list[str]:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    block = match.group(0) + "\n" + (rest[: next_task.start()] if next_task else rest)
-    commands: list[str] = []
-    for line in block.splitlines():
-        stripped = line.strip()
-        if stripped.startswith('- "'):
-            commands.append(json.loads(stripped[2:]))
-    return commands
 
 
 def lint_project_with_fake_binaries(
@@ -629,7 +574,7 @@ class PinPermissionAndSetupShapeTests(unittest.TestCase):
         self.assertGreaterEqual(text.count("-c credential.helper="), 4)
         self.assertNotIn("secrets.", lower)
         self.assertNotIn("github.token", lower)
-        self.assertIn('--devbase "$DEVBASE_BASE_CHECKOUT"', text)
+        self.assertIn('--devbase "$DEVBASE_SOURCE"', text)
         self.assertIn("checkout -q --detach", text)
         self.assertIn("--no-tags", text)
         for forbidden in ("refs/heads", "refs/tags", "origin main", "origin master"):
@@ -648,11 +593,11 @@ class PinPermissionAndSetupShapeTests(unittest.TestCase):
         self.assertIn("rev-parse HEAD", checkout)
         self.assertIn("verification failed", checkout)
         self.assertIn(
-            'python3 .devbase/devbase.py check --project . --devbase "$DEVBASE_BASE_CHECKOUT"',
+            'python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" check --project . --devbase "$DEVBASE_SOURCE"',
             check,
         )
         self.assertIn(
-            'python3 .devbase/devbase.py sync --project . --devbase "$DEVBASE_BASE_CHECKOUT"',
+            'python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" sync --project . --devbase "$DEVBASE_SOURCE"',
             sync,
         )
         self.assertIn('"$output" != "No changes"', sync)
@@ -664,21 +609,21 @@ class TierMappingTests(unittest.TestCase):
         fast = read_template(".github/workflows/devbase-fast.yml")
         pre_push = read_template(".github/workflows/devbase-pre-push.yml")
         full = read_template(".github/workflows/devbase-full.yml")
-        self.assertIn("task fast", fast)
-        self.assertNotIn("task full", fast)
-        self.assertIn("task pre-push", pre_push)
-        self.assertNotIn("task full", pre_push)
-        self.assertIn("task full", full)
-        self.assertIn("task dev:check", full)
-        self.assertIn("task --silent dev:measure > devbase-measure.json", full)
+        self.assertIn("task --offline fast", fast)
+        self.assertNotIn("task --offline full", fast)
+        self.assertIn("task --offline pre-push", pre_push)
+        self.assertNotIn("task --offline full", pre_push)
+        self.assertIn("task --offline full", full)
+        self.assertIn("task --offline dev:check", full)
+        self.assertIn("task --offline --silent dev:measure > devbase-measure.json", full)
         self.assertIn("name: devbase-measure", full)
         self.assertIn("path: devbase-measure.json", full)
         self.assertIn("if-no-files-found: error", full)
         self.assertIn("retention-days: 7", full)
-        self.assertLess(full.index("task full"), full.index("task dev:check"))
+        self.assertLess(full.index("task --offline full"), full.index("task --offline dev:check"))
         self.assertLess(
-            full.index("task dev:check"),
-            full.index("task --silent dev:measure > devbase-measure.json"),
+            full.index("task --offline dev:check"),
+            full.index("task --offline --silent dev:measure > devbase-measure.json"),
         )
         for text in (fast, pre_push, full):
             self.assertIn("uses: ./.github/actions/devbase-setup", text)
@@ -686,8 +631,8 @@ class TierMappingTests(unittest.TestCase):
     def test_full_workflow_runs_complete_fail_closed_gate(self) -> None:
         full = read_template(".github/workflows/devbase-full.yml")
         self.assertGreaterEqual(full.count("set -euo pipefail"), 3)
-        self.assertIn("task full", full)
-        self.assertNotIn("task fast", full)
+        self.assertIn("task --offline full", full)
+        self.assertNotIn("task --offline fast", full)
         self.assertNotIn("|| true", full)
         self.assertNotIn("continue-on-error", full)
         self.assertNotIn("if: always()", full)
@@ -701,6 +646,7 @@ class BaseSource(TypedDict):
 class ValidManifest(TypedDict):
     schema_version: int
     base_source: BaseSource
+    runtime_sha256: str
 
 
 class BaseSourceSetupValidationTests(unittest.TestCase):
@@ -718,6 +664,7 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
     def valid_manifest(self, commit: str | None = None) -> ValidManifest:
         return {
             "schema_version": 3,
+            "runtime_sha256": "a" * 64,
             "base_source": {
                 "url": CANONICAL_URL,
                 "commit": commit or ("0123456789abcdef" * 2 + "01234567"),
@@ -811,10 +758,13 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
                     key, _sep, value = line.partition("=")
                     values[key] = value
                 expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{commit}".encode()).hexdigest()
-                expected_checkout = runner_temp / "devbase-base" / expected_key
+                checkout = Path(values["DEVBASE_BASE_CHECKOUT"])
                 self.assertEqual(values["DEVBASE_BASE_URL"], CANONICAL_URL)
                 self.assertEqual(values["DEVBASE_BASE_COMMIT"], commit)
-                self.assertEqual(values["DEVBASE_BASE_CHECKOUT"], str(expected_checkout))
+                self.assertEqual(checkout.parent, runner_temp)
+                self.assertTrue(checkout.name.startswith(f"devbase-base-{expected_key}-"))
+                self.assertNotIn("DEVBASE_SOURCE", values)
+                self.assertNotIn("DEVBASE_TASKFILE", values)
 
     def test_invalid_or_legacy_provenance_fails_before_git_or_writes(self) -> None:
         base_manifest = self.valid_manifest()
@@ -831,8 +781,16 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
                 json.dumps({"schema_version": 2, "profiles": ["core"], "files": {}}),
             ),
             ("schema-bool", json.dumps({**base_manifest, "schema_version": True})),
+            ("schema-float", json.dumps({**base_manifest, "schema_version": 3.0})),
             ("schema-v4", json.dumps({**base_manifest, "schema_version": 4})),
         ]
+        legacy = dict(base_manifest)
+        legacy.pop("runtime_sha256")
+        invalid_payloads.append(("no-runtime", json.dumps(legacy)))
+        for digest in (None, 42, "a" * 63, "a" * 65, "A" * 64, "z" * 64):
+            invalid_payloads.append(
+                ("bad-runtime", json.dumps({**base_manifest, "runtime_sha256": digest}))
+            )
         missing_base_source = dict(base_manifest)
         missing_base_source.pop("base_source")
         invalid_payloads.append(("missing-base-source", json.dumps(missing_base_source)))
@@ -933,7 +891,7 @@ class BaseSourceSetupValidationTests(unittest.TestCase):
                 self.assertIn("manifest", output.lower())
                 self.assertEqual(self.snapshot(workspace), before)
                 self.assertEqual(log_path.read_text(encoding="utf-8"), "")
-                self.assertFalse((runner_temp / "devbase-base").exists())
+                self.assertFalse(runner_temp.exists())
 
     def test_missing_runner_environment_fails_closed(self) -> None:
         workspace = self.base / "missing-env-workspace"
@@ -1005,12 +963,17 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
     def make_source(self, name: str) -> Path:
         source = self.base / f"{name}-source"
         source.mkdir(parents=True)
-        (source / "scripts").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
-        for relative, content in FIXTURE_SOURCE_FILES.items():
-            path = source / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+        for directory in (
+            "scripts",
+            "remote",
+            "core",
+            "stacks",
+            "templates/hooks",
+            "packs/licenses",
+        ):
+            shutil.copytree(
+                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
+            )
         self._git(source, "init", "-q", "-b", "main", f"--object-format={self.upstream_format}")
         self._git(source, "config", "uploadpack.allowAnySHA1InWant", "true")
         self._git(source, "add", "-A")
@@ -1033,7 +996,6 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
             'profiles = ["core"]\n'
             "components = []\n"
             "exclude_components = []\n"
-            f"source = {json.dumps(str(source))}\n"
             "extensions = []\n\n"
             "[license]\n"
             'copyright_holder = "CI Workflow Test"\n'
@@ -1046,6 +1008,14 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         config_path = project / ".devbase" / "config.toml"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(config, encoding="utf-8")
+        checks = devbase.load_profile_checks(source, None, devbase.load_config(config_path))
+        (project / ".devbase/gates.toml").write_text(devbase._default_gates(checks))
+        (project / "taskfile.yml").write_text(
+            "version: '3'\nincludes:\n  devbase:\n"
+            "    taskfile: '{{.DEVBASE_TASKFILE | default "
+            '"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}\'\n'
+            "    flatten: true\n"
+        )
         return project
 
     def make_fixture(self, name: str) -> tuple[Path, Path, str, dict[str, object]]:
@@ -1053,11 +1023,24 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         commit = self.head(source)
         project = self.make_project(source, name)
         sync = run_command(
-            [sys.executable, str(SCRIPT), "sync", "--project", str(project)],
+            [
+                sys.executable,
+                str(SCRIPT),
+                "sync",
+                "--project",
+                str(project),
+                "--devbase",
+                str(source),
+                "--remote",
+            ],
             cwd=project,
-            env=offline_env(),
+            env=offline_env({"XDG_CACHE_HOME": str(self.base / "local-cache")}),
         )
         self.assertEqual(sync.returncode, 0, combined(sync))
+        self.assertEqual(
+            {path.name for path in (project / ".devbase").iterdir()},
+            {"config.toml", "gates.toml", "manifest.json"},
+        )
         manifest = json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["base_source"], {"url": CANONICAL_URL, "commit": commit})
         return source, project, commit, manifest
@@ -1110,6 +1093,8 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         extra: dict[str, str] | None = None,
     ) -> dict[str, str]:
         environment = {
+            "CI": "true",
+            "XDG_CACHE_HOME": str(self.base / "cache"),
             "RUNNER_TEMP": str(runner_temp),
             "GITHUB_ENV": str(env_file),
             "GIT_CONFIG_GLOBAL": str(git_config),
@@ -1151,9 +1136,10 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
             "Check out pinned public DevBase base commit", workspace, env
         )
         self.assertEqual(checkout.returncode, 0, combined(checkout))
+        env.update(self.env_file_values(env_file))
         return self.env_file_values(env_file)
 
-    def test_setup_checks_out_exact_commit_into_keyed_cache_and_reuses_it(self) -> None:
+    def test_setup_checks_out_exact_commit_and_never_reuses_dirty_head(self) -> None:
         source, project, commit, _manifest = self.make_fixture("clean")
         runner_temp = self.base / "runner-temp-clean"
         env_file = self.base / "github-env-clean"
@@ -1166,9 +1152,11 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
 
         values = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
         expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{commit}".encode()).hexdigest()
-        checkout = runner_temp / "devbase-base" / expected_key
-        self.assertEqual(values["DEVBASE_BASE_CHECKOUT"], str(checkout))
+        checkout = Path(values["DEVBASE_BASE_CHECKOUT"])
+        self.assertEqual(checkout.parent, runner_temp)
+        self.assertTrue(checkout.name.startswith(f"devbase-base-{expected_key}-"))
         self.assertEqual(values["DEVBASE_SOURCE"], str(checkout))
+        self.assertEqual(values["DEVBASE_TASKFILE"], str(checkout / "remote/taskfile.yml"))
         self.assertEqual(self.head(checkout), commit)
         self.assertEqual(
             self._git(checkout, "remote", "get-url", "origin").stdout.strip(),
@@ -1185,38 +1173,30 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         sync = self.run_action_script("Verify pinned DevBase sync is a no-op", project, env)
         self.assertEqual(sync.returncode, 0, combined(sync))
         self.assertEqual(sync.stdout.strip(), "No changes")
+        task = run_command(["task", "--offline", "dev:check"], cwd=project, env=env)
+        self.assertEqual(task.returncode, 0, combined(task))
+        self.assertIn("OK", task.stdout)
         self.assertEqual(self.snapshot(project), before)
 
         log_path.write_text("", encoding="utf-8")
-        moved = self.base / "clean-source-moved"
-        source.rename(moved)
-        try:
-            again = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-            self.assertEqual(again["DEVBASE_BASE_CHECKOUT"], str(checkout))
-            reuse_log = log_path.read_text(encoding="utf-8")
-            self.assertNotIn("fetch", reuse_log)
-            self.assertNotIn("init", reuse_log)
-            check_again = self.run_action_script("Check managed DevBase files", project, env)
-            self.assertEqual(check_again.returncode, 0, combined(check_again))
-            sync_again = self.run_action_script(
-                "Verify pinned DevBase sync is a no-op", project, env
-            )
-            self.assertEqual(sync_again.returncode, 0, combined(sync_again))
-            self.assertEqual(sync_again.stdout.strip(), "No changes")
-            self.assertEqual(self.snapshot(project), before)
-        finally:
-            moved.rename(source)
+        (checkout / "scripts/devbase.py").write_text("raise SystemExit(99)\n")
+        (checkout / "remote/taskfile.yml").write_text("dirty\n")
+        self.assertEqual(self.head(checkout), commit)
+        again = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
+        fresh = Path(again["DEVBASE_SOURCE"])
+        self.assertNotEqual(fresh, checkout)
+        self.assertEqual(again["DEVBASE_TASKFILE"], str(fresh / "remote/taskfile.yml"))
+        self.assertIn("fetch", log_path.read_text())
+        self.assertEqual(self.head(fresh), commit)
+        check_again = self.run_action_script("Check managed DevBase files", project, env)
+        self.assertEqual(check_again.returncode, 0, combined(check_again))
+        sync_again = self.run_action_script("Verify pinned DevBase sync is a no-op", project, env)
+        self.assertEqual(sync_again.returncode, 0, combined(sync_again))
+        self.assertEqual(sync_again.stdout.strip(), "No changes")
+        self.assertEqual(self.snapshot(project), before)
 
     def test_setup_recreates_cache_when_head_does_not_match_commit(self) -> None:
-        source = self.make_source("stale-cache")
-        old_commit = self.head(source)
-        project = self.make_project(source, "stale-cache")
-        sync = run_command(
-            [sys.executable, str(SCRIPT), "sync", "--project", str(project)],
-            cwd=project,
-            env=offline_env(),
-        )
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        source, project, old_commit, _manifest = self.make_fixture("stale-cache")
         new_commit = self.commit_change(source, "notes.txt", "newer base\n", "newer base")
         self.assertNotEqual(old_commit, new_commit)
 
@@ -1243,9 +1223,9 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         before = self.snapshot(project)
 
         values = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-        self.assertEqual(values["DEVBASE_BASE_CHECKOUT"], str(checkout))
-        self.assertEqual(self.head(checkout), old_commit)
-        self.assertFalse(marker.exists())
+        self.assertNotEqual(values["DEVBASE_SOURCE"], str(checkout))
+        self.assertEqual(self.head(Path(values["DEVBASE_SOURCE"])), old_commit)
+        self.assertTrue(marker.exists())
         check = self.run_action_script("Check managed DevBase files", project, env)
         self.assertEqual(check.returncode, 0, combined(check))
         self.assertEqual(self.snapshot(project), before)
@@ -1275,6 +1255,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         self.assertIn(commit, output)
         self.assertIn(wrong_commit, output)
         self.assertNotIn("DEVBASE_SOURCE", self.env_file_values(env_file))
+        self.assertNotIn("DEVBASE_TASKFILE", self.env_file_values(env_file))
         self.assertEqual(self.snapshot(project), before)
 
     def test_setup_check_and_pinned_sync_fail_closed_on_drift_and_mismatch(
@@ -1325,6 +1306,20 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
         self.assertIn("base fingerprint mismatch", combined(sync_mismatch))
         self.assertEqual(self.snapshot(project), before_mismatch)
 
+        for field, value in (("runtime_sha256", "0" * 64), ("check_keys", [])):
+            with self.subTest(field=field):
+                manifest_path.write_text(
+                    json.dumps({**json.loads(original_manifest), field: value})
+                )
+                before_mismatch = self.snapshot(project)
+                for step in (
+                    "Check managed DevBase files",
+                    "Verify pinned DevBase sync is a no-op",
+                ):
+                    rejected = self.run_action_script(step, project, env)
+                    self.assertNotEqual(rejected.returncode, 0, combined(rejected))
+                    self.assertEqual(self.snapshot(project), before_mismatch)
+
     def snapshot(self, root: Path) -> dict[str, bytes]:
         return {
             path.relative_to(root).as_posix(): path.read_bytes()
@@ -1345,8 +1340,9 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
     def test_security_workflow_consumes_optional_tasks_without_license_duplication(
         self,
     ) -> None:
-        self.assertIn("task dev:check-security-secrets", self.text)
-        self.assertIn("task dev:check-security-vulnerabilities", self.text)
+        self.assertIn("task --offline dev:check-security-secrets", self.text)
+        self.assertIn("task --offline dev:check-security-vulnerabilities", self.text)
+        self.assertNotIn(".devbase/taskfile.yml", self.text)
         self.assertNotIn("core.secrets", self.lower)
         self.assertNotIn("core.vulnerabilities", self.lower)
         for forbidden in (
@@ -1370,7 +1366,7 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             manifest = project / ".devbase/manifest.json"
             manifest.parent.mkdir()
             selected = ["security.secrets", "security.vulnerabilities"]
-            manifest.write_text(json.dumps({"components": selected}))
+            manifest.write_text(json.dumps({"components": selected, "check_keys": []}))
             missing = run_command(["bash", "-c", script], cwd=project, env=offline_env())
             self.assertNotEqual(missing.returncode, 0)
             output = combined(missing)
@@ -1378,36 +1374,24 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             self.assertIn("dev:check-security-secrets", output)
             self.assertIn("dev:check-security-vulnerabilities", output)
 
-            taskfile = project / ".devbase" / "taskfile.yml"
-            taskfile.write_text(
-                "version: '3'\n\ntasks:\n  dev:check-security-secrets:\n    cmds: []\n",
-                encoding="utf-8",
-            )
-            partial = run_command(["bash", "-c", script], cwd=project, env=offline_env())
-            self.assertNotEqual(partial.returncode, 0)
-            self.assertIn("dev:check-security-vulnerabilities", combined(partial))
-
-            taskfile.write_text(
-                "version: '3'\n\ntasks:\n"
-                "  dev:check-security-secrets:\n"
-                "    cmds: []\n"
-                "  dev:check-security-vulnerabilities:\n"
-                "    cmds: []\n",
-                encoding="utf-8",
-            )
+            valid = {"components": selected, "check_keys": selected}
+            manifest.write_text(json.dumps(valid))
             present = run_command(["bash", "-c", script], cwd=project, env=offline_env())
             self.assertEqual(present.returncode, 0, combined(present))
-            for component in selected:
-                manifest.write_text(json.dumps({"components": [component]}))
-                excluded = run_command(["bash", "-c", script], cwd=project, env=offline_env())
-                self.assertNotEqual(excluded.returncode, 0)
-                self.assertIn("optional security profile prerequisite", combined(excluded))
+            for field in valid:
+                for bad in ([selected[0]], [selected[1]], None, " ".join(selected)):
+                    with self.subTest(field=field, bad=bad):
+                        manifest.write_text(json.dumps({**valid, field: bad}))
+                        excluded = run_command(
+                            ["bash", "-c", script], cwd=project, env=offline_env()
+                        )
+                        self.assertNotEqual(excluded.returncode, 0)
 
     def test_full_provisions_only_selected_vulnerabilities_before_gate(self) -> None:
         full = read_template(".github/workflows/devbase-full.yml")
         step = "Provision Trivy database for selected full checks"
         script = extract_step_run(full, step)
-        self.assertLess(full.index(step), full.index("task full"))
+        self.assertLess(full.index(step), full.index("task --offline full"))
         with tempfile.TemporaryDirectory(prefix="devbase-full-security-") as tmp:
             project = Path(tmp)
             manifest = project / ".devbase/manifest.json"
@@ -1422,11 +1406,19 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             env = offline_env(
                 {"RUNNER_TEMP": tmp, "GITHUB_ENV": str(github_env), "PATH": f"{tmp}:/usr/bin:/bin"}
             )
-            manifest.write_text(json.dumps({"components": ["security.secrets"]}))
+            manifest.write_text(
+                json.dumps({"components": ["security.secrets"], "check_keys": ["security.secrets"]})
+            )
             skip = run_command(["bash", "-c", script], cwd=project, env=env)
             self.assertEqual(skip.returncode, 0, combined(skip))
             self.assertFalse(github_env.exists())
-            manifest.write_text(json.dumps({"components": ["security.vulnerabilities"]}))
+            vuln = ["security.vulnerabilities"]
+            for components, keys in ((vuln, []), ([], vuln)):
+                manifest.write_text(json.dumps({"components": components, "check_keys": keys}))
+                mismatch = run_command(["bash", "-c", script], cwd=project, env=env)
+                self.assertNotEqual(mismatch.returncode, 0)
+                self.assertFalse(github_env.exists())
+            manifest.write_text(json.dumps({"components": vuln, "check_keys": vuln}))
             selected = run_command(["bash", "-c", script], cwd=project, env=env)
             self.assertEqual(selected.returncode, 0, combined(selected))
             self.assertEqual(github_env.read_text(), f"TRIVY_CACHE_DIR={tmp}/devbase-trivy\n")
@@ -1449,14 +1441,17 @@ class SecurityWorkflowBoundaryTests(unittest.TestCase):
             self.text,
         )
         self.assertNotIn("trivy image", self.text)
-        security_task = self.text.index("task dev:check-security-secrets")
-        vulnerability_task = self.text.index("task dev:check-security-vulnerabilities")
+        security_task = self.text.index("task --offline dev:check-security-secrets")
+        vulnerability_task = self.text.index("task --offline dev:check-security-vulnerabilities")
         provisioning_index = self.text.index("trivy fs --download-db-only")
+        self.assertLess(
+            self.text.index("Verify optional security profile prerequisite"), provisioning_index
+        )
         self.assertLess(provisioning_index, security_task)
         self.assertLess(provisioning_index, vulnerability_task)
         self.assertIn("Run vulnerability scanning task offline", self.text)
         vulnerability_step = extract_step_run(self.text, "Run vulnerability scanning task offline")
-        self.assertIn("task dev:check-security-vulnerabilities", vulnerability_step)
+        self.assertIn("task --offline dev:check-security-vulnerabilities", vulnerability_step)
         self.assertIn("set -euo pipefail", vulnerability_step)
 
 
@@ -1489,27 +1484,15 @@ class CiCheckCommandExecutionTests(unittest.TestCase):
             env=offline_env(),
         )
         self.assertEqual(sync.returncode, 0, combined(sync))
-        self.taskfile = (self.project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+        self.assertFalse((self.project / ".devbase/taskfile.yml").exists())
         self.bin_dir = self.base / "fake-bin"
         write_fake_ci_lint_binaries(self.bin_dir)
         self.args_log = self.base / "args.log"
         self.args_log.write_text("", encoding="utf-8")
 
-    def generated_commands(self) -> dict[str, str]:
-        commands = {
-            "actionlint": task_commands(self.taskfile, "dev:check-ci-actionlint"),
-            "zizmor": task_commands(self.taskfile, "dev:check-ci-zizmor"),
-        }
-        self.assertEqual(commands["actionlint"], ["actionlint -no-color -shellcheck= -pyflakes="])
-        self.assertEqual(
-            commands["zizmor"],
-            ["zizmor --offline --format plain --no-progress --color never .github/workflows"],
-        )
-        return {name: items[0] for name, items in commands.items()}
-
-    def run_generated(
+    def run_check(
         self,
-        command: str,
+        name: str,
         *,
         path: str | None = None,
         finding: bool = False,
@@ -1523,41 +1506,59 @@ class CiCheckCommandExecutionTests(unittest.TestCase):
                 "DEVBASE_FAKE_FINDING": "1" if finding else "0",
             }
         )
-        return run_command(["/bin/sh", "-c", command], cwd=self.project, env=env)
+        return run_command(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(SCRIPT),
+                "run-check",
+                f"dev:check-ci-{name}",
+                "--project",
+                ".",
+                "--devbase",
+                str(REPO),
+            ],
+            cwd=self.project,
+            env=env,
+        )
 
-    def test_generated_ci_tasks_execute_exact_commands_with_fake_binaries(self) -> None:
-        for name, command in self.generated_commands().items():
+    def test_runtime_ci_tasks_execute_exact_commands_with_fake_binaries(self) -> None:
+        for name in CI_EXPECTED_COMMANDS:
             with self.subTest(tool=name):
                 self.args_log.write_text("", encoding="utf-8")
-                proc = self.run_generated(command)
+                proc = self.run_check(name)
                 self.assertEqual(proc.returncode, 0, combined(proc))
                 self.assertEqual(read_fake_args_log(self.args_log), [CI_EXPECTED_COMMANDS[name]])
 
-    def test_generated_ci_tasks_fail_closed_on_fake_findings(self) -> None:
-        for name, command in self.generated_commands().items():
+    def test_runtime_ci_tasks_fail_closed_on_fake_findings(self) -> None:
+        for name in CI_EXPECTED_COMMANDS:
             with self.subTest(tool=name):
                 self.args_log.write_text("", encoding="utf-8")
-                proc = self.run_generated(command, finding=True)
+                proc = self.run_check(name, finding=True)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(read_fake_args_log(self.args_log), [CI_EXPECTED_COMMANDS[name]])
                 self.assertIn("fake", combined(proc).lower())
                 self.assertIn("finding", combined(proc).lower())
 
-    def test_generated_ci_tasks_fail_on_missing_tools_and_workflows(self) -> None:
-        commands = self.generated_commands()
+    def test_runtime_ci_tasks_fail_on_missing_tools_and_workflows(self) -> None:
         empty_bin = self.base / "empty-bin"
         empty_bin.mkdir()
-        for name, command in commands.items():
+        task = shutil.which("task")
+        assert task is not None
+        (empty_bin / "task").symlink_to(task)
+        for name in CI_EXPECTED_COMMANDS:
             with self.subTest(case="missing-tool", tool=name):
-                proc = self.run_generated(command, path=str(empty_bin))
+                proc = self.run_check(name, path=str(empty_bin))
                 self.assertNotEqual(proc.returncode, 0)
-                self.assertIn("not found", combined(proc))
+                self.assertIn(name, combined(proc))
+                self.assertRegex(combined(proc), "not found|executable file|command not found")
 
         shutil.rmtree(self.project / ".github" / "workflows")
-        for name, command in commands.items():
+        for name in CI_EXPECTED_COMMANDS:
             with self.subTest(case="missing-workflows", tool=name):
                 self.args_log.write_text("", encoding="utf-8")
-                proc = self.run_generated(command)
+                proc = self.run_check(name)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(read_fake_args_log(self.args_log), [CI_EXPECTED_COMMANDS[name]])
                 self.assertIn(".github/workflows", combined(proc))

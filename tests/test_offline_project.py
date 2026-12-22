@@ -13,6 +13,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts import devbase
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
@@ -22,7 +24,7 @@ TASKFILE = """version: '3'
 
 includes:
   devbase:
-    taskfile: .devbase/taskfile.yml
+    taskfile: '{{.DEVBASE_TASKFILE}}'
     flatten: true
 
 tasks:
@@ -31,17 +33,27 @@ tasks:
     cmds:
       - printf 'offline-own-ok\\n'
 
-  hooks:
-    desc: Install local lefthook git hooks
-    cmds:
-      - lefthook install
 """
 
-ROOT_LEFTHOOK = """# Project-owned lefthook entrypoint. Shared jobs live in the locally synced
-# fragment; no remote include is fetched at hook time.
+ROOT_LEFTHOOK = """no_auto_install: true
 extends:
-  - .devbase/lefthook.yml
+  - remote/lefthook.yml
+pre-commit:
+  jobs:
+    - name: devbase-guard
+      run: task --offline dev:hook-check
 """
+
+
+def runtime_tasks(project: Path) -> str:
+    config = devbase.load_config(project / ".devbase/config.toml")
+    checks = devbase.load_profile_checks(REPO, None, config)
+    return "tasks:\n" + devbase.render_profile_check_tasks(checks, "")
+
+
+def runtime_hooks(project: Path) -> str:
+    config = devbase.load_config(project / ".devbase/config.toml")
+    return devbase.render_hooks(REPO, devbase.effective_components(config))
 
 
 def task_block(text: str, task_name: str) -> str:
@@ -119,6 +131,12 @@ class OfflineProjectTests(unittest.TestCase):
         env["NO_PROXY"] = "localhost,127.0.0.1"
         env["no_proxy"] = "localhost,127.0.0.1"
         env.pop("DEVBASE_HOME", None)
+        env.pop("CI", None)
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        env["XDG_CACHE_HOME"] = cache.name
+        env["DEVBASE_SOURCE"] = str(REPO)
+        env["DEVBASE_TASKFILE"] = str(REPO / "remote/taskfile.yml")
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_GLOBAL"] = os.devnull
         env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -218,15 +236,10 @@ class OfflineProjectTests(unittest.TestCase):
                 env=env,
             )
             self._assert_ok(bootstrap, "bootstrap sync")
-            self.assertIn(".devbase/devbase.py", bootstrap.stdout)
+            self.assertIn(".devbase/manifest.json", bootstrap.stdout)
             for destination in (
                 ".editorconfig",
-                ".devbase/taskfile.yml",
-                ".devbase/lefthook.yml",
-                ".devbase/devbase.py",
                 ".devbase/manifest.json",
-                ".devbase/packs/licenses/license_policy.py",
-                ".devbase/packs/licenses/license-policy.toml",
                 "LICENSE",
                 ".ryl.toml",
                 "tombi.toml",
@@ -265,11 +278,6 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertEqual(
                 set(manifest["files"]),
                 {
-                    ".devbase/devbase.py",
-                    ".devbase/taskfile.yml",
-                    ".devbase/lefthook.yml",
-                    ".devbase/packs/licenses/license_policy.py",
-                    ".devbase/packs/licenses/license-policy.toml",
                     ".editorconfig",
                     "LICENSE",
                     ".ryl.toml",
@@ -346,7 +354,7 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertIn("no dependency manifests", license_check.stdout)
 
             gates_result = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )
@@ -371,10 +379,12 @@ class OfflineProjectTests(unittest.TestCase):
             self._assert_ok(task_own, "task own")
             self.assertIn("offline-own-ok", task_own.stdout)
 
-            managed_taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            managed_taskfile = runtime_tasks(project)
             license_block = task_block(managed_taskfile, "dev:check-core-license-policy")
             self.assertIn(
-                "python3 .devbase/packs/licenses/license_policy.py licenses --project .",
+                json.dumps(
+                    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
+                ),
                 license_block,
             )
             for profile in ("core", "docs", "python"):
@@ -390,7 +400,7 @@ class OfflineProjectTests(unittest.TestCase):
                     )
             for profile in ("shell", "rust", "node", "typescript", "go", "ci", "security"):
                 self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
-            managed_lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            managed_lefthook = runtime_hooks(project)
             self.assertNotIn("name: license-policy", managed_lefthook)
             self.assertIn("name: uv-lock", managed_lefthook)
             self.assertIn("run: uv lock --check", managed_lefthook)
@@ -414,11 +424,13 @@ class OfflineProjectTests(unittest.TestCase):
                 configured = run_command(["git", "config", key, value], cwd=project, env=env)
                 self._assert_ok(configured, f"git config {key}")
 
+            (project / "remote").mkdir()
+            shutil.copyfile(REPO / "remote/lefthook.yml", project / "remote/lefthook.yml")
             validate = run_command(["lefthook", "validate"], cwd=project, env=env)
             self._assert_ok(validate, "lefthook validate")
 
-            install_hooks = run_command(["task", "hooks"], cwd=project, env=env)
-            self._assert_ok(install_hooks, "task hooks")
+            install_hooks = run_command(["task", "dev:setup"], cwd=project, env=env)
+            self._assert_ok(install_hooks, "task dev:setup")
             self.assertTrue(
                 (project / ".git" / "hooks" / "pre-commit").is_file(),
                 "pre-commit hook was not installed",
@@ -581,7 +593,7 @@ class OfflineProjectTests(unittest.TestCase):
                 )
             self.assertNotIn(".github/workflows/ci.yml", manifest["files"])
             self.assertEqual(caller.read_text(encoding="utf-8"), caller_text)
-            taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            taskfile = runtime_tasks(project)
             for task_name, command in (
                 ("dev:check-ci-actionlint", "actionlint -no-color -shellcheck= -pyflakes="),
                 (
@@ -591,7 +603,7 @@ class OfflineProjectTests(unittest.TestCase):
             ):
                 block = task_block(taskfile, task_name)
                 self.assertIn(command, block)
-            lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            lefthook = runtime_hooks(project)
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions"):
                 self.assertIn(f"name: {job}", lefthook)
             self.assertIn("{staged_files}", lefthook)
@@ -615,7 +627,7 @@ class OfflineProjectTests(unittest.TestCase):
             self._assert_ok(check, "ci profile check")
             self.assertIn("OK", check.stdout)
             gates = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )
@@ -706,7 +718,7 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertIn("[sources]", deny_text)
             self.assertNotIn("[licenses]", deny_text)
             self.assertNotIn("[advisories]", deny_text)
-            taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            taskfile = runtime_tasks(project)
             for task_name in (
                 "dev:check-typescript-oxlint",
                 "dev:check-typescript-oxfmt-format",
@@ -720,7 +732,7 @@ class OfflineProjectTests(unittest.TestCase):
                 "dev:check-go-govulncheck",
             ):
                 self.assertIn(f"  {task_name}:\n", taskfile)
-            lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            lefthook = runtime_hooks(project)
             self.assertIn("name: oxlint", lefthook)
             self.assertIn("name: gofmt", lefthook)
             self.assertNotIn("vitest", lefthook.lower())
@@ -735,7 +747,7 @@ class OfflineProjectTests(unittest.TestCase):
             self._assert_ok(check, "expanded profile check")
             self.assertIn("OK", check.stdout)
             gates = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )
@@ -957,12 +969,7 @@ class OfflineProjectTests(unittest.TestCase):
                 ),
                 sorted(
                     [
-                        ".devbase/devbase.py",
-                        ".devbase/lefthook.yml",
                         ".devbase/manifest.json",
-                        ".devbase/packs/licenses/license-policy.toml",
-                        ".devbase/packs/licenses/license_policy.py",
-                        ".devbase/taskfile.yml",
                         ".editorconfig",
                         "LICENSE",
                         ".ryl.toml",
@@ -1008,18 +1015,13 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertEqual(
                 set(manifest["files"]),
                 {
-                    ".devbase/devbase.py",
-                    ".devbase/taskfile.yml",
-                    ".devbase/lefthook.yml",
-                    ".devbase/packs/licenses/license_policy.py",
-                    ".devbase/packs/licenses/license-policy.toml",
                     ".editorconfig",
                     "LICENSE",
                     ".ryl.toml",
                 },
             )
 
-            managed_taskfile = (project / ".devbase" / "taskfile.yml").read_text(encoding="utf-8")
+            managed_taskfile = runtime_tasks(project)
             for profile, check_id in (
                 ("core", "sync-check"),
                 ("core", "lefthook-validate"),
@@ -1056,7 +1058,7 @@ class OfflineProjectTests(unittest.TestCase):
             ):
                 self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
 
-            managed_lefthook = (project / ".devbase" / "lefthook.yml").read_text(encoding="utf-8")
+            managed_lefthook = runtime_hooks(project)
             self.assertNotIn("name: license-policy", managed_lefthook)
             self.assertIn("name: ryl-check", managed_lefthook)
             self.assertIn("name: ryl-format", managed_lefthook)
@@ -1115,7 +1117,7 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertIn("no dependency manifests", license_check.stdout)
 
             gates_result = run_command(
-                [sys.executable, ".devbase/devbase.py", "gates", "--project", "."],
+                ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )

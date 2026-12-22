@@ -75,7 +75,8 @@ docs и python, без shell; `core` включает `core.license` и `core.li
 Поскольку `core` применяется всегда, `core.license-policy` выбирается по умолчанию, если не исключён. Лицензионный
 домен живёт в отдельном pack `packs/licenses/`, и его ключ проверки `core.license-policy` сопоставляется со
 сгенерированной задачей `dev:check-core-license-policy` (команда
-`python3 .devbase/packs/licenses/license_policy.py licenses --project .`). Проверка работает **только в `pre-push` и
+`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
+Проверка работает **только в `pre-push` и
 `full`** (не в `fast`) и не добавляет хук `pre-commit`. Она должна присутствовать в `full` через `[profile_checks]` и
 не должна помещаться в `fast`; валидация падает, называя `core.license-policy`, когда он не сопоставлен или его задача
 отсутствует в `full`. Dogfooding DevBase помещает `dev:check-core-license-policy` в `required`, `pre-push` и `full` и
