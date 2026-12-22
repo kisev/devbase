@@ -31,6 +31,9 @@ skills/devbase/references/optional-packs.md
 
 The skill documents the current foundation contract:
 
+- For `docs.tombi`, review [exact `overrides.tombi_uv` paths](stacks.md) before sync.
+  The extra offline batch covers `tool.uv` on selected working copies. Keep ordinary lint
+  and format for the project's rules and other schemas.
 - Additive profiles and first-class components: `profiles`, `components` and non-mandatory `exclude_components`,
   `core` always applies, `core.sync` and `core.taskfile` are mandatory, unselected components materialize nothing,
   and the catalog is centralized in `scripts/devbase.py` with no declarative manifests.

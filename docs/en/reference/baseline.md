@@ -13,6 +13,33 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Optional Tombi uv schema on 2026-12-22
+
+On `66ad231` plus the change, `task dev:sync` updated the manifest and
+`task dev:sync -- --dry-run` returned `No changes`. Both exited 0.
+`unshare -Urn python3 -B -m unittest -v tests.test_tombi_uv tests.test_project_tombi`
+passed 12 tests in 32.672 s (exit 0). The uv 0.14.0 schema and MIT notice matched the
+originals byte for byte. All 168 references resolved locally.
+
+Six alternating pairs in disposable Git projects with separate caches and no network
+gave these wall-clock medians (all exits 0). Three paths were listed, one with lint
+disabled. The root and nested paths were staged. Setup time is excluded.
+
+| Command | Default (ms) | With `tombi_uv` (ms) |
+| --- | --- | --- |
+| `task --offline dev:check-docs-tombi-lint` | 516 | 691 |
+| `git hook run pre-commit` | 1183 | 1383 |
+
+Serial verification, one invocation each. Pre-push and full each passed 460 tests
+(373.819 and 348.329 s in unittest). OpenSpec validated 32 items.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task fast` | 0 | 19.698 |
+| `task pre-push` | 0 | 395.555 |
+| `task full` | 0 | 364.121 |
+| `openspec validate --all` | 0 | 0.788 |
+
 ## Self-hosted compact gates on 2026-12-22
 
 Serial runs on the change over `ca2df7d` preserved all 14 check mappings and the public task order

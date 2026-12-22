@@ -12,6 +12,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- `docs.tombi` can [check `tool.uv` offline](../docs/en/reference/stacks.md) on selected
+  `pyproject.toml` files even with an empty schema cache.
 - `dev:measure` now measures `[tier_end]` levels in one pass and reports the first failure per tier.
 - Offline pnpm checks can fill missing project and package-manager license terms from
   [verified local archives](../docs/en/how-to/choose-license-policy.md).

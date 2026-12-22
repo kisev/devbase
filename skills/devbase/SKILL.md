@@ -74,6 +74,10 @@ exist, and never create artifacts that belong to another reviewed change.
 
 ## Current foundation summary
 
+- With `docs.tombi`, use `overrides.tombi_uv` only for explicitly selected project-relative
+  `pyproject.toml` files. Review lint exclusions and conflicting schema or Tombi directives.
+  Keep both ordinary checks. The extra offline batch validates `tool.uv` against the pinned uv
+  schema on working copies, restricted to staged paths in hooks. Other schemas still use ordinary lint.
 - Review changed `remote/taskfile.yml` bytes before updating any pinned checksum. Serialize Task 3.55.0 calls
   sharing an include cache. Project hooks must isolate Git bindings before Task loads includes and
   preserve the original staged index for shared checks.

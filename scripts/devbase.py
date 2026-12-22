@@ -33,6 +33,11 @@ BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
 # Full commit SHAs are 40 hex chars for SHA-1 repositories and 64 for SHA-256 repositories.
 FULL_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 MANDATORY_COMPONENTS = ("core.sync", "core.taskfile")
+UV_SCHEMA = "stacks/docs/uv/uv.schema.json"
+UV_LICENSE = "stacks/docs/uv/LICENSE-MIT"
+UV_CHECK = "scripts/tombi_uv.py"
+UV_SHA256 = "a37fe9fb7987cc0ade5abbaa77e1cf619b66fbb93a6c8754280c869e117e58c5"
+UV_LICENSE_SHA256 = "1cc45f0d9906624c92d834f7890c75f1f6fc6e5216743a8a26cb089dd0ca72b3"
 
 
 class DevbaseError(Exception):
@@ -389,6 +394,21 @@ def _normalize_config(raw: Any) -> dict[str, Any]:
         if owned != ["tombi.toml"]:
             raise DevbaseError('overrides.project_owned_configs only supports ["tombi.toml"]')
         cfg["overrides"]["project_owned_configs"] = owned
+    targets = _str_list(overrides_raw.get("tombi_uv", []), "overrides.tombi_uv")
+    if targets:
+        for name in targets:
+            path = Path(name)
+            if (
+                path.name != "pyproject.toml"
+                or path.is_absolute()
+                or path.as_posix() != name
+                or ".." in path.parts
+                or re.search(r"[\x00-\x1f\x7f\\:*?{}\[\]]", name)
+            ):
+                raise DevbaseError(f"overrides.tombi_uv: expected an exact relative path: {name!r}")
+        if len(set(targets)) != len(targets):
+            raise DevbaseError("overrides.tombi_uv: duplicate path")
+        cfg["overrides"]["tombi_uv"] = targets
     for key, value in raw.items():
         if key not in ("devbase", "overrides"):
             cfg[key] = copy.deepcopy(value)
@@ -510,6 +530,8 @@ def dump_config(config: dict[str, Any], path: str | Path | None = None) -> str:
     )
     if owned := cfg["overrides"].get("project_owned_configs"):
         lines.append(f"project_owned_configs = {array(owned)}")
+    if targets := cfg["overrides"].get("tombi_uv"):
+        lines.append(f"tombi_uv = {array(targets)}")
     lines.extend(["", "[overrides.paths]"])
     paths = cfg["overrides"]["paths"]
     for key in sorted(paths):
@@ -574,6 +596,8 @@ def validate_config(
     owned = cfg["overrides"].get("project_owned_configs")
     if owned and "docs.tombi" not in _compute_effective_components(cfg):
         raise DevbaseError("project_owned_configs: tombi.toml requires docs.tombi")
+    if cfg["overrides"].get("tombi_uv") and "docs.tombi" not in _compute_effective_components(cfg):
+        raise DevbaseError("overrides.tombi_uv requires docs.tombi")
     return cfg
 
 
@@ -946,6 +970,7 @@ def runtime_inputs(
     source: Path,
     desired: dict[str, dict[str, Any]],
     components: list[str],
+    config: dict[str, Any] | None = None,
 ) -> list[str]:
     inputs = {
         "scripts/devbase.py",
@@ -959,6 +984,19 @@ def runtime_inputs(
     inputs.update(f"stacks/{p}/checks.toml" for p in _represented_profiles(components))
     if "core.license-policy" in components:
         inputs.update(LICENSE_INPUTS)
+    if config and config["overrides"].get("tombi_uv"):
+        tools = tomllib.loads((source / "core/tools.toml").read_text(encoding="utf-8"))
+        if tools["tools"].get("uv") != "0.14.0":
+            raise DevbaseError("tombi_uv: review schema and MIT notice for the new uv pin")
+        for name, digest in ((UV_SCHEMA, UV_SHA256), (UV_LICENSE, UV_LICENSE_SHA256)):
+            path = source / name
+            if (
+                path.resolve() != path
+                or not path.is_file()
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+            ):
+                raise DevbaseError(f"tombi_uv: missing or invalid {name}")
+        inputs.update((UV_CHECK, UV_SCHEMA, UV_LICENSE, "stacks/docs/uv/README.md"))
     for component in components:
         hook = f"templates/hooks/{component}.yml"
         if (source / hook).is_file():
@@ -977,9 +1015,12 @@ def _fingerprint(source: Path, inputs: list[str]) -> str:
 
 
 def base_fingerprint(
-    source: Path, desired: dict[str, dict[str, Any]], components: list[str]
+    source: Path,
+    desired: dict[str, dict[str, Any]],
+    components: list[str],
+    config: dict[str, Any] | None = None,
 ) -> str:
-    return _fingerprint(source, runtime_inputs(source, desired, components))
+    return _fingerprint(source, runtime_inputs(source, desired, components, config))
 
 
 def _runtime_digest(commit: str, fingerprint: str) -> str:
@@ -1276,7 +1317,7 @@ def cmd_sync(
     components = effective_components(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
     desired = build_desired(project, source, config, profiles, profile_checks)
-    fingerprint = base_fingerprint(source, desired, components)
+    fingerprint = base_fingerprint(source, desired, components, config)
     pinned_checkout = devbase_override is not None and not remote
     commit = resolve_source_commit(source)
     revision = git_revision(source)
@@ -1439,7 +1480,7 @@ def cmd_sync(
         _publish_runtime(
             project,
             source,
-            runtime_inputs(source, desired, components),
+            runtime_inputs(source, desired, components, config),
             new_manifest,
             restore=False,
         )
@@ -1755,7 +1796,7 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     components = effective_components(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
     desired = build_desired(project, source, config, profiles, profile_checks)
-    fingerprint = base_fingerprint(source, desired, components)
+    fingerprint = base_fingerprint(source, desired, components, config)
     pinned_checkout = devbase_override is not None and not remote
 
     issues: list[str] = []
@@ -1877,8 +1918,23 @@ def _dispatch(
         raise DevbaseError(f"OUTDATED {MANIFEST_REL}: run task dev:sync")
     _check_project_configs(project, config)
     os.environ["DEVBASE_RUNTIME"] = str(source)
+    targets = config["overrides"].get("tombi_uv", [])
+    if targets and (command == "staged" or task == "dev:check-docs-tombi-lint"):
+        desired = build_desired(project, source, config, None)
+        if base_fingerprint(source, desired, components, config) != manifest["base_fingerprint"]:
+            raise DevbaseError("tombi_uv: stale runtime, run task dev:sync")
     if command != "run-check":
         yaml = render_hooks(source, components) if command == "staged" else ""
+        if targets and command == "staged":
+            lint = "run: tombi lint --offline {staged_files}"
+            if yaml.count(lint) != 1:
+                raise DevbaseError("tombi_uv: expected one staged Tombi lint command")
+            os.environ["DEVBASE_TOMBI_UV"] = json.dumps(targets)
+            yaml = yaml.replace(
+                lint,
+                lint
+                + ' && python3 -I -B "$DEVBASE_RUNTIME/scripts/tombi_uv.py" --staged {staged_files}',
+            )
         hooks = runpy.run_path(str(source / "scripts/devbase_hooks.py"))
         return hooks["run"](command, project, source, ref, yaml)
     for check in checks:
@@ -1886,11 +1942,19 @@ def _dispatch(
             if check.key == "core.sync-check":
                 return cmd_check(project, override, remote=remote)
             body = render_profile_check_tasks([check], "")
-            return subprocess.run(
+            status = subprocess.run(
                 ["task", "--offline", "--taskfile", "-", check.task_name],
                 input=f"version: '3'\ntasks:\n{body}\n",
                 text=True,
                 cwd=project,
+                check=False,
+            ).returncode
+            if status or not targets or check.key != "docs.tombi-lint":
+                return status
+            return subprocess.run(
+                [sys.executable, "-I", "-B", str(source / UV_CHECK)],
+                cwd=project,
+                env=dict(os.environ, DEVBASE_TOMBI_UV=json.dumps(targets)),
                 check=False,
             ).returncode
     raise DevbaseError(f"unknown or unselected check: {task}")
@@ -1967,7 +2031,7 @@ def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = Fal
         source = resolve_source(project, config, devbase_override)
         if source != project:
             desired = build_desired(project, source, config, None)
-            inputs = runtime_inputs(source, desired, effective_components(config))
+            inputs = runtime_inputs(source, desired, effective_components(config), config)
             _publish_runtime(project, source, inputs, manifest, restore=True)
         return 0
     config_path = project / CONFIG_REL

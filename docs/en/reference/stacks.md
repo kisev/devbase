@@ -76,6 +76,36 @@ The synced and remote pre-commit jobs use the same rules for staged paths, inclu
 `glob_matcher: doublestar`. Tombi reads working copies, so unstaged edits to a staged path can affect the result.
 Neither check rewrites files.
 
+### Check tool.uv with a pinned schema
+
+Ordinary `tombi lint --offline` can warn about a missing external schema and still succeed.
+To catch a string such as `package = "invalid"` under `[tool.uv]` even on a fresh machine,
+select `docs.tombi` and add exact paths to the existing `[overrides]` in `.devbase/config.toml`:
+
+```toml
+[overrides]
+tombi_uv = ["pyproject.toml", "vendor/with space/pyproject.toml"]
+```
+
+List only existing regular files relative to the project root. Duplicates, globs, aliases,
+symlinks and missing working copies fail. Run `task dev:sync` after changing the list.
+Omit it or use `[]` for the default behavior with no additional invocation.
+
+`task --offline dev:check-docs-tombi-lint` runs ordinary lint first. After success, one
+additional `tombi lint --offline --no-cache --error-on-warnings` checks private copies at
+the same relative paths. Its temporary `[[schemas]]` binds only `tool.uv` to the original
+uv 0.14.0 schema. The verified runtime carries the schema and MIT notice. Neither uv nor a
+download is required. Missing or corrupt inputs block the check. Restore a damaged runtime
+with `task dev:setup` from the reviewed revision.
+
+The batch uses the root `tombi.toml` file filters and native `[[overrides]]` lint switches.
+Tree discovery respects `files.include`. The hook passes only explicitly staged paths on the
+list, using working copies and Tombi's explicit-path semantics. File exclusions and lint
+disables apply. A format-only exclusion keeps lint active. Remove conflicting `#:schema`
+or `# tombi:` directives from selected files. The extra pass treats warnings as errors.
+Ordinary lint and format retain their settings and cache. Other external schemas, such as
+Ruff or Mypy, still depend on their availability to ordinary Tombi.
+
 ## Shell formatting
 
 Select `shell.shfmt` independently to keep project indentation without adding ShellCheck. For a new consumer
