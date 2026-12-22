@@ -402,8 +402,11 @@ Allow/deny в `[license.policy]` остаются пустыми. Overrides на
 - `oxfmt` `0.84.0` (MIT);
 - `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
-- `vite` `8.4.4` (MIT);
+- `vite` `7.3.8` (MIT);
 - `vitest` `5.1.2` (MIT).
+
+[Ветка Vite 7.3](https://vite.dev/releases) получает важные исправления и обновления безопасности.
+Фронтенду не нужна необязательная peer-зависимость lightningcss. Перед сменой версии проверьте весь lock-файл.
 
 Нет runtime-, Bun-, Bun lockfile-, Electron- или VitePress-зависимостей.
 

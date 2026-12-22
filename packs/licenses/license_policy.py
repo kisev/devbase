@@ -14,6 +14,7 @@ import csv
 import email.parser
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import re
@@ -76,7 +77,7 @@ class _LicenseResult:
 _PYTHON_CLASSIFIER_MAP: dict[str, str] = {
     "License :: OSI Approved :: MIT License": "MIT",
     "License :: OSI Approved :: Apache Software License": "Apache-2.0",
-    "License :: OSI Approved :: BSD License": "BSD-3-Clause",
+    "License :: OSI Approved :: BSD License": "UNKNOWN",
     "License :: OSI Approved :: ISC License (ISCL)": "ISC",
     "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
     "License :: OSI Approved :: GNU General Public License v2 (GPLv2)": "GPL-2.0-only",
@@ -109,7 +110,7 @@ _PYTHON_LICENSE_ALIASES: dict[str, str] = {
     "bsd 2-clause": "BSD-2-Clause",
     "bsd-3-clause": "BSD-3-Clause",
     "bsd 3-clause": "BSD-3-Clause",
-    "bsd license": "BSD-3-Clause",
+    "bsd license": "UNKNOWN",
     "isc": "ISC",
     "isc license": "ISC",
     "zlib": "Zlib",
@@ -304,16 +305,12 @@ def _license_from_python_metadata(message: Any) -> str:
         if mapped:
             return mapped
     classifiers = message.get_all("Classifier") or []
-    mapped_ids: list[str] = []
-    for classifier in classifiers:
-        mapped = _PYTHON_CLASSIFIER_MAP.get(str(classifier).strip())
-        if mapped and mapped not in mapped_ids:
-            mapped_ids.append(mapped)
-    if not mapped_ids:
+    labels = {c.strip() for c in classifiers if c.strip().startswith("License ::")}
+    if not labels:
         return ""
-    if len(mapped_ids) == 1:
-        return mapped_ids[0]
-    return " OR ".join(mapped_ids)
+    if len(labels) != 1:
+        return "UNKNOWN"
+    return _PYTHON_CLASSIFIER_MAP.get(labels.pop(), "UNKNOWN")
 
 
 def _python_evidence(message: Any) -> tuple[str, ...]:
@@ -353,7 +350,132 @@ def _python_site_packages(venv: Path) -> list[Path]:
     return candidates
 
 
-def _python_package(text: str, origin: Path, source: str) -> LicensePackage:
+# SHA-256 over complete whitespace-normalized grants in tests/fixtures/license-grants.
+# A heading or an isolated clause cannot establish the scope of a mixed license.
+_GRANTS = {
+    "psfl": (
+        "e4d0b859e1421e3371ef171de7cd7c8701c1f860da82a903c9e4b4f9c8adcdac",
+        "PSF-2.0",
+        {"Python Software Foundation License"},
+    ),
+    "modified bsd license": (
+        "5ff488cff71b87f55adb998692ca3afcdf83d724abfc3d338efd3af6299b1229",
+        "BSD-3-Clause",
+        {"BSD License"},
+    ),
+    "dual license": (
+        "780b923b29ea59430caadcf39483344fdd2f11257db8934a43e44772b82b68b6",
+        "BSD-3-Clause",
+        {"BSD License", "Apache Software License"},
+    ),
+}
+
+
+def _read_bounded(path: Path) -> bytes:
+    if not path.is_file() or path.resolve(strict=True) != path:
+        raise ValueError("linked or missing evidence")
+    with path.open("rb") as stream:
+        data = stream.read(_METADATA_LIMIT + 1)
+    if len(data) > _METADATA_LIMIT:
+        raise ValueError("oversized evidence")
+    return data
+
+
+def _installed_grant(origin: Path, text: str, relative: str) -> bytes:
+    dist = origin.parent
+    files = {"METADATA": text.encode(), relative: _read_bounded(dist / relative)}
+    record = _read_bounded(dist / "RECORD").decode()
+    rows = list(csv.reader(io.StringIO(record, newline=""), strict=True))
+    for row in rows:
+        if len(row) != 3:
+            raise ValueError("invalid RECORD")
+    for name, data in files.items():
+        path = f"{dist.name}/{name}"
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
+        matches = [r for r in rows if os.path.normpath(r[0].replace("\\", "/")) == path]
+        if matches != [[path, f"sha256={digest}", str(len(data))]]:
+            raise ValueError("unverified RECORD entry")
+    return files[relative]
+
+
+def _grant_evidence(
+    message: Any, text: str, origin: Path, archive: zipfile.ZipFile | None, directory: str
+) -> tuple[str, str] | None:
+    label = _normalize_license_ws(message.get("License", "")).lower()
+    if label not in _GRANTS or "License-Expression" in message or message.defects:
+        return None
+    digest, expression, classifiers = _GRANTS[label]
+    labels = {c for c in message.get_all("Classifier", []) if c.startswith("License ::")}
+    if labels != {f"License :: OSI Approved :: {c}" for c in classifiers}:
+        return None
+    dist = directory if archive else origin.parent.name
+    stem = dist.removesuffix(".dist-info")
+    name, _, version = stem.rpartition("-")
+    if (
+        _normalize_pypi_name(name) != _normalize_pypi_name(message["Name"])
+        or version != message["Version"]
+    ):
+        return None
+    declared = [v for v in message.get_all("License-File", []) if v != "AUTHORS"]
+    if declared not in ([], ["LICENSE"], ["LICENSE.txt"]):
+        return None
+    try:
+        if archive:
+            names = [
+                i.orig_filename.removeprefix(dist + "/")
+                for i in archive.infolist()
+                if i.orig_filename.startswith(dist + "/") and not i.is_dir()
+            ]
+        else:
+            names = [p.name for p in origin.parent.iterdir() if p.name != "licenses"]
+            folder = origin.parent / "licenses"
+            if folder.is_symlink():
+                return None
+            if folder.is_dir():
+                names.extend(f"licenses/{p.name}" for p in folder.iterdir())
+        candidates = [
+            n
+            for n in names
+            if (n.startswith("licenses/") and n != "licenses/AUTHORS")
+            or re.search(r"licen[cs]e|copying|notice", Path(n).name, re.I)
+        ]
+        if len(candidates) != 1:
+            return None
+        relative = candidates[0]
+        filename = declared[0] if declared else "LICENSE"
+        if relative not in (filename, "licenses/" + filename):
+            return None
+        if archive:
+            item = archive.getinfo(f"{dist}/{relative}")
+            if (
+                item.file_size > _METADATA_LIMIT
+                or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or (item.external_attr >> 16) & 0o170000 not in (0, 0o100000)
+            ):
+                return None
+            with archive.open(item) as stream:
+                data = stream.read(_METADATA_LIMIT + 1)
+            if len(data) != item.file_size:
+                return None
+        else:
+            data = _installed_grant(origin, text, relative)
+        normalized = _normalize_license_ws(data.decode()).encode()
+        if hashlib.sha256(normalized).hexdigest() != digest:
+            return None
+    except (OSError, ValueError, csv.Error, KeyError):
+        return None
+    proof = "wheel SHA-256" if archive else "RECORD SHA-256"
+    scope = " (all code; Apache-2.0 partial)" if label == "dual license" else ""
+    return expression, f"{proof}: {relative} {expression}{scope}"
+
+
+def _python_package(
+    text: str,
+    origin: Path,
+    source: str,
+    archive: zipfile.ZipFile | None = None,
+    directory: str = "",
+) -> LicensePackage:
     message = email.parser.Parser().parsestr(text)
     raw_name = message.get("Name")
     raw_version = message.get("Version")
@@ -370,13 +492,18 @@ def _python_package(text: str, origin: Path, source: str) -> LicensePackage:
     ):
         raise DevbaseError(f"invalid or ambiguous {origin}; run `uv sync`")
     expression = _license_from_python_metadata(message)
+    evidence = _python_evidence(message)
+    grant = _grant_evidence(message, text, origin, archive, directory)
+    if grant:
+        expression, proof = grant
+        evidence = (*(e for e in evidence if e != "unresolved license text"), proof)
     return LicensePackage(
         "pypi",
         _normalize_pypi_name(raw_name.strip()),
         raw_version.strip(),
         (expression,) if expression else (),
         source=source,
-        evidence=_python_evidence(message),
+        evidence=evidence,
     )
 
 
@@ -396,8 +523,8 @@ def _read_python_environment_packages(
             if not metadata_path.resolve().is_relative_to(venv):
                 raise DevbaseError(f"{metadata_path} outside owner .venv; rebuild with `uv sync`")
             try:
-                text = metadata_path.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
+                text = metadata_path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeError) as exc:
                 raise DevbaseError(f"unreadable {metadata_path}; run `uv sync`") from exc
             package = _python_package(text, metadata_path, "python-env")
             key = (package.name, package.version)
@@ -527,7 +654,12 @@ def _root_file_names(project: Path) -> list[str]:
     return sorted(path.name for path in project.iterdir() if path.is_file())
 
 
-_LOCK_TYPES = {"uv": "uv.lock", "cargo": "Cargo.lock", "pnpm": "pnpm-lock.yaml"}
+_LOCK_TYPES = {
+    "uv": "uv.lock",
+    "cargo": "Cargo.lock",
+    "pnpm": "pnpm-lock.yaml",
+    "npm": "package-lock.json",
+}
 
 
 def _recognized_manifests(project: Path) -> list[str]:
@@ -627,7 +759,9 @@ def _manifest_declares_dependencies(project: Path, name: str) -> bool:
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return True
         return isinstance(data, dict) and bool(data.get("default") or data.get("develop"))
-    if name in ("package-lock.json", "npm-shrinkwrap.json"):
+    if name == "package-lock.json":
+        return bool(_npm_identities(path)[0])
+    if name == "npm-shrinkwrap.json":
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
@@ -739,6 +873,132 @@ def _ecosystem_from_trivy_result(result: dict[str, Any], package: dict[str, Any]
 
 
 _NPM_NAME = r"(?:@[\w.-]+/)?[\w.-]+"
+
+
+def _unique_json(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise DevbaseError("duplicate npm lock key")
+    return result
+
+
+def _npm_identity(entry: Any, default: str) -> tuple[str, str]:
+    if isinstance(entry, dict):
+        name = entry.get("name", default)
+        version = entry.get("version")
+        if (
+            isinstance(name, str)
+            and re.fullmatch(_NPM_NAME, name)
+            and isinstance(version, str)
+            and version.strip()
+        ):
+            return name, version
+    raise DevbaseError("invalid npm package identity; regenerate package-lock.json")
+
+
+def _npm_identities(path: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    try:
+        data = json.loads(path.read_bytes(), object_pairs_hook=_unique_json)
+    except (ValueError, RecursionError) as exc:
+        raise DevbaseError("invalid npm lock JSON") from exc
+    if not isinstance(data, dict):
+        raise DevbaseError("invalid npm lock")
+    external: set[tuple[str, str]] = set()
+    local: set[tuple[str, str]] = set()
+    if type(data.get("lockfileVersion")) is not int:
+        raise DevbaseError("invalid npm lock version")
+    if data["lockfileVersion"] == 1:
+        pending = [data.get("dependencies", {})]
+        while pending:
+            deps = pending.pop()
+            if not isinstance(deps, dict):
+                raise DevbaseError("invalid npm dependencies")
+            for name, entry in deps.items():
+                external.add(_npm_identity(entry, name))
+                pending.append(entry.get("dependencies", {}))
+        return external, local
+
+    packages = data.get("packages")
+    if data.get("lockfileVersion") not in (2, 3) or not isinstance(packages, dict):
+        raise DevbaseError("unsupported npm lock; regenerate package-lock.json")
+    root = packages.get("", {})
+    if not isinstance(root, dict):
+        raise DevbaseError("invalid npm root")
+    # A private root can have a non-registry name. It cannot prove a local npm identity.
+    if (
+        isinstance(root.get("name"), str)
+        and re.fullmatch(_NPM_NAME, root["name"])
+        and root.get("version")
+    ):
+        local.add(_npm_identity(root, ""))
+    members: set[str] = set()
+    linked: set[str] = set()
+    for location, entry in packages.items():
+        if not location:
+            continue
+        if (
+            not isinstance(entry, dict)
+            or "\\" in location
+            or any(part in ("", ".", "..") for part in location.split("/"))
+        ):
+            raise DevbaseError("invalid npm package path or entry")
+        _, sep, default = ("/" + location).rpartition("/node_modules/")
+        if sep and not re.fullmatch(_NPM_NAME, default):
+            raise DevbaseError("invalid npm installation path")
+        if not sep:
+            members.add(location)
+        elif entry.get("link") is True:
+            target = entry.get("resolved")
+            workspaces = root.get("workspaces", [])
+            if (
+                not isinstance(target, str)
+                or not target
+                or target not in packages
+                or "node_modules" in target.split("/")
+                or not isinstance(workspaces, list)
+                or any(not isinstance(w, str) or w.startswith("!") for w in workspaces)
+                or not any(
+                    len(target.split("/")) == len(w.split("/"))
+                    and all(
+                        fnmatch.fnmatchcase(part, pattern)
+                        for part, pattern in zip(target.split("/"), w.split("/"), strict=True)
+                    )
+                    for w in workspaces
+                )
+            ):
+                raise DevbaseError("unresolved npm workspace link")
+            member = packages[target]
+            identity = _npm_identity(member, Path(target).name)
+            if identity[0] != default or any(
+                k in member for k in ("link", "resolved", "integrity")
+            ):
+                raise DevbaseError("ambiguous npm workspace link")
+            local.add(identity)
+            linked.add(target)
+        else:
+            external.add(_npm_identity(entry, default))
+    if members != linked or external & local:
+        raise DevbaseError("ambiguous npm workspace ownership")
+    if not external:
+        locals_by_name = {name for name, _ in local}
+        for owner in [data, root, *(packages[p] for p in members)]:
+            for key in ("dependencies", "devDependencies", "optionalDependencies"):
+                declared = owner.get(key, {})
+                if not isinstance(declared, dict) or set(declared) - locals_by_name:
+                    raise DevbaseError("missing npm dependency records")
+    return external, local
+
+
+def _npm_inventory(path: Path, inventory: list[LicensePackage]) -> list[LicensePackage]:
+    expected, local = _npm_identities(path)
+    rows = [p for p in inventory if (p.name, p.version) not in local]
+    difference = expected ^ {(p.name, p.version) for p in rows}
+    if difference or any(p.ecosystem != "npm" for p in inventory):
+        names = ", ".join(f"{n}@{v}" for n, v in sorted(difference))
+        raise DevbaseError(f"npm Trivy inventory mismatch: {names}; check package-lock.json")
+    return rows
+
+
 _PNPM_ID = re.compile(rf"({_NPM_NAME})@(\d+\.\d+\.\d+[-+.\w]*)(.*)")
 
 
@@ -1027,6 +1287,12 @@ def _trivy_inventory(project: Path, locks: set[str]) -> dict[str, list[LicensePa
             continue
         lock_name = _LOCK_TYPES.get(str(result.get("Type", "")).lower())
         target = str(result.get("Target") or "").replace("\\", "/").removeprefix("./")
+        if (
+            lock_name == "package-lock.json"
+            and target == "npm-shrinkwrap.json"
+            and (project / target).is_file()
+        ):
+            lock_name = None
         lock = ""
         if lock_name:
             if target not in locks or Path(target).name != lock_name:
@@ -1170,7 +1436,13 @@ def _wheel_package(cache: Path, digest: str) -> LicensePackage:
                     data = metadata.read(_METADATA_LIMIT + 1)
                 if len(data) != entry.file_size:
                     raise DevbaseError(f"invalid wheel METADATA size: {path}")
-        return _python_package(data.decode("utf-8"), path, "python-wheel")
+                return _python_package(
+                    data.decode("utf-8"),
+                    path,
+                    "python-wheel",
+                    archive,
+                    entry.filename.split("/")[0],
+                )
     except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise DevbaseError(f"unreadable wheel {path}") from exc
 
@@ -1217,7 +1489,18 @@ def _uv_packages(project: Path) -> tuple[set[str], dict[str, LicensePackage], li
             or not source
         ):
             raise DevbaseError("invalid uv.lock package source or name; regenerate the lock")
-        is_local = any(key in source for key in ("virtual", "editable", "directory"))
+        kinds = source.keys() & {
+            "virtual",
+            "editable",
+            "directory",
+            "registry",
+            "git",
+            "url",
+            "path",
+        }
+        if len(kinds) > 1:
+            raise DevbaseError(f"ambiguous uv.lock source for {name}; regenerate the lock")
+        is_local = bool(kinds & {"virtual", "editable", "directory"})
         if not is_local and (not isinstance(version, str) or not version.strip()):
             raise DevbaseError(f"missing locked version for {name}; regenerate uv.lock")
         package = LicensePackage("pypi", _normalize_pypi_name(name), version or "", ())
@@ -1580,6 +1863,8 @@ def _build_license_inventory(
                 )
             elif name == "pnpm-lock.yaml":
                 inventory = _pnpm_inventory(owner / name, inventory)
+            elif name == "package-lock.json":
+                inventory = _npm_inventory(owner / name, inventory)
             else:
                 local = _local_project_identities(owner)
                 inventory = [p for p in inventory if p.identity not in local]
@@ -1855,6 +2140,27 @@ def _str_list(value: Any, name: str) -> list[str]:
     return list(value)
 
 
+def _required_locks(license_config: dict[str, Any]) -> list[str]:
+    if "inventory" not in license_config:
+        return []
+    inventory = license_config["inventory"]
+    if not isinstance(inventory, dict) or set(inventory) != {"required_locks"}:
+        raise DevbaseError("[license.inventory] requires only required_locks")
+    locks = _str_list(inventory["required_locks"], "license.inventory.required_locks")
+    if not locks or len(set(locks)) != len(locks):
+        raise DevbaseError("license.inventory.required_locks must be nonempty and unique")
+    for lock in locks:
+        parts = lock.split("/")
+        if (
+            parts[-1] not in _LOCK_TYPES.values()
+            or any(part.strip() != part or part in ("", ".", "..") for part in parts)
+            or not lock.isprintable()
+            or any(char in lock for char in "\\:*?[]")
+        ):
+            raise DevbaseError(f"invalid required_locks path: {lock!r}")
+    return locks
+
+
 def load_project_config(project: Path) -> dict[str, Any]:
     config_path = project / ".devbase" / "config.toml"
     if not config_path.is_file():
@@ -1904,11 +2210,12 @@ def load_project_config(project: Path) -> dict[str, Any]:
                 )
     return {
         "license": {
+            "inventory": {"required_locks": _required_locks(license_raw)},
             "policy": {
                 "allow": allow,
                 "deny": deny,
                 "exceptions": exceptions,
-            }
+            },
         }
     }
 
@@ -1919,7 +2226,11 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
     unsupported = _unsupported_manifests(project)
     if unsupported:
         return _print_unsupported_manifests(output_format, unsupported)
+    required = config["license"]["inventory"]["required_locks"]
     manifests = _recognized_manifests(project)
+    missing = sorted(set(required).difference(manifests))
+    if missing:
+        raise DevbaseError(f"missing required locks: {', '.join(missing)}")
     if not manifests:
         if output_format == "json":
             print(
@@ -1939,7 +2250,7 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
     fixtures: list[dict[str, str]] = []
     packages = _build_license_inventory(project, manifests, fixtures)
     if not packages:
-        declaring = _declaring_manifests(project, manifests)
+        declaring = sorted(required) or _declaring_manifests(project, manifests)
         if declaring:
             return _print_empty_inventory(output_format, declaring)
         if output_format == "json":

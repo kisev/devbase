@@ -12,11 +12,19 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- License checks can require specific workspace locks with `license.inventory.required_locks`.
 - `docs.tombi` can now use a [project-owned `tombi.toml`](../docs/en/reference/stacks.md) while keeping both
   offline checks and staged hooks. Sync preserves the file when ownership changes.
 
 ### Changed
 
+- New Tauri 2 projects use supported Vite 7.3.8 with Vitest 5.1.2. The generated npm lock passes the
+  default license policy on all recorded platforms.
+- Sync keeps short manifest lists inline for Oxfmt. Isolated Linux checks reuse the verified runtime from
+  ordinary setup. Review the [updated Task include](../docs/en/how-to/adopt-components.md) before syncing.
+- The [license check](../docs/en/reference/license-policy.md) verifies each npm lock separately, including
+  development and optional dependencies. It checks full license texts for ambiguous Python grants and
+  accepts `BlueOak-1.0.0` with its distribution notice requirement.
 - **Breaking:** DevBase now keeps its engine, hooks and license policy outside the project.
   [Migrate the project entrypoints](../docs/en/how-to/update-base.md), run `task dev:sync`, then `task dev:setup`.
   Setup installs hooks and restores the locked revision on each clone.

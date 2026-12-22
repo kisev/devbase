@@ -143,7 +143,7 @@ Bun необязателен и устанавливается только по
 - `oxfmt` `0.84.0` (MIT);
 - `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
-- `vite` `8.4.4` (MIT);
+- `vite` `7.3.8` (MIT);
 - `vitest` `5.1.2` (MIT);
 - `tauri` `2.13.1` (Apache-2.0 OR MIT);
 - `tauri-build` `2.8.1` (Apache-2.0 OR MIT).
@@ -211,7 +211,9 @@ Capabilities работают по принципу deny-by-default. `src-tauri/
 `core:default`. Добавляйте разрешения узко.
 
 `src-tauri/icons/` содержит только `src-tauri/icons/README.md` без бинарных заглушек-иконок. Сгенерируйте ожидаемые
-иконки из собственного квадратного PNG проекта командой `npm run tauri -- icon path/to/app-icon.png`.
+иконки из собственного квадратного PNG проекта командой `npm run tauri -- icon path/to/app-icon.png`
+до запуска тестов Rust или сборки. Отдельно проверьте созданный Cargo.lock. В текущем графе Tauri 2 есть
+крейты под MPL-2.0 и выражения вне списка, которые блокируют проверку даже при разрешённых npm-зависимостях.
 
 Ключи подписи остаются вне репозитория в переменных окружения или CI-хранилищах секретов. Используйте
 `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, а также платформенные секреты подписи для

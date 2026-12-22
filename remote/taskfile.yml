@@ -76,7 +76,8 @@ tasks:
           if command not in ("setup", "sync"):
               try:
                   commit, digest = locked()
-                  cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "devbase"
+                  home = os.environ.get("DEVBASE_ORIGINAL_CACHE_HOME") or os.environ.get("XDG_CACHE_HOME")
+                  cache = Path(home or Path.home() / ".cache") / "devbase"
                   root = cache / commit / digest
                   if root.resolve() != root or root.is_relative_to(Path.cwd()):
                       raise ValueError

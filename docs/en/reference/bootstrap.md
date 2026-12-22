@@ -397,8 +397,11 @@ Exact devDependencies match canonical pins:
 - `oxfmt` `0.84.0` (MIT);
 - `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
-- `vite` `8.4.4` (MIT);
+- `vite` `7.3.8` (MIT);
 - `vitest` `5.1.2` (MIT).
+
+The [Vite 7.3 line](https://vite.dev/releases) receives important fixes and security patches. Its optional
+lightningcss peer is unused by this frontend. Review the complete lock before changing the Vite version.
 
 There is no runtime dependency, Bun dependency, Bun lockfile, Electron dependency or VitePress dependency.
 

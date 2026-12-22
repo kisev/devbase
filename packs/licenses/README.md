@@ -59,11 +59,18 @@ allow tier. The pack implements SPDX AND/OR/WITH expression evaluation,
 package identity reconciliation (`ecosystem:name@version`) and exception
 reason reporting.
 
+`BlueOak-1.0.0` is allowed. Distribute copies or portions with the
+[license text](https://blueoakcouncil.org/license/1.0.0.md) or a link to it.
+
 ## Prerequisites and fail-closed behavior
+
+Optional `[license.inventory]` in `.devbase/config.toml` accepts only `required_locks`, a nonempty list of
+unique canonical project-relative lock paths. Every listed lock must be discovered and the combined inventory
+must contain packages. Additional locks remain in scope. See the [example](../../docs/en/reference/license-policy.md#required-lock-files).
 
 - Node / other lockfiles: Trivy `0.77.0` produces an offline JSON license
   inventory; scanner absence, failure or invalid JSON fails closed.
-- Each root or nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` has a
+- Each root or nested `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml` has a
   separate inventory. Findings include the relative `lock` path. Prepare
   each workspace at its lock root. For uv platform forks, supplement the
   primary `.venv` with installed metadata under `.venv/<target>` using
@@ -74,6 +81,9 @@ reason reporting.
   (up to 1 MiB) and requires matching identities and consistent licenses.
   It never downloads, extracts or executes wheels. Installed versions
   take precedence even when their license is unknown.
+- npm: each lock must match its own Trivy target, including development
+  and optional packages. Verify local workspace links before excluding
+  their identities. An identical graph in another lock cannot supply evidence.
 - pnpm v9: Trivy includes development dependencies. Project `packages`
   and `snapshots` must reconcile by name and version. Package-manager
   documents have separate findings with `UNKNOWN` licenses.
@@ -84,6 +94,10 @@ reason reporting.
   owner proof appears under `bundled_fixtures` in JSON.
 - Python: metadata comes from project `.venv` `*.dist-info/METADATA`; missing
   metadata names `uv sync` as the prerequisite.
+  Legacy PSFL, modified BSD and mixed BSD/Apache grants require matching
+  classifiers and a complete reviewed license text in the same distribution.
+  Verify installed files against RECORD or read the locked wheel directly.
+  Multiple classifiers never establish an alternative grant on their own.
 - Rust: metadata comes from `cargo metadata --offline` or the local cargo
   registry cache; missing metadata names `cargo fetch --locked`.
   `MIT/Apache-2.0` is an alternative grant only in Cargo metadata.

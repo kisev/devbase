@@ -2385,7 +2385,7 @@ class DocumentationContentTest(unittest.TestCase):
             "2.13.1",
             "tauri-build",
             "2.8.1",
-            "`vite` `8.4.4`",
+            "`vite` `7.3.8`",
             "`tauri` `2.13.1`",
             "`tauri-build` `2.8.1`",
             "Apache-2.0 OR MIT",
@@ -2473,7 +2473,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "`@tauri-apps/cli` `2.13.1`",
                 "`tauri` `2.13.1`",
                 "`tauri-build` `2.8.1`",
-                "`vite` `8.4.4`",
+                "`vite` `7.3.8`",
                 "templates/agents/rust.md",
             ):
                 self.assertIn(needle, flat_text, f"Tauri pin/agent needle {needle!r} missing")
@@ -2786,7 +2786,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "2.13.1",
                 "tauri-rust-gui",
                 "tauri-build",
-                "8.4.4",
+                "7.3.8",
                 "TAURI_SIGNING_PRIVATE_KEY",
                 "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
                 "core:default",
@@ -5300,11 +5300,14 @@ class DocumentedExampleTest(unittest.TestCase):
         fingerprint = manifest["base_fingerprint"]
         current_revision = manifest["base_revision"]
         other_revision = "0" * 40 if current_revision != "0" * 40 else "1" * 40
-        manifest["base_revision"] = other_revision
-        manifest_path.write_text(
-            json.dumps(manifest, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
+        original = manifest_path.read_text(encoding="utf-8")
+        # Change only the diagnostic value, preserving the synced array layout.
+        altered = original.replace(
+            f'"base_revision": {json.dumps(current_revision)}',
+            f'"base_revision": {json.dumps(other_revision)}',
         )
+        self.assertEqual(json.loads(altered), {**manifest, "base_revision": other_revision})
+        manifest_path.write_text(altered, encoding="utf-8")
         before = tree_snapshot(self.project)
 
         # A different diagnostic git HEAD alone is not a stale base content fingerprint.

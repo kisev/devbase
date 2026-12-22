@@ -1010,7 +1010,9 @@ def _cache_matches(root: Path, inputs: list[str], fingerprint: str) -> bool:
 def _publish_runtime(
     project: Path, source: Path, inputs: list[str], manifest: dict[str, Any], *, restore: bool
 ) -> None:
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "devbase"
+    # Match the remote entrypoint even when Task uses private temporary caches.
+    home = os.environ.get("DEVBASE_ORIGINAL_CACHE_HOME") or os.environ.get("XDG_CACHE_HOME")
+    cache = Path(home or Path.home() / ".cache") / "devbase"
     parent = cache / manifest["base_source"]["commit"]
     target = parent / manifest["runtime_sha256"]
     if target.resolve() != target or target.is_relative_to(project):
@@ -1106,7 +1108,21 @@ def build_manifest(
 
 
 def serialize_manifest(manifest: dict[str, Any]) -> str:
-    return json.dumps(manifest, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    if not manifest:
+        return "{}\n"
+    fields = []
+    for key, value in sorted(manifest.items()):
+        prefix = f"  {json.dumps(key, ensure_ascii=False)}: "
+        comma = "," if len(fields) + 1 < len(manifest) else ""
+        if key in ("profiles", "components", "check_keys"):
+            # Catalog identifiers are ASCII. Count the whole line as Oxfmt does.
+            line = prefix + json.dumps(value, ensure_ascii=False) + comma
+            if len(line) <= 100:
+                fields.append(line)
+                continue
+        text = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False)
+        fields.append(prefix + text.replace("\n", "\n  ") + comma)
+    return "{\n" + "\n".join(fields) + "\n}\n"
 
 
 def load_manifest(project: Path) -> dict[str, Any] | None:

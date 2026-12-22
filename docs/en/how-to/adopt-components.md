@@ -201,6 +201,10 @@ After `task dev:sync`, `.devbase/manifest.json` uses `schema_version = 3`. It re
 `base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-char lowercase commit SHA>" }`
 alongside `base_fingerprint` and diagnostic `base_revision`.
 
+Sync keeps short identifier lists on one line using Oxfmt's default width of 100 columns
+and two-space indentation. Review the formatting change on the next explicit sync.
+Use `oxfmt --check .devbase/manifest.json` to check the generated file without rewriting it.
+
 A tag may resolve to a full commit at sync time. Only the resolved commit is stored; moving refs are never stored.
 SHA-256 repositories use the full 64-character lowercase commit SHA. Local self-hosted DevBase keeps `source = "."` and
 resolves `base_source` from its local checkout.
@@ -247,6 +251,10 @@ explicitly. Never copy an unexpected digest from an error without review.
 
 Normal setup and sequential commands use plain `task` without any extra files.
 
+Serialize all Task 3.55.0 loads that share a Git cache, even across projects. An ordinary
+`--offline` hook can overlap an online clone and the clone can lose its staging directory.
+Use the launcher below for online checks that must run alongside warm offline hooks.
+
 For independent online commands, copy `scripts/task_isolated.py` from a reviewed DevBase commit
 that contains it. Open `https://raw.githubusercontent.com/kisev/devbase/<SHA>/scripts/task_isolated.py`
 with the full commit ID, review the file and save it under the same path in your project.
@@ -254,12 +262,19 @@ The standalone script needs Python 3 and Task. It requires no DevBase checkout o
 
 ```sh
 python3 scripts/task_isolated.py --list-all
+python3 scripts/task_isolated.py dev:check
 ```
 
 Use one launcher per process. It isolates the Git and remote Taskfile caches before loading includes
 and removes them on exit. Each run starts cold and may prompt again. Pin a reviewed `checksum`
 for unattended runs. Keep ordinary `task dev:setup` and offline hooks serialized with their usual
 caches. Never run simultaneous writes to the same project or parallel nested Task processes.
+
+Run ordinary `task dev:setup` first for `dev:check`. The updated include uses the original
+cache home captured by the launcher in `DEVBASE_ORIGINAL_CACHE_HOME` for the DevBase runtime.
+Leave this variable unset in your shell. The check verifies the locked revision and runtime
+contents before execution. If verification fails, inspect the cache and repeat ordinary setup.
+The launcher starts with empty Task caches and cannot warm the ordinary offline include.
 
 Child tools inherit temporary `XDG_CACHE_HOME`. Set tool-specific cache paths in advance or use
 `XDG_CACHE_HOME="$DEVBASE_ORIGINAL_CACHE_HOME"` on an individual tool command that needs the

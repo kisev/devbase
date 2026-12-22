@@ -85,7 +85,7 @@ no Rune crates, files, scripts or implementation.
 
 The minimal TypeScript + Vite frontend uses Node LTS `26.15.1` + `npm` with committed `package-lock.json`. Exact pins:
 
-- `vite` `8.4.4` (MIT);
+- `vite` `7.3.8` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
 - `vitest` `5.1.2` (MIT);
 - `oxlint` `1.99.0` (MIT);

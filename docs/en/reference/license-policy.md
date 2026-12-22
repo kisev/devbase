@@ -81,13 +81,16 @@ fail closed as `unknown`:
 
 | Tier | Default action | Licenses |
 | --- | --- | --- |
-| `allow` | pass | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `PSF-2.0`, `Python-2.0` |
+| `allow` | pass | `MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `Zlib`, `Unlicense`, `CC0-1.0`, `BSL-1.0`, `BlueOak-1.0.0`, `PSF-2.0`, `Python-2.0` |
 | `deny-strong` | fail | `AGPL-1.0-only`, `AGPL-1.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-1.0-only`, `GPL-1.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `SSPL-1.0`, `OSL-3.0` |
 | `deny-weak` | fail by default (explicit exception required) | `LGPL-2.0-only`, `LGPL-2.0-or-later`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-1.0`, `MPL-1.1`, `MPL-2.0`, `EPL-1.0`, `EPL-2.0`, `EUPL-1.1`, `EUPL-1.2`, `CDDL-1.0`, `CDDL-1.1`, `CPL-1.0` |
 | `unknown` | fail closed | missing license metadata, non-SPDX/unparseable expression, or any ID/expression not listed above |
 
 `CC0-1.0` is intentionally in the permissive/public-domain allow tier for data and assets; add it to project
 `[license.policy] deny` for a stricter code-only policy.
+
+`BlueOak-1.0.0` permits modification and distribution. When distributing copies or portions, include the
+[license text](https://blueoakcouncil.org/license/1.0.0.md) or a link to it. Other versions remain unlisted.
 
 ## SPDX expression evaluation
 
@@ -163,8 +166,9 @@ Alternatives were evaluated and rejected for this boundary:
 ## Offline inventory and prerequisites
 
 The `licenses` command writes no project files and never uses the network. It checks canonical unsupported manifests
-first, then evaluates recognized root manifests and nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` files.
-Discovery skips `.git`, `.venv` and `node_modules` and does not follow directory symlinks. Each of these three lock
+first, then evaluates recognized root manifests and nested `uv.lock`, `Cargo.lock`, `package-lock.json`
+and `pnpm-lock.yaml` files.
+Discovery skips `.git`, `.venv` and `node_modules` and does not follow directory symlinks. Each of these four lock
 types has its own inventory even when there is no root manifest. Text findings include `lock=<relative path>` and
 JSON findings include `lock`. Policy exceptions still match `ecosystem:name@version` across projects.
 
@@ -192,20 +196,29 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
 - **Node `package-lock.json` via Trivy**: Trivy `0.77.0` runs offline with `--scanners license`, `--offline-scan`,
   `--skip-db-update`, `--skip-check-update`, `--skip-version-check`, `--format json` and a temporary cache directory,
   reading `Results[].Class == "lang-pkgs"` package inventory and `Licenses` metadata. Node `package-lock.json` v2/v3
-  license metadata is evaluated from this inventory; packages without license metadata become `UNKNOWN`. Local
-  project/workspace packages (including `package.json` identity) are filtered out.
+  license metadata comes from this inventory. Packages without license metadata become `UNKNOWN`.
+  Each lock needs its own matching target for external names and versions, including development and optional
+  platform packages (`--include-dev-deps`). Identical graphs still produce separate findings. A missing target
+  or dependency fails with the affected path. Local roots and verified links to declared workspace members
+  are excluded. Ambiguous links and collisions with external identities fail the check.
 - **Python (`.venv` dist-info)**: when a Python manifest exists (`uv.lock`, `poetry.lock`, `Pipfile.lock`,
   `requirements*.txt`, `pyproject.toml`), license metadata is read offline from installed package `*.dist-info/METADATA`
   under `.venv/lib/python*/site-packages` or `.venv/Lib/site-packages`, with PEP 503 normalized package names. License
   resolution precedence is PEP 639 `License-Expression`, then the `License` header (SPDX ID/expression or documented
   aliases such as `MIT License` / `Apache License 2.0` or license text inference), then mapped `License::` trove
-  classifiers; multiple classifiers become an `OR` expression. Missing evidence for locked/declared
+  classifiers. Multiple classifiers alone never imply `OR`. Missing evidence for locked/declared
   dependencies fails with an actionable prerequisite naming `uv sync` (run `uv sync` to install dependencies into
   `.venv`), not per-package exceptions. Installed packages with missing, unlisted or malformed metadata remain
   `UNKNOWN` and fail closed.
   Findings distinguish declaration headers, mapped classifiers and explicit bundled `License:` labels.
   A historical GPL reference or an AGPL compatibility clause cannot establish the package grant. Ambiguous
   bundles stay `UNKNOWN` even with a BSD classifier. Review bundled terms separately for installations and wheels.
+  For `PSFL`, `Modified BSD License` and `Dual License`, the pack requires matching classifiers and a reviewed
+  complete license text (SHA-256 after whitespace normalization). Installed `METADATA` and license bytes must
+  match unique `RECORD` paths, sizes and SHA-256 digests. Wheel evidence comes from the same dist-info directory
+  in the verified archive. The report identifies the proof. The reviewed PSF version 2 text yields `PSF-2.0`.
+  Both reviewed BSD texts include non-endorsement and yield `BSD-3-Clause`. The mixed text explicitly covers
+  all code under BSD and only some contributions under Apache. Unspecified BSD alone remains unresolved.
 - **Setuptools fixtures**: a `my-test-package@1.0` test egg under `pkg_resources/tests/data` in a uv environment
   appears separately as `BUNDLED_FIXTURE` (`bundled_fixtures` in JSON) only for the exact shipped path, an
   evaluated setuptools owner and a unique matching `RECORD` path, size and SHA-256. The report includes the
@@ -238,6 +251,20 @@ replaces, relaxes or duplicates this license policy gate.
 Missing Python/Rust environment metadata does not affect commits or `fast`; it fails `pre-push`/`full` with the explicit
 `uv sync`/`cargo fetch --locked` prerequisite error. It never produces a false green.
 
+### Required lock files
+
+To detect deleted workspace locks, declare the minimum set in `.devbase/config.toml`:
+
+```toml
+[license.inventory]
+required_locks = ["uv.lock", "apps/api/uv.lock", "package-lock.json", "apps/site/package-lock.json"]
+```
+
+Use a nonempty list of unique project-relative paths to `uv.lock`, `Cargo.lock`, `package-lock.json` or
+`pnpm-lock.yaml`. Use `/` separators and literal paths without aliases, globs or symlinks. The check fails if
+any required file is missing or the entire inventory is empty. Other discovered locks remain in scope.
+The pack rejects conflicting uv source kinds such as `registry` and `editable` even without this setting.
+
 ### Unsupported manifests and empty inventory
 
 Unsupported root dependency manifests fail closed with exit `1` before inventory. The canonical unsupported list is
@@ -262,7 +289,7 @@ JSON mode prints the object below and exits `1`:
 }
 ```
 
-The clean no-manifest path applies only when no recognized and no unsupported manifests exist: text mode prints
+Without required locks, when no recognized or unsupported manifests exist, text mode prints
 `OK no dependency manifests found`, JSON mode prints the object below (sorted keys), and the exit code is `0`:
 
 ```json
@@ -293,7 +320,7 @@ JSON mode prints the object below and exits `1`:
 ```
 
 Trivy missing/non-zero/invalid JSON, scanner errors and dependencies with missing/unrecognized license metadata fail
-closed with a non-zero exit. No network access is attempted. Absent manifests are clean; unsupported manifests or
+closed with a non-zero exit. No network access is attempted. Unsupported manifests or
 declaring manifests with empty inventory never take the clean path, so the command cannot report a false green.
 
 ## CLI behavior

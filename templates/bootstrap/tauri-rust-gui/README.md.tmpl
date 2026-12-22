@@ -11,7 +11,7 @@ materialized as `LICENSE` by the `core.license` component.
 
 - **Tauri 2 is the default Rust GUI stack.** The Rust backend lives in `src-tauri/` and pins `tauri` `2.13.1` and
   `tauri-build` `2.8.1` on the Tauri 2 line; the Tauri CLI is `@tauri-apps/cli` `2.13.1`.
-- **Minimal TypeScript + Vite frontend.** The frontend is a small TypeScript app served by Vite `8.4.4` with Node LTS
+- **Minimal TypeScript + Vite frontend.** The frontend is a small TypeScript app served by Vite `7.3.8` with Node LTS
   `26.15.1` and `npm` as the default runtime and package manager. The frontend framework choice remains open; start
   minimal and record any framework addition in the project's OpenSpec change.
 - **Rune is a future stack to revisit later.** Rune is documented here for planning only and is not implemented in this
@@ -56,7 +56,10 @@ npm run check              # oxlint, oxfmt --check, tsc --noEmit and Vitest
 `core:default` to the `main` window. Add permissions narrowly when a plugin requires them.
 
 Tauri 2 icons are generated from a project-owned square PNG, not committed as binaries in this template; see
-`src-tauri/icons/README.md` and run `npm run tauri -- icon path/to/app-icon.png` before packaging.
+`src-tauri/icons/README.md` and run `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
+
+Review the resolved Cargo lock separately. The current Tauri 2 dependency graph includes MPL-2.0 crates
+and unlisted expressions that block the default license gate even when all npm dependencies pass.
 
 Code-signing and updater-signing material must stay outside the repository in environment variables or CI secrets:
 
@@ -136,7 +139,7 @@ Direct pinned dependencies use permissive licenses:
 
 - Tauri: `@tauri-apps/cli` `2.13.1` (Apache-2.0 OR MIT), `tauri` crate `2.13.1` and `tauri-build` crate `2.8.1`
   (Tauri 2 line; Apache-2.0 OR MIT).
-- Frontend: Vite `8.4.4` (MIT), TypeScript `7.1.2` (Apache-2.0), Vitest `5.1.2` (MIT), oxlint `1.99.0` and oxfmt
+- Frontend: Vite `7.3.8` (MIT), TypeScript `7.1.2` (Apache-2.0), Vitest `5.1.2` (MIT), oxlint `1.99.0` and oxfmt
   `0.84.0` (MIT), Node LTS `26.15.1` (MIT with bundled third-party notices).
 - If the frontend later adds `@tauri-apps/api` for command/event bindings, pin a verified Tauri 2.x release explicitly
   and review its Apache-2.0 OR MIT license; the JS API version is published independently from the `2.13.1` CLI/core

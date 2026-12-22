@@ -236,7 +236,7 @@ The `tauri-rust-gui` bootstrap template is the default Rust GUI starter over the
 - Tauri 2 is the default Rust GUI stack with a minimal TypeScript + Vite frontend on Node LTS `26.15.1` + npm and
   `package-lock.json`.
 - Frontend and CLI pins are permissive: `@tauri-apps/cli` `2.13.1`, `oxfmt` `0.84.0`, `oxlint` `1.99.0`,
-  `typescript` `7.1.2`, `vite` `8.4.4` and `vitest` `5.1.2`.
+  `typescript` `7.1.2`, `vite` `7.3.8` and `vitest` `5.1.2`.
 - Rust crates pin `tauri` `2.13.1` (Tauri 2 line) and `tauri-build` `2.8.1`.
 - The template includes a Rust workspace, Tauri 2 configuration schema, deny-by-default capabilities limited to
   `core:default`, icon generation notes without committed placeholder binaries, and signing guidance that uses

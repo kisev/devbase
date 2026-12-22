@@ -141,7 +141,7 @@ Exact pins:
 - `oxfmt` `0.84.0` (MIT);
 - `oxlint` `1.99.0` (MIT);
 - `typescript` `7.1.2` (Apache-2.0);
-- `vite` `8.4.4` (MIT);
+- `vite` `7.3.8` (MIT);
 - `vitest` `5.1.2` (MIT);
 - `tauri` `2.13.1` (Apache-2.0 OR MIT);
 - `tauri-build` `2.8.1` (Apache-2.0 OR MIT).
@@ -207,7 +207,9 @@ Capabilities are deny-by-default. `src-tauri/capabilities/default.json` grants o
 window. Add permissions narrowly.
 
 `src-tauri/icons/` contains only `src-tauri/icons/README.md` with no binary placeholder icons. Generate the expected
-icons from a project-owned square PNG with `npm run tauri -- icon path/to/app-icon.png`.
+icons from a project-owned square PNG with `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
+Check the generated Cargo lock separately. The current Tauri 2 graph includes MPL-2.0 crates and unlisted
+expressions that block the default license gate even when all npm dependencies pass.
 
 Signing keys stay outside the repository in environment variables or CI secret stores. Use
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` plus platform signing secrets for macOS

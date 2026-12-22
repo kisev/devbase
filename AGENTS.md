@@ -24,10 +24,18 @@ Instructions for agents working in the DevBase repository.
   Git include resolution while retaining the original staged index for shared hooks. Serialize Task 3.55.0 loads on
   a shared cache and review changed `remote/taskfile.yml` bytes before updating a pinned checksum. Independent
   online Linux calls can optionally use `python3 scripts/task_isolated.py --list-all` with private cold caches.
-  Keep ordinary setup and offline hooks on their usual caches. Zizmor 1.33.1
+  Isolated checks use `DEVBASE_ORIGINAL_CACHE_HOME` for the verified runtime. Keep ordinary setup and
+  offline hooks on their usual caches. Keep manifest identifier arrays inline for lines up to 100 columns.
+  Zizmor 1.33.1
   reports a full SHA-256 external `uses:` as unpinned. Keep the full revision and the finding visible.
-- License inventory preserves root and nested `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml` paths. Prepare each
-  workspace separately, including installed metadata for alternate Python versions under the lock owner's
+- License inventory preserves root and nested `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml`
+  paths. Reconcile every npm target including development and optional records. Exclude only proven local
+  identities. Optional `[license.inventory].required_locks` is a minimum set. Keep every discovered lock in
+  scope and require nonempty aggregate evidence when configured. Reject conflicting uv source kinds.
+  Require complete reviewed texts and matching classifiers for ambiguous Python grants, backed
+  by installed RECORD paths, hashes and sizes or a verified wheel. Never infer OR from classifiers.
+  Only `BlueOak-1.0.0` is approved in its family. Distribute copies or portions with its text or a link.
+  Prepare each workspace separately, including installed metadata for alternate Python versions under the lock owner's
   `.venv/<target>`. Alternatively, keep the primary environment and stage every wheel for a missing version
   in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
   Never pool environments or skip a lock to make a gate pass.

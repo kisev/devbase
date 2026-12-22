@@ -200,7 +200,7 @@ EXPECTED_DEV_DEPENDENCIES = {
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "typescript": "7.1.2",
-    "vite": "8.4.4",
+    "vite": "7.3.8",
     "vitest": "5.1.2",
 }
 EXPECTED_SCRIPTS = {
@@ -722,6 +722,8 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(root_package["name"], "sample-project")
             self.assertEqual(root_package["version"], "0.1.0")
             self.assertEqual(root_package["devDependencies"], EXPECTED_DEV_DEPENDENCIES)
+            self.assertNotIn("overrides", package)
+            self.assertFalse(any("node_modules/lightningcss" in key for key in lock["packages"]))
             self.assertEqual(root_package["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
             for name, version in EXPECTED_DEV_DEPENDENCIES.items():
                 with self.subTest(locked_package=name):
@@ -1124,7 +1126,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "`@tauri-apps/cli` `2.13.1`",
                 "`tauri` `2.13.1`",
                 "`tauri-build` `2.8.1`",
-                "Vite `8.4.4`",
+                "Vite `7.3.8`",
                 "TypeScript `7.1.2`",
                 "Vitest `5.1.2`",
                 "oxlint `1.99.0`",

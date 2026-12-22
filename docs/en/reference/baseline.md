@@ -13,6 +13,69 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## License evidence, required locks, consumer tooling and Tauri on 2026-12-22
+
+The reviewed `remote/taskfile.yml` SHA-256 is
+`d6132a598b01226fa5a4aa2a5988138691027e0e55a92f0e79616d76911d044a`.
+The isolated runtime and manifest tests cover shared runtime checks and the Oxfmt 100-column boundary.
+Both final gates ran 431 tests, checked all 158 npm identities and validated 24 OpenSpec items.
+Sync preview reported `No changes`. Times below are wall seconds.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -B -m unittest discover -s tests -p test_pack_license.py` (45 tests before required locks) | 0 | 15.020 |
+| `python3 -B -m unittest discover -s tests -p test_pack_license.py -k required_locks` | 0 | 3.455 |
+| `task dev:sync` | 0 | 0.235 |
+| `task dev:sync -- --dry-run` | 0 | 0.243 |
+| `task dev:check` | 0 | 0.215 |
+| `task dev:check-core-license-policy` | 0 | 0.506 |
+| `task fast` | 0 | 11.680 |
+| `task pre-push` | 0 | 241.268 |
+| `task full` | 0 | 233.962 |
+| `openspec validate --all` | 0 | 0.707 |
+
+Earlier runs caught Markdown issues (`task fast`, 201, 6.463 s), a private template root name
+(`task pre-push`, 201, 11.311 s) and twelve MPL-2.0 lightningcss packages (`task full`, 201, 12.040 s).
+The standalone `python3 -m unittest discover -s tests -p 'test_*.py' -v` run (1, 223.050 s) found a
+revision-only fixture that also changed JSON layout. Both final runs passed with the corrected fixture.
+
+### Generated Tauri 2 project
+
+Linux, Node 26.15.1, npm 11.21.3, Vite 7.3.8 (MIT), Rust 1.100.1. A clean render of `tauri-rust-gui`
+used `tauri-proof` as the project name. Vite development and preview served HTTP 200 on ports 1420 and 4173.
+Both Vitest and Rust ran two tests each. The native run set `CARGO_PROFILE_DEV_DEBUG=0`,
+`CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_INCREMENTAL=0`. Before icon generation the Rust test command
+failed (101, 66.447 s) on a missing `32x32.png`. The build used a temporary 1024-pixel square PNG.
+
+| Command in the generated project | Exit | Seconds |
+| --- | --- | --- |
+| `npm ci --no-fund --no-audit` | 0 | 16.225 |
+| `npm exec --offline -- vite --version` | 0 | 0.382 |
+| `npm test` | 0 | 0.708 |
+| `npm run build` | 0 | 0.590 |
+| `cargo generate-lockfile` | 0 | 3.440 |
+| `cargo fetch --locked` | 0 | 1.711 |
+| `npm run tauri -- icon ../app-icon.png` | 0 | 2.852 |
+| `cargo test --locked --offline -j 4` | 0 | 4.619 |
+| `npm run tauri -- build --debug --no-bundle -- --locked --offline -j 4` | 0 | 11.607 |
+
+From DevBase, `python3 -I -B packs/licenses/license_policy.py licenses --project "$generated" --format json`
+(1, 0.844 s) allowed all 158 npm records. The independently resolved `Cargo.lock` had 349 allowed, five
+MPL-2.0 denials and 23 unknowns. `tauri-build` requires `tauri-utils`, which reaches `cssparser` through
+`dom_query`. This generated project remains blocked. No exception was applied.
+
+### Advisory OpenSpec verification
+
+All ten tasks across four changes matched the implementation. No critical findings.
+
+- `reconcile-npm-and-python-evidence`: per-target npm tests, verified grants and exact Blue Oak coverage
+  preserve denial behavior. The 32 prior denials were replayed as expressions without a consumer pilot.
+- `require-license-locks`: missing owners, invalid paths, empty inventory, extra locks and mixed uv sources
+  are covered by the three required-lock tests.
+- `stabilize-consumer-tooling`: isolation and manifest tests cover runtime rejection and 100/101 columns.
+- `use-supported-tauri-vite`: render tests and the build above confirm the frontend contract. The Cargo
+  findings remain a warning for adoption. No desktop session or installer was tested.
+
 ## Thin consumer runtime on 2026-12-22
 
 Sync retired five managed runtime copies and refreshed the setup action and four workflows. Repeating sync

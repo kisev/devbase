@@ -169,6 +169,31 @@ class LicensePolicyTests(unittest.TestCase):
             with self.subTest(license=license_id):
                 self.assert_decision(license_id, "DENIED", "deny-weak")
 
+    def test_blue_oak_exact_version_and_existing_denials(self) -> None:
+        self.assert_decision("BlueOak-1.0.0", "ALLOWED", "allow")
+        for value in ("BlueOak", "BlueOak-1.0.1", "BlueOak-2.0.0", "blueoak-1.0.0"):
+            self.assert_decision(value, "UNKNOWN", "unknown")
+        self.assert_decision("BlueOak-1.0.0 AND MPL-2.0", "DENIED", "deny-weak")
+        self.assert_decision(
+            "BlueOak-1.0.0",
+            "DENIED",
+            "project-deny",
+            config=self.make_config(deny=["BlueOak-1.0.0"]),
+        )
+        # Replay the reported distribution of six Python and 26 npm denials.
+        expressions = (
+            ["MPL-2.0"] * 5
+            + ["GPL-3.0-or-later"]
+            + ["LGPL-3.0-or-later"] * 10
+            + ["Apache-2.0 AND LGPL-3.0-or-later"] * 3
+            + ["Apache-2.0 AND LGPL-3.0-or-later AND MIT"]
+            + ["MPL-2.0"] * 12
+        )
+        self.assertEqual(len(expressions), 32)
+        for expression in expressions:
+            tier = "deny-strong" if expression.startswith("GPL-") else "deny-weak"
+            self.assert_decision(expression, "DENIED", tier)
+
     def test_unknown_and_missing_licenses_fail_closed(self) -> None:
         self.assert_decision("Unlisted-1.0", "UNKNOWN", "unknown")
         missing = DEVBASE.LicensePackage("npm", "demo", "1.0.0", ())
@@ -323,6 +348,113 @@ class LicensePolicyTests(unittest.TestCase):
                 self.assertEqual(DEVBASE._license_from_python_metadata(message), expected)
 
     # -- CLI Python tests ------------------------------------------------
+
+    def test_verified_distribution_grants(self) -> None:
+        fixtures = REPO_ROOT / "tests/fixtures/license-grants"
+        for sample, label, classifiers, relative, expected in (
+            ("psf-2", "PSFL", ["Python Software Foundation License"], "LICENSE", "PSF-2.0"),
+            (
+                "bsd-all",
+                "Dual License",
+                ["Apache Software License", "BSD License"],
+                "LICENSE",
+                "BSD-3-Clause",
+            ),
+            (
+                "modified-bsd",
+                "Modified BSD License",
+                ["BSD License"],
+                "licenses/LICENSE.txt",
+                "BSD-3-Clause",
+            ),
+        ):
+            owner = self.project(sample)
+            dist = owner / ".venv/Lib/site-packages/httpx-2.dist-info"
+            license_file = dist / relative
+            license_file.parent.mkdir(parents=True)
+            data = (fixtures / f"{sample}.txt").read_bytes()
+            headers = f"License: {label}\n" + "".join(
+                f"Classifier: License :: OSI Approved :: {c}\n" for c in classifiers
+            )
+            if relative.startswith("licenses/"):
+                headers += "License-File: LICENSE.txt\nLicense-File: AUTHORS\n"
+                (license_file.parent / "AUTHORS").write_text("Contributors\n")
+            elif sample == "bsd-all":
+                headers += "License-File: LICENSE\n"
+            metadata = dist / "METADATA"
+            metadata.write_text(f"Name: HTTPX\nVersion: 2\n{headers}")
+            license_file.write_bytes(data)
+            record = dist / "RECORD"
+            rows = []
+            for path in (metadata, license_file):
+                raw = path.read_bytes()
+                digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).decode().rstrip("=")
+                rows.append(f"{path.relative_to(dist.parent)},sha256={digest},{len(raw)}\n")
+
+            def installed(owner=owner):
+                return DEVBASE._read_python_environment_packages(owner)[("httpx", "2")]
+
+            def wheel(content, extra=None, *, relative=relative, owner=owner, headers=headers):
+                files = {relative: content}
+                if extra:
+                    files[extra] = content
+                path = self.cached_wheel(owner, headers, files=files)
+                return DEVBASE._wheel_package(path.parent, path.stem)
+
+            for invalid in (
+                "",
+                rows[1],
+                rows[0],
+                "".join(rows) * 2,
+                "".join(rows).replace("sha256=", "sha512="),
+                "".join(rows).rstrip().rsplit(",", 1)[0] + ",0\n",
+            ):
+                record.write_text(invalid)
+                self.assertTrue(
+                    DEVBASE.evaluate_license_package(installed(), self.policy, self.config).failed
+                )
+            record.write_text("".join(rows))
+            for package, proof in ((installed(), "RECORD"), (wheel(data), "wheel")):
+                self.assertEqual(package.licenses, (expected,))
+                self.assertIn(proof + " SHA-256", package.evidence[-1])
+                self.assertFalse(
+                    DEVBASE.evaluate_license_package(package, self.policy, self.config).failed
+                )
+            metadata.write_bytes(metadata.read_bytes() + b"\n")
+            self.assertNotEqual(installed().licenses, (expected,))
+            metadata.write_bytes(metadata.read_bytes()[:-1])
+            license_file.write_bytes(data + b" ")
+            self.assertNotEqual(installed().licenses, (expected,))
+            license_file.unlink()
+            license_file.symlink_to(fixtures / f"{sample}.txt")
+            self.assertNotEqual(installed().licenses, (expected,))
+            for package in (
+                wheel(data[:-100]),
+                wheel(data + b" GPL"),
+                wheel(data, "COPYING"),
+                wheel(data, "licenses/other"),
+            ):
+                self.assertNotEqual(package.licenses, (expected,))
+            denied = self.cached_wheel(
+                owner, headers + "License-Expression: MPL-2.0", files={relative: data}
+            )
+            self.assertEqual(
+                DEVBASE._wheel_package(denied.parent, denied.stem).licenses, ("MPL-2.0",)
+            )
+
+    def test_ambiguous_python_classifiers_do_not_grant_alternatives(self) -> None:
+        prefix = "Classifier: License :: OSI Approved :: "
+        for value in (
+            "License: BSD License",
+            "License: Dual License",
+            prefix + "BSD License",
+            prefix + "MIT License\n" + prefix + "Apache Software License",
+            prefix + "MIT License\n" + prefix + "GNU General Public License v3 (GPLv3)",
+        ):
+            package = DEVBASE._python_package(
+                "Name: demo\nVersion: 1\n" + value, self.base, "python-env"
+            )
+            self.assertEqual(package.licenses, ("UNKNOWN",))
 
     def test_python_grants_and_bundled_notices(self) -> None:
         project = self.project("notices")
@@ -596,7 +728,12 @@ class LicensePolicyTests(unittest.TestCase):
         }
 
     def cached_wheel(
-        self, owner: Path, headers: str = "License-Expression: MIT", *, duplicate: bool = False
+        self,
+        owner: Path,
+        headers: str = "License-Expression: MIT",
+        *,
+        duplicate: bool = False,
+        files: dict[str, bytes] | None = None,
     ) -> Path:
         cache = owner / ".venv/devbase-wheels"
         cache.mkdir(parents=True, exist_ok=True)
@@ -604,6 +741,8 @@ class LicensePolicyTests(unittest.TestCase):
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             text = f"Name: HTTPX\nVersion: 2\n{headers}\n"
             archive.writestr("httpx-2.dist-info/METADATA", text)
+            for name, content in (files or {}).items():
+                archive.writestr("httpx-2.dist-info/" + name, content)
             if duplicate:
                 archive.writestr("other-2.dist-info/METADATA", text)
             archive.writestr("setup.py", "raise RuntimeError('must never execute')")
@@ -1277,9 +1416,240 @@ snapshots:
 
     # -- Node / other Trivy tests ---------------------------------------
 
+    def npm_lock(self, project: Path, **versions: str) -> None:
+        packages = {f"node_modules/{k}": {"version": v} for k, v in versions.items()}
+        (project / "package-lock.json").write_text(
+            json.dumps({"lockfileVersion": 3, "packages": packages})
+        )
+
+    def test_required_locks_config_and_empty_inventory(self) -> None:
+        project = self.project("required")
+        config = project / ".devbase/config.toml"
+        self.assertEqual(self.run_license_check(project).returncode, 0)
+        for value in (True, "uv.lock", [], [7], ["uv.lock", "uv.lock"]):
+            with self.subTest(value=value), self.assertRaises(DEVBASE.DevbaseError):
+                DEVBASE._required_locks({"inventory": {"required_locks": value}})
+        for bad in ([], {}, {"locks": ["uv.lock"]}, {"required_locks": ["uv.lock"], "skip": []}):
+            with self.subTest(bad=bad), self.assertRaises(DEVBASE.DevbaseError):
+                DEVBASE._required_locks({"inventory": bad})
+        for path in (
+            "",
+            "/uv.lock",
+            "./uv.lock",
+            "a/../uv.lock",
+            "a//uv.lock",
+            "a/uv.lock/",
+            "a\\uv.lock",
+            "C:/uv.lock",
+            "a\nb/uv.lock",
+            " */uv.lock",
+            "*/uv.lock",
+            "app /uv.lock",
+            "app/package.json",
+            "uv.lock ",
+        ):
+            with self.subTest(path=path), self.assertRaises(DEVBASE.DevbaseError):
+                DEVBASE._required_locks({"inventory": {"required_locks": [path]}})
+        for path in (
+            "app/uv.lock",
+            "app/Cargo.lock",
+            "app/pnpm-lock.yaml",
+            "app/package-lock.json",
+        ):
+            config.write_text(f'[license.inventory]\nrequired_locks = ["{path}"]\n')
+            proc = self.run_license_check(project)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(path, self.combined(proc))
+        target = self.base / "package-lock.json"
+        target.write_text('{"lockfileVersion":3,"packages":{}}')
+        (project / "app").symlink_to(self.base, target_is_directory=True)
+        self.assertNotEqual(self.run_license_check(project).returncode, 0)
+        (project / "app").unlink()
+        (project / "app").mkdir()
+        lock = project / "app/package-lock.json"
+        lock.symlink_to(target)
+        self.assertNotEqual(self.run_license_check(project).returncode, 0)
+        lock.unlink()
+        shutil.copyfile(target, lock)
+        tool = self.fake_trivy({"Results": []})
+        env = {"PATH": f"{tool}:{os.environ['PATH']}"}
+        proc = self.run_license_check(project, extra_env=env, extra=("--format", "json"))
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(proc.stdout)["inventory_manifests"], ["app/package-lock.json"])
+        config.write_text("")
+        self.assertEqual(self.run_license_check(project, extra_env=env).returncode, 0)
+
+    def test_required_locks_reconcile_each_owner(self) -> None:
+        project = self.project("owners")
+        results = []
+        expected = []
+        for owner in (".", "apps/a", "apps/b", "apps/c"):
+            result = self.uv_project(project, owner, "1")
+            results.append(result)
+            self.install_metadata(project / owner, "1")
+            expected.append((result["Target"], "pypi:httpx@1"))
+
+        def add_npm(path: str) -> None:
+            lock = project / path
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            packages = {}
+            rows = []
+            for name, flag in (("demo", "dev"), ("platform", "optional")):
+                packages[f"node_modules/{name}"] = {"version": "1.0.0", flag: True}
+                rows.append({"Name": name, "Version": "1.0.0", "Licenses": ["MIT"]})
+                expected.append((path, f"npm:{name}@1.0.0"))
+            lock.write_text(json.dumps({"lockfileVersion": 3, "packages": packages}))
+            results.append({"Class": "lang-pkgs", "Type": "npm", "Target": path, "Packages": rows})
+
+        def scan():
+            tool = self.fake_trivy({"Results": results})
+            return self.run_license_check(
+                project,
+                extra_env={"PATH": f"{tool}:{os.environ['PATH']}"},
+                extra=("--format", "json"),
+            )
+
+        add_npm("package-lock.json")
+        add_npm("apps/site/package-lock.json")
+        required = [row["Target"] for row in results]
+        (project / ".devbase/config.toml").write_text(
+            f"[license.inventory]\nrequired_locks = {json.dumps(required)}\n"
+        )
+        proc = scan()
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        findings = json.loads(proc.stdout)["findings"]
+        self.assertCountEqual([(f["lock"], f["package"]) for f in findings], expected)
+        for path in required:
+            lock = project / path
+            contents = lock.read_bytes()
+            lock.unlink()
+            proc = scan()
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(f"missing required locks: {path}", self.combined(proc))
+            lock.write_bytes(contents)
+        for index in (0, 1):
+            rows = results[-1]["Packages"]
+            removed = rows.pop(index)
+            proc = scan()
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(removed["Name"], self.combined(proc))
+            rows.insert(index, removed)
+        shutil.rmtree(project / "apps/b/.venv")
+        proc = scan()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("apps/b/uv.lock", self.combined(proc))
+        self.install_metadata(project / "apps/b", "1")
+        add_npm("extra/package-lock.json")
+        for licenses, decision in ((["GPL-3.0-only"], "DENIED"), ([], "UNKNOWN")):
+            results[-1]["Packages"][0]["Licenses"] = licenses
+            proc = scan()
+            self.assertNotEqual(proc.returncode, 0)
+            findings = json.loads(proc.stdout)["findings"]
+            self.assertCountEqual([(f["lock"], f["package"]) for f in findings], expected)
+            self.assertEqual(
+                [f["lock"] for f in findings if f["decision"] == decision],
+                ["extra/package-lock.json"],
+            )
+
+    def test_required_locks_mixed_uv_sources_fail_even_without_opt_in(self) -> None:
+        project = self.project("mixed")
+        self.uv_project(project, "app", "1")
+        lock = project / "app/uv.lock"
+        text = lock.read_text()
+        tool = self.fake_trivy({"Results": []})
+        for local in ("editable", "virtual", "directory"):
+            lock.write_text(text.replace("registry =", f'{local} = ".", registry ='))
+            proc = self.run_license_check(
+                project, extra_env={"PATH": f"{tool}:{os.environ['PATH']}"}
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("app/uv.lock: ambiguous uv.lock source", self.combined(proc))
+
+    def test_npm_targets_and_workspace(self) -> None:
+        project = self.project("npm")
+        packages = {
+            "": {
+                "name": "@@PROJECT_NAME@@",
+                "version": "0.1.0",
+                "workspaces": ["apps/*"],
+                "devDependencies": {"demo": "1.0.0"},
+            },
+            "apps/lib": {"name": "@test/lib", "version": "1.0.0"},
+            "node_modules/@test/lib": {"resolved": "apps/lib", "link": True},
+            "node_modules/demo": {"version": "1.0.0", "dev": True, "license": "MIT"},
+            "node_modules/@test/platform": {
+                "version": "2.0.0",
+                "optional": True,
+                "license": "MPL-2.0",
+            },
+        }
+        targets = ["package-lock.json", "site/package-lock.json"]
+        for target in targets:
+            path = project / target
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps({"lockfileVersion": 3, "packages": packages}))
+        real = self.run_license_check(project)
+        self.assertEqual(real.stdout.count("ALLOWED npm:demo@1.0.0"), 2, self.combined(real))
+        self.assertEqual(real.stdout.count("DENIED npm:@test/platform@2.0.0"), 2)
+        self.assertNotIn("npm:@test/lib", real.stdout)
+        rows = [
+            {"Name": "demo", "Version": "1.0.0"},
+            {"Name": "@test/platform", "Version": "2.0.0", "Licenses": ["MIT"]},
+            {"Name": "@test/lib", "Version": "1.0.0"},
+        ]
+        results = [
+            {"Class": "lang-pkgs", "Type": "npm", "Target": t, "Packages": rows} for t in targets
+        ]
+
+        def scan():
+            tool = self.fake_trivy({"Results": results})
+            return self.run_license_check(
+                project,
+                extra_env={"PATH": f"{tool}:{os.environ['PATH']}"},
+                extra=("--format", "json"),
+            )
+
+        proc = scan()
+        findings = json.loads(proc.stdout)["findings"]
+        self.assertEqual(sorted(f["lock"] for f in findings if f["decision"] == "UNKNOWN"), targets)
+        self.assertEqual(len(findings), 4)
+        results[1]["Packages"] = rows[:1]
+        self.assertIn("@test/platform@2.0.0", scan().stderr)
+        results.pop()
+        self.assertIn(targets[1], scan().stderr)
+
+    def test_npm_ambiguous_workspace_and_malformed_lock(self) -> None:
+        lock = self.base / "package-lock.json"
+        for target in ("../lib", "apps/lib", "apps/missing"):
+            packages = {
+                "": {"workspaces": ["apps/*"]},
+                "apps/lib": {"version": "1.0.0"},
+                "node_modules/lib": {"link": True, "resolved": target},
+                "node_modules/demo/node_modules/lib": {"version": "1.0.0"},
+            }
+            lock.write_text(json.dumps({"lockfileVersion": 3, "packages": packages}))
+            self.assertRaises(DEVBASE.DevbaseError, DEVBASE._npm_identities, lock)
+        member = {"name": "demo", "version": "1.0.0"}
+        graph = {
+            "": {"workspaces": ["apps/*"]},
+            "apps/demo": member,
+            "node_modules/demo": {"link": True, "resolved": "apps/demo"},
+        }
+        lock.write_text(json.dumps({"lockfileVersion": 3, "packages": graph}))
+        self.assertEqual(DEVBASE._npm_identities(lock), (set(), {("demo", "1.0.0")}))
+        graph["apps/demo"] = {**member, "devDependencies": {"missing": "1"}}
+        lock.write_text(json.dumps({"lockfileVersion": 3, "packages": graph}))
+        self.assertRaises(DEVBASE.DevbaseError, DEVBASE._npm_identities, lock)
+        for text in ("{}", '{"lockfileVersion":3,"packages":{},"packages":{}}', "{"):
+            lock.write_text(text)
+            self.assertRaises(DEVBASE.DevbaseError, DEVBASE._npm_identities, lock)
+
     def test_node_trivy_fixture_allow_deny_unknown_and_json(self) -> None:
         project = self.project("node-project")
-        (project / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        self.npm_lock(
+            project,
+            **{"mit-lib": "1.0.0", "gpl-lib": "2.0.0", "dual-lib": "3.0.0", "unknown-lib": "4.0.0"},
+        )
         report = {
             "Results": [
                 {
@@ -1457,16 +1827,14 @@ snapshots:
         (project / "package.json").write_text(
             '{"name": "fixture", "version": "1.0.0"}\n', encoding="utf-8"
         )
-        (project / "package-lock.json").write_text(
-            '{"name": "fixture", "version": "1.0.0", "lockfileVersion": 3, "packages": {}}\n',
-            encoding="utf-8",
-        )
+        self.npm_lock(project, **{"mit-lib": "1.0.0"})
         bin_dir = self.fake_trivy(
             {
                 "Results": [
                     {
                         "Class": "lang-pkgs",
                         "Type": "npm",
+                        "Target": "package-lock.json",
                         "Packages": [
                             {
                                 "Name": "mit-lib",
@@ -1548,13 +1916,14 @@ snapshots:
                 ]
             ),
         )
-        (project / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        self.npm_lock(project, **{"gpl-lib": "2.0.0"})
         bin_dir = self.fake_trivy(
             {
                 "Results": [
                     {
                         "Class": "lang-pkgs",
                         "Type": "npm",
+                        "Target": "package-lock.json",
                         "Packages": [
                             {
                                 "Name": "gpl-lib",
@@ -1575,13 +1944,14 @@ snapshots:
 
     def test_policy_path_override_and_policy_errors(self) -> None:
         project = self.project("custom-policy")
-        (project / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        self.npm_lock(project, **{"custom-lib": "1.0.0"})
         bin_dir = self.fake_trivy(
             {
                 "Results": [
                     {
                         "Class": "lang-pkgs",
                         "Type": "npm",
+                        "Target": "package-lock.json",
                         "Packages": [
                             {
                                 "Name": "custom-lib",
