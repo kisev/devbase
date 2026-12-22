@@ -13,6 +13,36 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Compact measurement on 2026-12-22
+
+Compared exports of `0407fe2` before and after the patch with Task 3.55.0.
+`CompactGates.write_tasks` created one disposable 6/10/16 project. Tasks append their names
+to a cleared log. Position 7 optionally exits 9. Each CLI used the same project and base inputs:
+`python3 -I -B scripts/devbase.py measure --project "$fixture" --devbase "$source"`.
+After one warm-up per version and case, A ran old then new, B reversed that order.
+
+| Case | CLI exit | Old launches | New launches | Old wall ms A/B | New wall ms A/B |
+| --- | --- | --- | --- | --- | --- |
+| Success | 0 | 32 | 16 | 1746/1770 | 953/961 |
+| Failure at 7 | 1 | 32 | 16 | 1722/1776 | 941/986 |
+
+New successful prefix observations were 303/501/802 and 322/522/823 ms. On failure,
+Task returned 201 at 339 and 364 ms. These fixture observations include no consumer workloads.
+
+Integration on `8b3f5cf` preserved the license and hook changes. The 25 targeted tests passed
+in 8.247 s. Sync updated only the manifest and the preview returned `No changes`. The serial
+pre-push and full runs each passed 450 tests (321.297 and 314.341 s of unittest time).
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task dev:sync` | 0 | 0.301 |
+| `task dev:sync -- --dry-run` | 0 | 0.298 |
+| `task --offline dev:hook-check` | 0 | 0.369 |
+| `task fast` | 0 | 15.520 |
+| `task pre-push` | 0 | 338.733 |
+| `task full` | 0 | 332.796 |
+| `openspec validate --all` | 0 | 0.839 |
+
 ## Required license evidence and pnpm archives on 2026-12-22
 
 The serial runs below used the merged source on `0407fe2`. Both pre-push and full passed 448 tests,

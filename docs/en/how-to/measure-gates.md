@@ -6,6 +6,14 @@
 total duration and each task's duration, without changing source files. Use it before and after adoption or after
 moving a check to a heavier tier.
 
+## Interpret the result
+
+With `[tier_end]`, 6/10/16 tasks take 16 separate `task --offline` launches. Read the
+three elapsed times at the boundaries of one run. Shared rows describe the same executions.
+Explicit arrays take 32 launches in this example, preserving order and repeats. Compare
+like modes and cache conditions. Neither mode times public task overrides. Run the required
+gates separately: they stop on failure. Check `first_failure` before using any duration.
+
 ## Run
 
 ```bash

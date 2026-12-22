@@ -62,10 +62,15 @@ exist, and never create artifacts that belong to another reviewed change.
    check declared by a selected component in `stacks/<profile>/checks.toml` is available as
    `dev:check-<profile>-<id>`, mapped under `[profile_checks]` in `.devbase/gates.toml`, and its mapped task must
    appear in `full`. Never weaken, drop or bypass a required check.
-6. Verify with relevant offline unit tests, `task fast`, `task pre-push`, `task full` for merge-ready work, and
+6. During iteration, run targeted tests for the changed behavior. On the final tree, verify once with
+   relevant offline unit tests, `task fast`, `task pre-push`, `task full` for merge-ready work, and
    `openspec validate --all`. Run the advisory `openspec-verify-change` (`opsx verify`) before archive, fix CRITICAL
    findings and record the result; verify is advisory only, is not a required gate or CI step, and never authorizes
    commit or archive. If the skill is missing, enable it with `openspec config profile` and `openspec update`.
+   Record commands, revision, inputs, environment, outcomes and timings in the baseline. Reuse that evidence
+   in Verify and subsequent reviews. Repeat affected checks for changed inputs, failures or missing evidence.
+   Review alone requires no rerun. Reserve `dev:measure` for timing investigations. Its compact prefix
+   observations include diagnostic work after `first_failure` and cannot certify a merge gate.
 
 ## Current foundation summary
 

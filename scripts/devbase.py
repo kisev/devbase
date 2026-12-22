@@ -1532,6 +1532,10 @@ def _expand_gate_prefixes(data: dict[str, Any], checks: list[ProfileCheck]) -> d
     }
 
 
+class _CompactGates(dict[str, Any]):
+    """Keep validated declaration provenance outside the user-controlled mapping."""
+
+
 def load_gates_file(project: Path, checks: list[ProfileCheck]) -> dict[str, Any]:
     gates_path = project / GATES_REL
     if not gates_path.is_file():
@@ -1542,7 +1546,7 @@ def load_gates_file(project: Path, checks: list[ProfileCheck]) -> dict[str, Any]
         raise DevbaseError(f"invalid gates config {gates_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise DevbaseError(f"invalid gates config {gates_path}: root must be a TOML table")
-    return _expand_gate_prefixes(data, checks) if "tier_end" in data else data
+    return _CompactGates(_expand_gate_prefixes(data, checks)) if "tier_end" in data else data
 
 
 def validate_gates_data(
@@ -1649,23 +1653,29 @@ def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: b
 
     tiers_output: list[dict[str, Any]] = []
     any_failed = False
+    compact = isinstance(data, _CompactGates)
+    tasks_output: list[dict[str, Any]] = []
+    first_failure = None
+    tier_start = finished = time.monotonic()
     for tier in TIERS:
-        tier_start = time.monotonic()
-        tasks_output: list[dict[str, Any]] = []
-        for task_name in data[tier]:
+        if not compact:
+            tasks_output = []
+            first_failure = None
+            tier_start = finished = time.monotonic()
+        for task_name in data[tier][len(tasks_output) :]:
             task_start = time.monotonic()
             try:
                 proc = subprocess.run(
                     ["task", "--offline", str(task_name)],
                     cwd=str(project),
                     capture_output=True,
-                    text=True,
                     check=False,
                 )
                 exit_code = proc.returncode
             except (OSError, subprocess.SubprocessError):
                 exit_code = 127
-            elapsed = time.monotonic() - task_start
+            finished = time.monotonic()
+            elapsed = finished - task_start
             duration_ms = round(elapsed * 1000)
             tasks_output.append(
                 {
@@ -1676,17 +1686,25 @@ def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: b
             )
             if exit_code != 0:
                 any_failed = True
-        tier_duration_ms = round((time.monotonic() - tier_start) * 1000)
+                if first_failure is None:
+                    first_failure = {
+                        "position": len(tasks_output),
+                        "task": task_name,
+                        "exit_code": exit_code,
+                        "elapsed_ms": round((finished - tier_start) * 1000),
+                    }
         tiers_output.append(
             {
                 "tier": tier,
-                "duration_ms": tier_duration_ms,
-                "tasks": tasks_output,
+                "duration_ms": round((finished - tier_start) * 1000),
+                "tasks": tasks_output.copy(),
+                "first_failure": first_failure,
             }
         )
 
     result = {
         "schema_version": 1,
+        "timing_mode": "single-pass-prefix" if compact else "independent",
         "project": str(project.resolve()),
         "tiers": tiers_output,
     }

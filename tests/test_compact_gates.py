@@ -178,10 +178,77 @@ class CompactGates(unittest.TestCase):
             run.reset_mock()
             with redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(db.cmd_measure(self.project, str(BASE)), 1)
-            self.assertEqual(run.call_count, 32)
+            self.assertEqual(
+                [c.args[0] for c in run.call_args_list],
+                [["task", "--offline", name] for name in TASKS],
+            )
             for tier in json.loads(output.getvalue())["tiers"]:
+                self.assertEqual(tier["first_failure"]["position"], 1)
                 self.assertEqual([t["task"] for t in tier["tasks"]], PREFIXES[tier["tier"]])
                 self.assertTrue(all(t["exit_code"] == 201 for t in tier["tasks"]))
+
+    def write_tasks(self, fail=0):
+        (self.project / "taskfile.yml").write_text(
+            "version: '3'\ntasks:\n"
+            + "".join(
+                f"  {name}:\n    cmds:\n      - echo {name} >> calls\n"
+                + ("      - exit 9\n" if i == fail else "")
+                for i, name in enumerate(TASKS, 1)
+            )
+        )
+        (self.project / "calls").write_text("")
+
+    def measure(self, expected):
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(db.cmd_measure(self.project, str(BASE)), expected)
+        return json.loads(output.getvalue())
+
+    def test_real_prefixes_and_failures(self):
+        calls = self.project / "calls"
+        for fail in (0, 1, 7, 16):
+            with self.subTest(fail=fail):
+                self.write_tasks(fail)
+                report = self.measure(int(bool(fail)))
+                self.assertEqual(report["timing_mode"], "single-pass-prefix")
+                self.assertEqual(calls.read_text().splitlines(), TASKS)
+                previous = []
+                elapsed = 0
+                for tier in report["tiers"]:
+                    tasks = tier["tasks"]
+                    self.assertEqual([t["task"] for t in tasks], PREFIXES[tier["tier"]])
+                    self.assertEqual(tasks[: len(previous)], previous)
+                    self.assertGreaterEqual(tier["duration_ms"], elapsed)
+                    previous, elapsed = tasks, tier["duration_ms"]
+                    error = tier["first_failure"]
+                    if 0 < fail <= len(tasks):
+                        self.assertEqual(error["position"], fail)
+                        self.assertEqual(error["task"], TASKS[fail - 1])
+                        self.assertEqual(error["exit_code"], tasks[fail - 1]["exit_code"])
+                        self.assertNotEqual(error["exit_code"], 0)
+                        self.assertLessEqual(error["elapsed_ms"], elapsed)
+                    else:
+                        self.assertIsNone(error)
+                if fail == 7:
+                    calls.write_text("")
+                    self.assertNotEqual(db.cmd_tier(self.project, str(BASE), "full"), 0)
+                    self.assertEqual(calls.read_text().splitlines(), TASKS[:7])
+
+    def test_real_explicit_sequences(self):
+        _, checks = self.context()
+        for full in (TASKS, [TASKS[-1], *TASKS]):
+            self.write_tasks()
+            arrays = {**PREFIXES, "full": full}
+            self.gates.write_text(
+                f"required = {json.dumps(TASKS)}\n"
+                + "".join(f"{key} = {json.dumps(tasks)}\n" for key, tasks in arrays.items())
+                + "[profile_checks]\n"
+                + "".join(f'"{c.key}" = "{c.task_name}"\n' for c in checks)
+            )
+            self.assertEqual(self.measure(0)["timing_mode"], "independent")
+            self.assertEqual(
+                (self.project / "calls").read_text().splitlines(),
+                [name for tasks in arrays.values() for name in tasks],
+            )
 
     def test_documented_core_and_equal_endpoints(self):
         self.config.write_text('[devbase]\nprofiles = ["core"]\n')
@@ -197,3 +264,8 @@ class CompactGates(unittest.TestCase):
             )
             data, checks = self.context()
             self.assertEqual(data["pre-push"], data["full"])
+            with patch.object(db.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                _, push, full = self.measure(0)["tiers"]
+                self.assertEqual(run.call_count, 5)
+                self.assertEqual(push["duration_ms"], full["duration_ms"])

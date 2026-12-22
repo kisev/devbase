@@ -12,6 +12,7 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- `dev:measure` now measures `[tier_end]` levels in one pass and reports the first failure per tier.
 - Offline pnpm checks can fill missing project and package-manager license terms from
   [verified local archives](../docs/en/how-to/choose-license-policy.md).
 - Projects with nested [verification tiers](../docs/en/reference/gates.md) can list tasks once in

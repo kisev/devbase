@@ -139,6 +139,17 @@ drift, including qualified keys, as a non-fatal warning that never rewrites `mis
 `measure` runs the tier mapping and prints machine-readable JSON with each tier's total duration and each task's
 duration. It does not change source files.
 
+Schema 1 retains `project` and ordered `tiers` (`tier`, `duration_ms`, `tasks` with `task`,
+`duration_ms`, `exit_code`). The new top-level `timing_mode` is `single-pass-prefix` for
+validated `[tier_end]` and `independent` for explicit arrays. Older reports omit this field
+and used independent runs. Times are rounded monotonic milliseconds.
+
+Each tier adds `first_failure`: `null` if all its tasks returned zero, otherwise an object
+with one-based `position`, `task`, Task `exit_code` (127 on launch failure) and `elapsed_ms`
+from the start of the sequence through that failure. Later entries are diagnostic only.
+The tier duration includes them. Any failed task makes the CLI return 1 after reporting.
+Invalid inputs fail before dispatch without a timing report.
+
 ### `gates`
 
 `gates` validates `.devbase/gates.toml` (`required`, `fast`, `pre-push`, `full` and `[profile_checks]`)

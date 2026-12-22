@@ -159,6 +159,11 @@ installation, git commit, push or tag, or OpenSpec archive.
 
 ## Offline verification
 
+Run targeted tests during iteration. Run required gates once on final inputs and reuse the
+baseline in Verify and review while the tree, synced revision and environment match.
+Rerun affected checks after changes, failures or gaps in evidence. Use `dev:measure` for
+diagnostics only. Keep the actual `full` result as merge evidence.
+
 `tests/test_devbase_skill.py` validates the skill package offline with the standard library: path, frontmatter,
 English content, references, content needles, operator boundaries, Conventional Commits 1.0.0 and multilingual
 changelog needles, stale-claim absence and docs tooling exclusion. `tests/test_docs_examples.py` checks the localized
