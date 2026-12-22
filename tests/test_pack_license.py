@@ -11,10 +11,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "packs" / "licenses" / "license_policy.py"
@@ -454,6 +456,69 @@ class LicensePolicyTests(unittest.TestCase):
                 DEVBASE._wheel_package(denied.parent, denied.stem).licenses, ("MPL-2.0",)
             )
 
+    def test_colorama_verified_grant_per_owner(self) -> None:
+        project = self.project("colorama")
+        data = (REPO_ROOT / "tests/fixtures/license-grants/colorama.txt").read_bytes()
+        grant = "licenses/LICENSE.txt"
+        headers = "License-File: LICENSE.txt\nClassifier: License :: OSI Approved :: BSD License"
+        locks = []
+        for folder in (".", "a", "b", "c"):
+            owner = project / folder
+            (owner / ".venv/Lib/site-packages").mkdir(parents=True)
+            path = self.cached_wheel(owner, headers, files={grant: data}, dist="colorama-0.4.6")
+            (owner / "uv.lock").write_text(
+                '[[package]]\nname="colorama"\nversion="0.4.6"\nsource={ registry="https://example.invalid" }\n'
+                f'wheels=[{{hash="sha256:{path.stem}"}}]\n'
+            )
+            locks.append((Path(folder) / "uv.lock").as_posix())
+        env = {"PATH": f"{self.fake_trivy({'Results': []})}:{os.environ['PATH']}"}
+
+        def verify(proof):
+            proc = self.run_license_check(project, extra_env=env, extra=("--format", "json"))
+            self.assertEqual(proc.returncode, 0, self.combined(proc))
+            rows = json.loads(proc.stdout)["findings"]
+            self.assertCountEqual([row["lock"] for row in rows], locks)
+            for row in rows:
+                self.assertEqual(row["license"], "BSD-3-Clause")
+                self.assertIn(proof + " SHA-256", row["evidence"][-1])
+
+        verify("wheel")
+        for lock in locks:
+            owner = (project / lock).parent
+            shutil.rmtree(owner / ".venv/devbase-wheels")
+            dist = owner / ".venv/win32/Lib/site-packages/colorama-0.4.6.dist-info"
+            (dist / "licenses").mkdir(parents=True)
+            (dist / "METADATA").write_text(f"Name: colorama\nVersion: 0.4.6\n{headers}\n")
+            (dist / grant).write_bytes(data)
+            rows = []
+            for name in ("METADATA", grant):
+                raw = (dist / name).read_bytes()
+                digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).decode().rstrip("=")
+                rows.append(f"{dist.name}/{name},sha256={digest},{len(raw)}\n")
+            (dist / "RECORD").write_text("".join(rows))
+        verify("RECORD")
+        (project / "c/.venv/win32/Lib/site-packages/colorama-0.4.6.dist-info/RECORD").write_text("")
+        failure = self.run_license_check(project, extra_env=env)
+        self.assertEqual(failure.returncode, 1)
+        self.assertEqual(failure.stdout.count("UNKNOWN pypi:colorama"), 1)
+        self.assertIn("lock=c/uv.lock", failure.stdout)
+
+        for identity, fields, files in (
+            ("other-0.4.6", headers, {grant: data}),
+            ("colorama-0.4.7", headers, {grant: data}),
+            ("colorama-0.4.6", headers, {grant: data[:-100]}),
+            ("colorama-0.4.6", headers, {"LICENSE.txt": data}),
+            ("colorama-0.4.6", headers, {grant: data, "NOTICE": data}),
+            ("colorama-0.4.6", headers.splitlines()[1], {grant: data}),
+            ("colorama-0.4.6", headers.splitlines()[0], {grant: data}),
+            ("colorama-0.4.6", headers + "\nLicense:", {grant: data}),
+            ("colorama-0.4.6", headers + "\nLicense-Expression: MPL-2.0", {grant: data}),
+            ("colorama-0.4.6", headers + "\nClassifier: License :: Other", {grant: data}),
+        ):
+            path = self.cached_wheel(project, fields, files=files, dist=identity)
+            package = DEVBASE._wheel_package(path.parent, path.stem)
+            self.assertNotEqual(package.licenses, ("BSD-3-Clause",))
+
     def test_ambiguous_python_classifiers_do_not_grant_alternatives(self) -> None:
         prefix = "Classifier: License :: OSI Approved :: "
         for value in (
@@ -746,15 +811,17 @@ class LicensePolicyTests(unittest.TestCase):
         *,
         duplicate: bool = False,
         files: dict[str, bytes] | None = None,
+        dist: str = "httpx-2",
     ) -> Path:
         cache = owner / ".venv/devbase-wheels"
         cache.mkdir(parents=True, exist_ok=True)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            text = f"Name: HTTPX\nVersion: 2\n{headers}\n"
-            archive.writestr("httpx-2.dist-info/METADATA", text)
+            package, _, version = dist.rpartition("-")
+            text = f"Name: {package.upper()}\nVersion: {version}\n{headers}\n"
+            archive.writestr(f"{dist}.dist-info/METADATA", text)
             for name, content in (files or {}).items():
-                archive.writestr("httpx-2.dist-info/" + name, content)
+                archive.writestr(f"{dist}.dist-info/" + name, content)
             if duplicate:
                 archive.writestr("other-2.dist-info/METADATA", text)
             archive.writestr("setup.py", "raise RuntimeError('must never execute')")
@@ -901,6 +968,33 @@ extra = [{ name = "httpx", marker = "sys_platform == 'linux' or sys_platform == 
             DEVBASE.DevbaseError, "missing or linked wheel.*incoming torch"
         ):
             DEVBASE._supplement_python(project, [])
+
+    def test_uv_distinct_wheel_errors(self) -> None:
+        project = self.project("wheel-errors")
+        (project / ".venv/Lib/site-packages").mkdir(parents=True)
+        lock = project / "uv.lock"
+        lock.write_text(
+            "".join(
+                f'[[package]]\nname="{name}"\nversion="1"\nsource={{registry="https://example.invalid"}}\n{wheel}\n'
+                for name, wheel in (
+                    ("absent", ""),
+                    ("empty", "wheels=[]"),
+                    ("bad", "wheels=false"),
+                    ("invalid", "wheels=[{}]"),
+                    ("uncached", 'wheels=[{hash="sha256:' + "a" * 64 + '"}]'),
+                )
+            )
+        )
+        with self.assertRaises(DEVBASE.DevbaseError) as error:
+            DEVBASE._supplement_python(project, [])
+        for message in (
+            "absent@1: no locked wheels",
+            "empty@1: no locked wheels",
+            "bad@1: invalid locked wheel list",
+            "invalid@1: missing or invalid locked wheel",
+            "uncached@1: missing or linked wheel",
+        ):
+            self.assertIn(message, str(error.exception))
 
     def test_uv_wheels_cover_all_target_files_per_owner(self) -> None:
         project = self.project("owners")
@@ -1096,6 +1190,186 @@ snapshots:
         proc = self.run_license_check(project, extra_env={"TRIVY_INCLUDE_DEV_DEPS": "false"})
         self.assertIn("UNKNOWN npm:prettier@3.10.1", proc.stdout, proc.stderr)
         self.assertEqual(proc.returncode, 1)
+
+    def pnpm_archive(
+        self, owner, raw, *, extra=None, kind=tarfile.REGTYPE, manifest="package/package.json"
+    ):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+            for name in [manifest] + ([extra] if extra else []):
+                entry = tarfile.TarInfo(name)
+                entry.type = kind
+                entry.size = len(raw)
+                archive.addfile(entry, io.BytesIO(raw))
+        digest = hashlib.sha512(buf.getvalue())
+        path = owner / "node_modules/.devbase-archives" / f"{digest.hexdigest()}.tgz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(buf.getvalue())
+        return path, "sha512-" + base64.b64encode(digest.digest()).decode()
+
+    def test_pnpm_archive_scopes_and_owners(self) -> None:
+        project = self.project("archives")
+        manager, m_pin = self.pnpm_archive(
+            project, b'{"name":"demo","version":"1.0.0","license":"MIT"}'
+        )
+        platform, p_pin = self.pnpm_archive(
+            project, b'{"name":"demo","version":"1.0.0","license":"MPL-2.0"}'
+        )
+
+        def doc(group, pin):
+            return f"""---
+lockfileVersion: '9.0'
+importers:
+  .:
+    {group}:
+      demo:
+        specifier: 1.0.0
+        version: 1.0.0
+packages:
+  demo@1.0.0:
+    resolution: {{integrity: {pin}}}
+snapshots:
+  demo@1.0.0: {{}}
+"""
+
+        lock = project / "pnpm-lock.yaml"
+        lock.write_text(
+            doc("packageManagerDependencies", m_pin) + doc("optionalDependencies", p_pin)
+        )
+        (project / "web").mkdir()
+        shutil.copyfile(lock, project / "web" / lock.name)
+        results = [
+            {
+                "Class": "lang-pkgs",
+                "Type": "pnpm",
+                "Target": target,
+                "Packages": [{"Name": "demo", "Version": "1.0.0"}],
+            }
+            for target in (lock.name, "web/pnpm-lock.yaml")
+        ]
+        tool = self.fake_trivy({"Results": results})
+        proc = self.run_license_check(
+            project, extra_env={"PATH": f"{tool}:{os.environ['PATH']}"}, extra=("--format", "json")
+        )
+        self.assertEqual(proc.returncode, 1, self.combined(proc))
+        rows = json.loads(proc.stdout)["findings"]
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            if row["lock"] != lock.name:
+                self.assertEqual(row["decision"], "UNKNOWN")
+                continue
+            is_manager = row["scope"] == "package-manager"
+            self.assertEqual(row["decision"], "ALLOWED" if is_manager else "DENIED")
+            self.assertEqual(row["source"], "pnpm-archive")
+            self.assertIn((manager if is_manager else platform).stem, row["evidence"][0])
+        with self.assertRaisesRegex(DEVBASE.DevbaseError, "Trivy inventory mismatch"):
+            DEVBASE._pnpm_inventory(lock, [])
+        row = DEVBASE.LicensePackage("npm", "demo", "1.0.0", ("MIT",))
+        with self.assertRaisesRegex(DEVBASE.DevbaseError, "invalid pnpm archive"):
+            DEVBASE._pnpm_inventory(lock, [row])
+        for invalid in (
+            doc("dependencies", "sha512-too-short"),
+            doc("dependencies", p_pin).replace(
+                "snapshots:", f"    resolution: {{integrity: {m_pin}}}\nsnapshots:"
+            ),
+            doc("dependencies", p_pin).replace(
+                "snapshots:", "  demo@1.0.0(peer@1.0.0): {}\nsnapshots:"
+            ),
+        ):
+            lock.write_text(invalid)
+            with self.assertRaises(DEVBASE.DevbaseError):
+                DEVBASE._pnpm_documents(lock)
+
+    def test_pnpm_archive_single_directory(self) -> None:
+        owner = self.project("archive-root")
+        row = DEVBASE.LicensePackage("npm", "@types/unist", "2.0.11", (), scope="project")
+        raw = b'{"name":"@types/unist","version":"2.0.11","license":"MIT"}'
+        manifest = "unist v2.0/package.json"
+        path, _ = self.pnpm_archive(owner, raw, manifest=manifest, extra="unist v2.0/index.d.ts")
+        result = DEVBASE._pnpm_archive(owner, row, path.stem)
+        self.assertEqual(result.licenses, ("MIT",))
+        self.assertIn(manifest, result.evidence[0])
+        for name, extra in (
+            ("package.json", None),
+            ("lib/nested/package.json", None),
+            ("lib/package.json", "other/README"),
+            ("lib/package.json", "other/package.json"),
+            ("lib/package.json", "lib/package.json"),
+            ("lib/README", "lib/README"),
+            ("C:/package.json", None),
+            ("../package.json", None),
+            ("./package.json", None),
+            ("lib//package.json", None),
+            ("lib\\nested/package.json", None),
+            ("lib\nunsafe/package.json", None),
+        ):
+            path, _ = self.pnpm_archive(owner, raw, manifest=name, extra=extra)
+            with self.assertRaises(DEVBASE.DevbaseError):
+                DEVBASE._pnpm_archive(owner, row, path.stem)
+
+    def test_pnpm_archive_evidence_failures(self) -> None:
+        project = self.project("archive-errors")
+        row = DEVBASE.LicensePackage("npm", "demo", "1.0.0", (), scope="project")
+        root = b'{"name":"demo","version":"1.0.0"'
+        valid = root + b',"license":"MIT"}'
+
+        def read(path):
+            return DEVBASE._pnpm_archive(project, row, path.stem)
+
+        for suffix, terms in (
+            (b"}", ()),
+            (b',"licenses":[{"type":"MIT","url":"https://example.invalid"}]}', ("MIT",)),
+            (b',"license":"Apache-2.0 WITH LLVM-exception"}', ("Apache-2.0 WITH LLVM-exception",)),
+            (b',"license":"Apache-2.0 OR MIT"}', ("Apache-2.0 OR MIT",)),
+        ):
+            path, _ = self.pnpm_archive(project, root + suffix)
+            self.assertEqual(read(path).licenses, terms)
+        for bad in (
+            b"{}",
+            b"{",
+            valid.replace(b"demo", b"other"),
+            valid.replace(b"1.0.0", b"2.0.0"),
+            root + b',"license":"MIT","license":"GPL-3.0-only"}',
+            root + b',"licenses":[{"type":"MIT"},{"type":"MPL-2.0"}]}',
+            root + b',"license":"MIT","licenses":[{"type":"MIT"}]}',
+            root + b',"license":{"type":"MIT"}}',
+        ):
+            path, _ = self.pnpm_archive(project, bad)
+            with self.assertRaises(DEVBASE.DevbaseError):
+                read(path)
+        for extra in (
+            "package/package.json",
+            "package/../outside",
+            "/absolute",
+            "package/./package.json",
+        ):
+            path, _ = self.pnpm_archive(project, valid, extra=extra)
+            with self.assertRaises(DEVBASE.DevbaseError):
+                read(path)
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE):
+            path, _ = self.pnpm_archive(project, valid, kind=kind)
+            with self.assertRaises(DEVBASE.DevbaseError):
+                read(path)
+        path, _ = self.pnpm_archive(project, valid)
+        for key in ("_TAR_LIMIT", "_TGZ_LIMIT", "_METADATA_LIMIT", "_TAR_ENTRIES"):
+            with patch.object(DEVBASE, key, 0), self.assertRaises(DEVBASE.DevbaseError):
+                read(path)
+        target = project / "outside.tgz"
+        path.rename(target)
+        path.symlink_to(target)
+        with self.assertRaises(DEVBASE.DevbaseError):
+            read(path)
+        path.unlink()
+        path.hardlink_to(target)
+        with self.assertRaises(DEVBASE.DevbaseError):
+            read(path)
+        path.unlink()
+        path.write_bytes(b"corrupt")
+        with (
+            patch.object(DEVBASE, "_pnpm_manifest", side_effect=AssertionError),
+            self.assertRaises(DEVBASE.DevbaseError),
+        ):
+            read(path)
 
     def test_pnpm_documents_and_partial_inventory(self) -> None:
         project = self.project("scopes")
@@ -1499,6 +1773,38 @@ snapshots:
         proc = self.run_license_check(project, extra_env=env, extra=("--format", "json"))
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(json.loads(proc.stdout)["inventory_manifests"], ["app/package-lock.json"])
+        config.write_text("")
+        self.assertEqual(self.run_license_check(project, extra_env=env).returncode, 0)
+
+    def test_required_locks_empty_and_local_siblings(self) -> None:
+        project = self.project("empty-siblings")
+        (project / "web").mkdir()
+        (project / "web/package-lock.json").write_text('{"lockfileVersion":3,"packages":{}}')
+        (project / "package-lock.json").write_text(
+            '{"lockfileVersion":3,"packages":{"node_modules/demo":{"version":"1.0.0"}}}'
+        )
+        (project / "uv.lock").write_text('[[package]]\nname="app"\nsource={virtual="."}\n')
+        self.install_metadata(project, "1")
+        result = {
+            "Class": "lang-pkgs",
+            "Type": "npm",
+            "Target": "package-lock.json",
+            "Packages": [{"Name": "demo", "Version": "1.0.0", "Licenses": ["MIT"]}],
+        }
+        env = {"PATH": f"{self.fake_trivy({'Results': [result]})}:{os.environ['PATH']}"}
+        config = project / ".devbase/config.toml"
+        empty = ["uv.lock", "web/package-lock.json"]
+        config.write_text(
+            '[license.inventory]\nrequired_locks=["web/package-lock.json","package-lock.json","uv.lock"]'
+        )
+        for extra in ((), ("--format", "json")):
+            proc = self.run_license_check(project, extra_env=env, extra=extra)
+            self.assertEqual(proc.returncode, 1, self.combined(proc))
+            if extra:
+                self.assertEqual(json.loads(proc.stdout)["inventory_manifests"], empty)
+            else:
+                for lock in empty:
+                    self.assertIn(f"manifest: {lock};", proc.stdout)
         config.write_text("")
         self.assertEqual(self.run_license_check(project, extra_env=env).returncode, 0)
 

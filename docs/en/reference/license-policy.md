@@ -195,9 +195,17 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
 - **pnpm**: the pack requests `--include-dev-deps` and compares Trivy with each generated v9 lock's `packages`
   and `snapshots` by name and version. Peer variants share an identity. Development, transitive and platform
   packages count even if unavailable on the host. A partial project inventory, ambiguous document or unsupported
-  key fails with the lock path. An empty project needs no packages. The separate `packageManagerDependencies`
-  document appears as `scope=package-manager` with `source=pnpm-lock`. Trivy 0.77.0 omits this document, so its
-  packages remain `UNKNOWN` and block by default. Project licenses come from Trivy (`scope=project`).
+  key fails with the lock path. An empty project needs no packages unless explicitly required.
+  Trivy 0.77.0 supplies project licenses (`scope=project`) and omits the `packageManagerDependencies`
+  document (`scope=package-manager`, `source=pnpm-lock`). After reconciliation, either scope can use
+  [staged tarballs](../how-to/choose-license-policy.md) for missing terms (`source=pnpm-archive`).
+  The pack checks the document's inline `resolution: {integrity: sha512-…}` against the compressed bytes
+  before reading the matching name and version from a single regular `<root>/package.json`. All entries
+  must share one top-level directory, for example `package` or `unist v2.0`. Duplicate paths fail and
+  deeper manifests cannot supply the enclosing package's terms. The pack reads
+  `license` or one legacy `licenses` entry with `type`. Absent terms remain `UNKNOWN`. Conflicting evidence,
+  duplicate keys, links, unsafe paths and unsupported archive records fail inventory. Limits per archive:
+  256 MiB compressed, 512 MiB expanded, 50,000 regular files and directories, 1 MiB manifest.
 - **Node `package-lock.json` via Trivy**: Trivy `0.77.0` runs offline with `--scanners license`, `--offline-scan`,
   `--skip-db-update`, `--skip-check-update`, `--skip-version-check`, `--format json` and a temporary cache directory,
   reading `Results[].Class == "lang-pkgs"` package inventory and `Licenses` metadata. Node `package-lock.json` v2/v3
@@ -224,6 +232,10 @@ JSON findings include `lock`. Policy exceptions still match `ecosystem:name@vers
   in the verified archive. The report identifies the proof. The reviewed PSF version 2 text yields `PSF-2.0`.
   Both reviewed BSD texts include non-endorsement and yield `BSD-3-Clause`. The mixed text explicitly covers
   all code under BSD and only some contributions under Apache. Unspecified BSD alone remains unresolved.
+  For `colorama` 0.4.6 without `License` or `License-Expression`, `BSD-3-Clause` requires the BSD classifier,
+  `License-File: LICENSE.txt` and the complete reviewed `licenses/LICENSE.txt` verified through RECORD or
+  a locked wheel. If wheel records are malformed, restore `uv.lock`. If none exist, review target resolution
+  with the owner. For an uncached wheel, stage every wheel locked for that version.
 - **Setuptools fixtures**: a `my-test-package@1.0` test egg under `pkg_resources/tests/data` in a uv environment
   appears separately as `BUNDLED_FIXTURE` (`bundled_fixtures` in JSON) only for the exact shipped path, an
   evaluated setuptools owner and a unique matching `RECORD` path, size and SHA-256. The report includes the
@@ -268,7 +280,9 @@ required_locks = ["uv.lock", "apps/api/uv.lock", "package-lock.json", "apps/site
 
 Use a nonempty list of unique project-relative paths to `uv.lock`, `Cargo.lock`, `package-lock.json` or
 `pnpm-lock.yaml`. Use `/` separators and literal paths without aliases, globs or symlinks. The check fails if
-any required file is missing or the entire inventory is empty. Other discovered locks remain in scope.
+any required file is missing or contributes no external packages. Listing a local-only workspace fails
+because it cannot prove external dependency coverage. Other discovered locks remain in scope.
+Text names the affected paths and JSON lists them in `inventory_manifests`.
 The pack rejects conflicting uv source kinds such as `registry` and `editable` even without this setting.
 
 ### Unsupported manifests and empty inventory

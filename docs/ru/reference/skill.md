@@ -54,7 +54,8 @@ skills/devbase/references/optional-packs.md
   `dev:check-core-license-policy` только в `pre-push` и `full` (не в `fast`) без commit-хука. Уровни политики,
   семантика SPDX `AND`/`OR`/`WITH`, явные переопределения и исключения с причинами, fail-closed `UNKNOWN`, Trivy
   `0.77.0`, офлайн-предусловия и fail-closed манифесты Bun (`bun.lock`, `bun.lockb`, `package.json` без lockfile)
-  остаются без изменений.
+  остаются без изменений. Каждый явно обязательный lock-файл должен содержать внешние пакеты.
+  [Политика лицензий](license-policy.md) описывает проверку текстов лицензий Python и локальных архивов pnpm.
 - Допуск инструментов только с permissive-лицензиями требует явных backend и доказательств базовой линии. `full` —
   обязательный гейт перед merge; `fast`, `pre-push` и `full` сопоставляют каждую проверку выбранного компонента через
   `[profile_checks]` в `full`, а гейты ослаблять нельзя. Удалённые задания lefthook детерминированы, ограничены файлами,

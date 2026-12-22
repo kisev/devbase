@@ -33,7 +33,8 @@ Instructions for agents working in the DevBase repository.
 - License inventory preserves root and nested `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml`
   paths. Reconcile every npm target including development and optional records. Exclude only proven local
   identities. Optional `[license.inventory].required_locks` is a minimum set. Keep every discovered lock in
-  scope and require nonempty aggregate evidence when configured. Reject conflicting uv source kinds.
+  scope and require external evidence for each listed lock, even with populated siblings.
+  Reject conflicting uv source kinds. Distinguish invalid wheel records, absent pins and missing files.
   Require complete reviewed texts and matching classifiers for ambiguous Python grants, backed
   by installed RECORD paths, hashes and sizes or a verified wheel. Never infer OR from classifiers.
   Only `BlueOak-1.0.0` is approved in its family. Distribute copies or portions with its text or a link.
@@ -44,7 +45,10 @@ Instructions for agents working in the DevBase repository.
   in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
   Never pool environments or skip a lock to make a gate pass.
   Reconcile pnpm v9 project identities against Trivy including development dependencies. Keep package-manager
-  documents separate and fail closed on missing licenses. Show uv marker evidence without pruning versions.
+  documents separate and fail closed on missing licenses. Supplement only missing terms using bounded
+  owner-local archives verified against the document's SHA-512 before reading `<root>/package.json`.
+  Require one safe top-level directory and unique paths. Never search for nested manifests.
+  Show uv marker evidence without pruning versions.
   Treat bundled license references separately from grants, limit legacy slash alternatives to Cargo, and require
   same-environment setuptools RECORD proof before treating a test egg as a fixture.
 - **OpenSpec is required**: every behavior change goes through `openspec/changes/<name>/` with delta specs, design

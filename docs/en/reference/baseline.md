@@ -13,6 +13,34 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Required license evidence and pnpm archives on 2026-12-22
+
+The serial runs below used the merged source on `0407fe2`. Both pre-push and full passed 448 tests,
+including 55 license tests. Sync refreshed only the manifest. The preview returned `No changes`.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task dev:sync` | 0 | 0.336 |
+| `task dev:sync -- --dry-run` | 0 | 0.331 |
+| `task dev:check` | 0 | 0.327 |
+| `task --offline dev:hook-check` | 0 | 0.352 |
+| `task fast` | 0 | 13.401 |
+| `task pre-push` | 0 | 297.427 |
+| `task full` | 0 | 321.680 |
+| `openspec validate --all` | 0 | 0.920 |
+| `openspec validate --all --strict` | 0 | 0.825 |
+
+An unmodified cached colorama 0.4.6 distribution supplied RECORD proof for BSD-3-Clause. Offline
+fixtures covered four owners with installed metadata and synthetic wheels, an empty required npm lock
+beside a populated lock, a local-only uv lock and distinct missing or malformed wheel evidence.
+
+The same pack in an isolated export scanned four copied pnpm locks without installed project packages.
+It reconciled all 1,307 scoped occurrences with 188 distinct locally cached project archives and
+17 manager archives verified separately against public npm integrity and the lock SHA-512 values.
+All 14 alternate-directory `@types` occurrences and all 68 manager occurrences declared MIT.
+The CLI exited 1: 319 allowed, 6 denied and 982 unknown. This partial cache cannot establish a
+consumer verdict. The pack read no registry data and ran no package code.
+
 ## Installed Git hooks on 2026-12-22
 
 Two disposable clones used the same local upstream `9c92f2c2ebb222fd209ff1960f3714b7fc4ea34f`

@@ -13,6 +13,7 @@ import base64
 import csv
 import email.parser
 import fnmatch
+import gzip
 import hashlib
 import io
 import json
@@ -21,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -402,10 +404,22 @@ def _grant_evidence(
     message: Any, text: str, origin: Path, archive: zipfile.ZipFile | None, directory: str
 ) -> tuple[str, str] | None:
     label = _normalize_license_ws(message.get("License", "")).lower()
-    if label not in _GRANTS or "License-Expression" in message or message.defects:
+    if "License-Expression" in message or message.defects:
         return None
-    digest, expression, classifiers = _GRANTS[label]
-    labels = {c for c in message.get_all("Classifier", []) if c.startswith("License ::")}
+    if "License" not in message:
+        if (
+            _normalize_pypi_name(message["Name"]) != "colorama"
+            or message["Version"] != "0.4.6"
+            or message.get_all("License-File") != ["LICENSE.txt"]
+        ):
+            return None
+        digest = "9384ef020bec4dca54f36ac8b293a41d0ff2ec0df4140b649d90edaa7bc242a5"
+        expression, classifiers = "BSD-3-Clause", {"BSD License"}
+    elif label in _GRANTS:
+        digest, expression, classifiers = _GRANTS[label]
+    else:
+        return None
+    labels = {c for c in message.get_all("Classifier", []) if c.strip().startswith("License ::")}
     if labels != {f"License :: OSI Approved :: {c}" for c in classifiers}:
         return None
     dist = directory if archive else origin.parent.name
@@ -442,6 +456,8 @@ def _grant_evidence(
         if len(candidates) != 1:
             return None
         relative = candidates[0]
+        if not label and relative != "licenses/LICENSE.txt":
+            return None
         filename = declared[0] if declared else "LICENSE"
         if relative not in (filename, "licenses/" + filename):
             return None
@@ -1025,9 +1041,14 @@ def _pnpm_reference(name: str, raw: str) -> tuple[str, str]:
     return _pnpm_id(version if "@" in version.split("(")[0] else f"{name}@{version}")
 
 
-def _pnpm_document(lines: list[str]) -> tuple[str, set[tuple[str, str]]]:
+_PnpmPins = dict[tuple[str, str], str | None]
+
+
+def _pnpm_document(lines: list[str]) -> tuple[str, _PnpmPins]:
     """Read the identity-bearing block mappings in generated pnpm v9 locks."""
     tables: dict[str, set[tuple[str, str]]] = {"packages": set(), "snapshots": set()}
+    pins: _PnpmPins = {}
+    current = ("", "")
     seen: set[tuple[str, str]] = set()
     references: set[tuple[str, str]] = set()
     sections: dict[str, str] = {}
@@ -1070,6 +1091,14 @@ def _pnpm_document(lines: list[str]) -> tuple[str, set[tuple[str, str]]]:
             if indent > 2:
                 if not tables[section]:
                     raise DevbaseError("missing pnpm package key")
+                if section == "packages" and key.strip("'\"") == "resolution":
+                    match = re.fullmatch(r"\{integrity: sha512-([A-Za-z0-9+/]{86}==)\}", value)
+                    if indent != 4 or key != "resolution" or not match or pins[current] is not None:
+                        raise DevbaseError("unsupported or duplicate pnpm resolution")
+                    digest = base64.b64decode(match[1], validate=True)
+                    if base64.b64encode(digest).decode() != match[1]:
+                        raise DevbaseError("invalid pnpm SHA-512 integrity")
+                    pins[current] = digest.hex()
                 if section == "snapshots":
                     if indent == 4:
                         snapshot_dependencies = key in ("dependencies", "optionalDependencies")
@@ -1087,7 +1116,12 @@ def _pnpm_document(lines: list[str]) -> tuple[str, set[tuple[str, str]]]:
             if not sep or value not in ("", "{}") or (section, key) in seen:
                 raise DevbaseError(f"invalid or duplicate pnpm {section} entry")
             seen.add((section, key))
-            tables[section].add(_pnpm_id(key))
+            current = _pnpm_id(key)
+            if section == "packages":
+                if current in pins:
+                    raise DevbaseError("ambiguous pnpm package identity")
+                pins[current] = None
+            tables[section].add(current)
         elif section == "importers":
             if indent == 2:
                 if not sep or value not in ("", "{}"):
@@ -1123,11 +1157,11 @@ def _pnpm_document(lines: list[str]) -> tuple[str, set[tuple[str, str]]]:
     packages = tables["packages"]
     if packages != tables["snapshots"] or not references <= packages:
         raise DevbaseError("inconsistent pnpm packages, snapshots or importer references")
-    return ("package-manager" if manager else "project"), packages
+    return ("package-manager" if manager else "project"), pins
 
 
-def _pnpm_documents(path: Path) -> dict[str, set[tuple[str, str]]]:
-    documents: dict[str, set[tuple[str, str]]] = {}
+def _pnpm_documents(path: Path) -> dict[str, _PnpmPins]:
+    documents: dict[str, _PnpmPins] = {}
     lines: list[str] = []
     try:
         text = path.read_text(encoding="utf-8")
@@ -1150,18 +1184,149 @@ def _pnpm_documents(path: Path) -> dict[str, set[tuple[str, str]]]:
     return documents
 
 
+_TGZ_LIMIT = 256 * 1024 * 1024
+_TAR_LIMIT = 512 * 1024 * 1024
+_TAR_ENTRIES = 50_000
+
+
+def _pnpm_manifest(archive: gzip.GzipFile) -> tuple[str, bytes]:
+    """Read ordinary tar records only. Never follow links or unpack package contents."""
+    manifest = None
+    root = None
+    paths: set[str] = set()
+    for count in range(_TAR_ENTRIES + 1):
+        block = archive.read(512)
+        if block == bytes(512):
+            if archive.read(512) != bytes(512):
+                raise ValueError("invalid tar terminator")
+            while padding := archive.read(65536):
+                if archive.tell() > _TAR_LIMIT or any(padding):
+                    raise ValueError("unexpected data after tar terminator")
+            if manifest is None or archive.tell() > _TAR_LIMIT:
+                raise ValueError("missing manifest or oversized tar")
+            return manifest
+        if count == _TAR_ENTRIES:
+            break
+        member = tarfile.TarInfo.frombuf(block, "utf-8", "strict")
+        name = member.name
+        directory, separator, relative = name.partition("/")
+        if root is None:
+            root = directory
+        size = member.size
+        padded = (size + 511) // 512 * 512
+        if (
+            member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE)
+            or (member.isdir() and size)
+            or not name.isprintable()
+            or "\\" in name
+            or ":" in name
+            or any(not part or part.endswith((".", " ")) for part in name.split("/"))
+            or directory != root
+            or (not separator and not member.isdir())
+            or name in paths
+            or size < 0
+            or archive.tell() + padded > _TAR_LIMIT
+        ):
+            raise ValueError("unsafe or oversized tar entry")
+        paths.add(name)
+        if relative == "package.json":
+            if manifest is not None or not member.isfile() or size > _METADATA_LIMIT:
+                raise ValueError("ambiguous or oversized package manifest")
+            manifest = name, archive.read(size)
+            padded -= size
+        while padded:
+            data = archive.read(min(65536, padded))
+            if not data:
+                raise ValueError("truncated tar entry")
+            padded -= len(data)
+    raise ValueError("too many tar entries")
+
+
+def _pnpm_terms(raw: bytes, package: LicensePackage) -> str:
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json)
+    if not isinstance(data, dict) or (data.get("name"), data.get("version")) != (
+        package.name,
+        package.version,
+    ):
+        raise ValueError("archive identity mismatch")
+    term = data.get("license", "")
+    if "licenses" in data:
+        legacy = data["licenses"]
+        if (
+            "license" in data
+            or not isinstance(legacy, list)
+            or len(legacy) != 1
+            or not isinstance(legacy[0], dict)
+            or set(legacy[0]) - {"type", "url"}
+        ):
+            raise ValueError("ambiguous legacy licenses")
+        term = legacy[0].get("type")
+    if not isinstance(term, str) or not all(c.isprintable() for c in term):
+        raise ValueError("invalid license declaration")
+    return term.strip()
+
+
+def _pnpm_archive(owner: Path, package: LicensePackage, digest: str | None) -> LicensePackage:
+    if digest is None:
+        return package
+    path = owner / "node_modules" / ".devbase-archives" / f"{digest}.tgz"
+    try:
+        if path.resolve() != path or path.is_symlink():
+            raise ValueError("linked archive path")
+        if not path.exists():
+            return package
+        if not path.is_file():
+            raise ValueError("invalid archive")
+        with path.open("rb") as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_nlink != 1 or info.st_size > _TGZ_LIMIT:
+                raise ValueError("linked or oversized archive")
+            raw = stream.read(info.st_size + 1)
+        if len(raw) > _TGZ_LIMIT or hashlib.sha512(raw).hexdigest() != digest:
+            raise ValueError("archive SHA-512 mismatch")
+        with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as archive:
+            manifest, data = _pnpm_manifest(archive)
+            term = _pnpm_terms(data, package)
+        if not term:
+            return package
+        if package.licenses:
+            if package.licenses != (term,):
+                raise ValueError("archive conflicts with Trivy")
+            return package
+        return replace(
+            package,
+            licenses=(term,),
+            source="pnpm-archive",
+            evidence=(f"SHA-512 {digest}: {manifest}",),
+        )
+    except (
+        OSError,
+        EOFError,
+        ValueError,
+        RuntimeError,
+        tarfile.TarError,
+        zlib.error,
+        DevbaseError,
+    ) as exc:
+        raise DevbaseError(
+            f"{package.scope} {package.identity}: invalid pnpm archive; "
+            "check SHA-512, tar entries and the top-level directory's package.json"
+        ) from exc
+
+
 def _pnpm_inventory(path: Path, inventory: list[LicensePackage]) -> list[LicensePackage]:
     documents = _pnpm_documents(path)
     actual = {(p.name, p.version) for p in inventory if p.ecosystem == "npm"}
-    difference = documents["project"] ^ actual
+    difference = documents["project"].keys() ^ actual
     if difference or any(p.ecosystem != "npm" for p in inventory):
         names = ", ".join(f"{n}@{v}" for n, v in sorted(difference))
         raise DevbaseError(f"pnpm project Trivy inventory mismatch: {names}; run `pnpm install`")
     # Trivy 0.77.0 only reports the project. Tool records have no Trivy license evidence.
-    return [replace(p, scope="project") for p in inventory] + [
+    rows = [replace(p, scope="project") for p in inventory] + [
         LicensePackage("npm", n, v, (), source="pnpm-lock", scope="package-manager")
-        for n, v in sorted(documents.get("package-manager", set()))
+        for n, v in sorted(documents.get("package-manager", {}))
     ]
+    return [_pnpm_archive(path.parent, p, documents[p.scope][(p.name, p.version)]) for p in rows]
 
 
 _SETUPTOOLS_EGG = (
@@ -1447,15 +1612,27 @@ def _wheel_package(cache: Path, digest: str) -> LicensePackage:
         raise DevbaseError(f"unreadable wheel {path}") from exc
 
 
-def _cached_uv_package(cache: Path, locked: LicensePackage, wheels: Any) -> LicensePackage:
-    if not isinstance(wheels, list) or not wheels:
-        raise DevbaseError("no locked wheels")
-    result = None
+def _cached_uv_package(
+    cache: Path, locked: LicensePackage, wheels: Any, primary: bool
+) -> LicensePackage:
+    prefix = "" if primary else "missing primary .venv; "
+    if wheels is None or wheels == []:
+        raise DevbaseError(
+            prefix + "no locked wheels; review the target resolution with the lock owner"
+        )
+    if not isinstance(wheels, list):
+        raise DevbaseError(prefix + "invalid locked wheel list; restore uv.lock")
+    digests = []
     for wheel in wheels:
         pin = wheel.get("hash") if isinstance(wheel, dict) else None
         if not isinstance(pin, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", pin):
-            raise DevbaseError("missing or invalid locked wheel SHA-256")
-        package = _wheel_package(cache, pin.removeprefix("sha256:"))
+            raise DevbaseError(prefix + "missing or invalid locked wheel SHA-256; restore uv.lock")
+        digests.append(pin.removeprefix("sha256:"))
+    if not primary:
+        raise DevbaseError(prefix + "locked wheels require primary environment")
+    result = None
+    for digest in digests:
+        package = _wheel_package(cache, digest)
         if (package.name, package.version) != (locked.name, locked.version):
             raise DevbaseError("wheel name or version mismatch")
         if result is not None and result.licenses != package.licenses:
@@ -1571,14 +1748,7 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
             package = locked[identity]
             wheels = entry.get("wheels")
             try:
-                if not primary:
-                    status = (
-                        "locked wheels require primary environment"
-                        if wheels
-                        else "no locked wheels"
-                    )
-                    raise DevbaseError(f"missing primary .venv; {status}")
-                environment[key] = _cached_uv_package(cache, package, wheels)
+                environment[key] = _cached_uv_package(cache, package, wheels, primary)
             except DevbaseError as exc:
                 markers = _uv_markers(entries, package)
                 failures.append(f"{identity}: {exc}" + (f"; {markers}" if markers else ""))
@@ -1587,7 +1757,7 @@ def _supplement_python(project: Path, inventory: list[LicensePackage]) -> list[L
                 "Python dependency metadata missing in project .venv: "
                 + " | ".join(sorted(failures))
                 + "; check lock markers, run `uv sync` per target under .venv/<target> "
-                "or refresh all locked wheels in .venv/devbase-wheels"
+                "or stage all wheels with valid lock records in .venv/devbase-wheels"
             )
     if python_packages:
         missing: list[str] = []
@@ -2237,6 +2407,21 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
     manifests = _recognized_manifests(project)
     missing = sorted(set(required).difference(manifests))
     if missing:
+        if output_format == "json":
+            print(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "ok": False,
+                        "no_manifest": False,
+                        "error": "missing required locks: " + ", ".join(missing),
+                        "inventory_manifests": missing,
+                        "findings": [],
+                    },
+                    sort_keys=True,
+                )
+            )
+            return 1
         raise DevbaseError(f"missing required locks: {', '.join(missing)}")
     if not manifests:
         if output_format == "json":
@@ -2256,8 +2441,20 @@ def cmd_licenses(project: Path, policy_path: Path, output_format: str) -> int:
         return 0
     fixtures: list[dict[str, str]] = []
     packages = _build_license_inventory(project, manifests, fixtures)
+    if required:
+        covered = {p.lock for p in packages}
+        for lock in required:
+            owner = (project / lock).parent
+            # Installed tools can produce rows even for a lock containing only local projects.
+            if Path(lock).name == "uv.lock" and not _uv_packages(owner)[1]:
+                covered.discard(lock)
+            if Path(lock).name == "Cargo.lock" and not _cargo_lock_external_packages(owner):
+                covered.discard(lock)
+        empty = sorted(set(required) - covered)
+        if empty:
+            return _print_empty_inventory(output_format, empty)
     if not packages:
-        declaring = sorted(required) or _declaring_manifests(project, manifests)
+        declaring = _declaring_manifests(project, manifests)
         if declaring:
             return _print_empty_inventory(output_format, declaring)
         if output_format == "json":

@@ -122,6 +122,19 @@ For pnpm v9, compare `scope=project` with all development, transitive and platfo
 development dependencies automatically. Review `scope=package-manager` separately: Trivy 0.77.0 supplies no
 licenses for this document. `UNKNOWN` blocks the default policy even with complete project coverage.
 
+For missing terms, stage the original `.tgz` after installation in each directory containing a
+`pnpm-lock.yaml`. Set `archive` to an existing local tarball. Copy only packages with a matching
+SHA-512 integrity entry and one top-level directory containing a regular `package.json` directly.
+
+```bash
+mkdir -p node_modules/.devbase-archives
+digest=$(sha512sum < "$archive")
+cp "$archive" "node_modules/.devbase-archives/${digest%% *}.tgz"
+```
+
+Rerun the offline license check. Confirm `source=pnpm-archive`, the owner, scope and digest.
+The check never downloads or extracts files. A missing Trivy project entry still fails inventory.
+
 For `no locked wheels`, inspect every incoming marker and review the resolution with the lock owner. A missing
 cache file instead requires the named wheel. Keep all versions in scope. Review ambiguous bundled notices and
 check the path, owner and `RECORD` evidence of each `BUNDLED_FIXTURE`. Other installations still count.

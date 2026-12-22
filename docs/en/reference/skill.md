@@ -52,7 +52,8 @@ The skill documents the current foundation contract:
   `dev:check-core-license-policy` only in `pre-push` and `full` (not `fast`) with no commit hook. Policy tiers, SPDX
   `AND`/`OR`/`WITH` semantics, explicit overrides and exceptions with reasons, fail-closed `UNKNOWN`, Trivy `0.77.0`,
   offline prerequisites and fail-closed Bun manifests (`bun.lock`, `bun.lockb`, lockfile-less `package.json`) stay
-  unchanged.
+  unchanged. Each explicitly required lock must contribute external packages. See the
+  [license policy](license-policy.md) for verified Python grants and owner-local pnpm archives.
 - Permissive-only tool admission requires explicit backends and baseline evidence. `full` is the mandatory merge gate;
   `fast`, `pre-push` and `full` map every selected component check under `[profile_checks]` into `full`, and gates
   must not be weakened. Remote lefthook jobs are deterministic, file-scoped, check selected components and skip

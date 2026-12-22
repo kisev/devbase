@@ -201,8 +201,11 @@ approve an overwrite resolution.
 - Offline prerequisites are a populated Python `.venv` (`uv sync`) for Python metadata, `cargo fetch --locked` cargo
   metadata/cache for Rust, and the Trivy inventory for Node `package-lock.json`. Missing prerequisites fail the
   `pre-push`/`full` check non-zero and never report a false green.
-- Read the `lock` path on findings for `uv.lock`, `Cargo.lock` and `pnpm-lock.yaml`. Prepare each workspace once
-  at its lock root. Stage installed dist-info for additional platform versions under that owner's `.venv/<target>`
+- Each `[license.inventory].required_locks` path must contribute external packages. Empty and local-only
+  locks fail when listed. Other discovered locks remain in scope.
+- Read the `lock` path on findings for `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml`.
+  Prepare each workspace once at its lock root. Stage installed dist-info for additional platform versions
+  under that owner's `.venv/<target>`
   with the original site-packages layout. Alternatively, keep the primary environment and stage every wheel
   for a missing version as `.venv/devbase-wheels/<sha256>.whl` under that owner. The offline check verifies
   all locked hashes and matching metadata. Missing or conflicting evidence fails the check.
@@ -210,7 +213,10 @@ approve an overwrite resolution.
   resolution with the lock owner. Preserve every version. Review ambiguous bundled terms separately from grants.
   Only a verified setuptools test egg with matching path, RECORD hash and size appears under `bundled_fixtures`.
 - For pnpm v9, reconcile development, transitive and platform project entries with Trivy. Review the separate
-  `package-manager` scope even when project coverage is complete. Absent licenses remain `UNKNOWN`.
+  `package-manager` scope even when project coverage is complete. For missing terms, stage original tarballs
+  under each owner's `node_modules/.devbase-archives/<sha512-hex>.tgz` after installation. The local check
+  verifies lock integrity and `<root>/package.json` identity under a single top-level directory.
+  Absent licenses remain `UNKNOWN`.
   The legacy `MIT/Apache-2.0` alternative applies only to Cargo declarations.
 - Bun is not supported by the license policy. `bun.lock`, `bun.lockb` and lockfile-less `package.json` fail closed.
   Use Node LTS `26.15.1` with npm and `package-lock.json`.

@@ -12,6 +12,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Added
 
+- Offline pnpm checks can fill missing project and package-manager license terms from
+  [verified local archives](../docs/en/how-to/choose-license-policy.md).
 - Projects with nested [verification tiers](../docs/en/reference/gates.md) can list tasks once in
   `required` and name the last task of each shorter tier in `[tier_end]`.
 - License checks accept `Unicode-3.0` and recognize four reviewed legacy Cargo license pairs.
@@ -36,6 +38,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Each required lock must contribute external dependencies. License checks now verify the BSD grant for
+  colorama 0.4.6 and distinguish malformed uv wheel records, absent pins and missing cached files.
 - Setup installs configured `commit-msg` and `pre-push` hooks alongside `pre-commit`.
   Offline hook verification now detects missing, modified and non-executable wrappers.
 - Both Tombi hooks now reach nested TOML files with Lefthook's `doublestar` matcher.
