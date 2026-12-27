@@ -236,6 +236,9 @@ selected checks. No security or stack component replaces or duplicates this auth
   `dev:check-<profile>-<id>`. It must map under `[profile_checks]`, keyed `<profile>.<check_id>`, to a task that
   appears in `full`.
 - Validation checks only selected components' checks. It fails naming missing mappings or checks absent from `full`.
+- Explicit `required`, `fast`, `pre-push` and `full` entries and selected `[profile_checks]` values are validated before
+  any task starts. Empty, NUL-containing, flag, assignment and recursive gate names fail with the gates file, key and
+  position or mapping key.
 
 `dev:check-*` resolves only selected checks from the verified catalog. Project tasks override `fast`, `pre-push`
 and `full` aliases. Nested Task calls run offline.

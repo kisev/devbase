@@ -13,6 +13,27 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Explicit gate task names on 2026-12-27
+
+Verified the working tree over `c1269b5` with the `reject-ambiguous-gate-task-names` change. Standard local sync
+refreshed only `.devbase/manifest.json`; targeted gates, skill, docs-content and dogfood tests passed, and `task fast`
+passed earlier on the same tree and was not repeated.
+
+An initial `task pre-push` failed (201, 446.597 s) after 488 tests (429.343 s) because eight isolated-HOME
+fixtures could not resolve the `tombi` and `ryl` mise shims (`not a valid shim` or shim fallback recursion). As in
+the earlier baseline, `mise exec --` placed the pinned `tombi 1.12.1` and `ryl 0.30.1` binaries on PATH. The
+authorized retry and the full gate ran serially on the same tree with no edits between them:
+
+| Command | Exit | Seconds | Unittest tests | Unittest seconds | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 426.923 | 488 | 404.458 | 38 passed, 0 failed |
+| `mise exec -- task full` | 0 | 431.275 | 488 | 410.112 | 38 passed, 0 failed |
+
+Both gates ran every required task in compact order: `devbase-check`, `lefthook-validate`, both CI checks, all
+docs and Python checks, `dev:check-core-license-policy`, `test` and `openspec-validate`. All exited 0. Temporary
+Git commits, tags and worktrees occurred only inside disposable test fixtures; DevBase itself had no commit, staging,
+tag, push, hook installation or archive.
+
 ## License compatibility checkpoint on 2026-12-22
 
 The disposable `RuntimeHooks.setup_consumer` fixture used a local Git source and private caches.

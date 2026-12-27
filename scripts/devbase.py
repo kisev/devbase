@@ -1590,22 +1590,66 @@ def load_gates_file(project: Path, checks: list[ProfileCheck]) -> dict[str, Any]
     return _CompactGates(_expand_gate_prefixes(data, checks)) if "tier_end" in data else data
 
 
+def _invalid_gate_task_reason(name: Any) -> str | None:
+    if not isinstance(name, str):
+        return "task name must be a string"
+    if not name.strip():
+        return "task name must not be empty"
+    if "\x00" in name:
+        return "task name must not contain a NUL byte"
+    if name.startswith("-"):
+        return "task name must not be a flag"
+    if "=" in name:
+        return "task name must not be an assignment"
+    if name.removeprefix("dev:") in TIERS or name == "dev:measure":
+        return "task name must not recurse into a gate entry point"
+    return None
+
+
 def validate_gates_data(
     data: dict[str, Any],
     profile_checks: list[ProfileCheck] | None = None,
     *,
     check_keys: list[str] | None = None,
+    gates_path: Path | str | None = None,
 ) -> list[str]:
+    source = str(gates_path) if gates_path is not None else GATES_REL
     errors: list[str] = []
     for key in ("required", *TIERS):
         if key not in data:
             errors.append(f"gates: missing key '{key}'")
-        elif not isinstance(data[key], list) or not all(
-            isinstance(item, str) for item in data[key]
-        ):
+        elif not isinstance(data[key], list):
             errors.append(f"gates: '{key}' must be an array of task names")
     if errors:
         return errors
+
+    if profile_checks is not None:
+        check_keys = [check.key for check in profile_checks]
+    mapping_raw = data.get("profile_checks", {})
+    mapping_is_table = isinstance(mapping_raw, dict)
+
+    name_errors: list[str] = []
+    for key in ("required", *TIERS):
+        for position, item in enumerate(data[key], 1):
+            reason = _invalid_gate_task_reason(item)
+            if reason:
+                name_errors.append(f"gates: {source}: key '{key}' position {position}: {reason}")
+    if check_keys is not None and mapping_is_table:
+        for key in check_keys:
+            if key not in mapping_raw:
+                continue
+            mapped = mapping_raw[key]
+            if not isinstance(mapped, str) or not mapped.strip():
+                name_errors.append(
+                    f"gates: {source}: [profile_checks] key '{key}': "
+                    "mapping must be a non-empty task name"
+                )
+                continue
+            reason = _invalid_gate_task_reason(mapped)
+            if reason:
+                name_errors.append(f"gates: {source}: [profile_checks] key '{key}': {reason}")
+    if name_errors:
+        return name_errors
 
     required = data["required"]
     fast = set(data["fast"])
@@ -1622,11 +1666,8 @@ def validate_gates_data(
         if check not in full:
             errors.append(f"required check '{check}' missing from full tier")
 
-    if profile_checks is not None:
-        check_keys = [check.key for check in profile_checks]
     if check_keys is not None:
-        mapping_raw = data.get("profile_checks", {})
-        if not isinstance(mapping_raw, dict):
+        if not mapping_is_table:
             errors.append(
                 "gates: 'profile_checks' must be a table mapping profile check keys to task names"
             )
@@ -1670,7 +1711,7 @@ def cmd_gates(project: Path, devbase_override: str | None = None, *, remote: boo
     except DevbaseError as exc:
         print(str(exc))
         return 1
-    errors = validate_gates_data(data, profile_checks)
+    errors = validate_gates_data(data, profile_checks, gates_path=project / GATES_REL)
     if errors:
         for error in errors:
             print(error)
@@ -1686,7 +1727,7 @@ def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: b
     except DevbaseError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    errors = validate_gates_data(data, profile_checks)
+    errors = validate_gates_data(data, profile_checks, gates_path=project / GATES_REL)
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
@@ -1804,7 +1845,7 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     if gates_path.exists():
         try:
             gates_data = load_gates_file(project, profile_checks)
-            for error in validate_gates_data(gates_data, profile_checks):
+            for error in validate_gates_data(gates_data, profile_checks, gates_path=gates_path):
                 issues.append(f"GATES: {error}")
         except DevbaseError as exc:
             issues.append(f"GATES: {exc}")
@@ -2055,12 +2096,10 @@ def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = Fal
 
 def cmd_tier(project: Path, devbase_override: str | None, tier: str) -> int:
     data, checks = _load_gate_context(project, devbase_override)
-    errors = validate_gates_data(data, checks)
+    errors = validate_gates_data(data, checks, gates_path=project / GATES_REL)
     if errors:
         raise DevbaseError("\n".join(errors))
     for name in data[tier]:
-        if name in TIERS or name.removeprefix("dev:") in TIERS or name.startswith("-"):
-            raise DevbaseError(f"expected a check task name, got {name!r}")
         result = subprocess.run(["task", "--offline", name], cwd=project, check=False)
         if result.returncode:
             return result.returncode

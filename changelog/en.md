@@ -10,6 +10,12 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Fixed
+
+- Gate validation rejects empty, NUL-containing, flag-like, assignment-like and recursive task names in explicit
+  arrays and selected mappings before any task starts, naming the gates file, key and position or mapping key without
+  the value. Legal explicit and compact declarations keep their order, repetition, mappings and independent tiers.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

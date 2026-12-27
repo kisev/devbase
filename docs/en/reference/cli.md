@@ -164,6 +164,11 @@ It rejects mappings that:
 - fail to map a required check of a selected component;
 - map a profile check to a task missing from `full`.
 
+`gates`, `check`, `measure` and every tier validate all explicit `required`, `fast`, `pre-push` and `full` entries
+and selected `[profile_checks]` mapping values before any task starts. Empty, NUL-containing (including TOML-escaped),
+flag-like, assignment-like and direct recursive gate names are rejected with the gates file path, key and position or
+mapping key; the rejected value is not printed.
+
 ### `licenses` (license pack CLI only)
 
 The license pack CLI evaluates dependency licenses offline. It uses:

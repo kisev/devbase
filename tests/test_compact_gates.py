@@ -1,9 +1,11 @@
 import io
 import json
+import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts import devbase as db
@@ -269,3 +271,329 @@ class CompactGates(unittest.TestCase):
                 _, push, full = self.measure(0)["tiers"]
                 self.assertEqual(run.call_count, 5)
                 self.assertEqual(push["duration_ms"], full["duration_ms"])
+
+
+class ExplicitGates(unittest.TestCase):
+    CHECK_KEYS = (
+        "core.sync-check",
+        "core.lefthook-validate",
+        "core.license-policy",
+        "python.uv-lock",
+    )
+    INVALID_NAMES = (
+        "",
+        " ",
+        "\x00",
+        "bad\x00name",
+        "--version",
+        "-v",
+        "MODE=other",
+        "X=1",
+        "fast",
+        "pre-push",
+        "full",
+        "dev:fast",
+        "dev:pre-push",
+        "dev:full",
+        "dev:measure",
+    )
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.project = Path(directory.name)
+        self.gates = self.project / db.GATES_REL
+        self.gates.parent.mkdir()
+        self.gates_path = str(self.project / db.GATES_REL)
+        self.config = self.project / db.CONFIG_REL
+        self.config.write_text(
+            '[devbase]\nprofiles = ["core"]\ncomponents = ["python.uv"]\n'
+            'exclude_components = ["core.editorconfig", "core.license"]\n'
+        )
+        self.calls = self.project / "calls"
+
+    def write_explicit(
+        self,
+        *,
+        required=None,
+        fast=None,
+        prepush=None,
+        full=None,
+        mapping=None,
+    ):
+        arrays = {
+            "required": ["first", "second"] if required is None else required,
+            "fast": ["first"] if fast is None else fast,
+            "pre-push": ["first", "second"] if prepush is None else prepush,
+            "full": ["first", "second"] if full is None else full,
+        }
+        if mapping is None:
+            mapping = {key: "second" for key in self.CHECK_KEYS}
+        text = "".join(f"{key} = {json.dumps(tasks)}\n" for key, tasks in arrays.items())
+        text += "[profile_checks]\n" + "".join(
+            f"{json.dumps(key)} = {json.dumps(value)}\n" for key, value in mapping.items()
+        )
+        self.gates.write_text(text)
+
+    def assert_rejected_everywhere(self, key_fragment, safe_name=None):
+        with patch.object(db.subprocess, "run") as run:
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+            gates_output = output.getvalue()
+            self.assertIn(self.gates_path, gates_output)
+            self.assertIn(key_fragment, gates_output)
+            with redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(db.cmd_measure(self.project, str(BASE)), 1)
+            measure_error = error.getvalue()
+            self.assertIn(self.gates_path, measure_error)
+            self.assertIn(key_fragment, measure_error)
+            for tier in db.TIERS:
+                with self.assertRaises(db.DevbaseError) as raised:
+                    db.cmd_tier(self.project, str(BASE), tier)
+                self.assertIn(self.gates_path, str(raised.exception))
+                self.assertIn(key_fragment, str(raised.exception))
+            with redirect_stdout(io.StringIO()) as check_output:
+                self.assertEqual(db.cmd_check(self.project, str(BASE)), 1)
+            check_text = check_output.getvalue()
+            self.assertIn("GATES:", check_text)
+            self.assertIn(self.gates_path, check_text)
+            self.assertIn(key_fragment, check_text)
+            run.assert_not_called()
+        if safe_name is not None:
+            for text in (gates_output, measure_error, str(raised.exception), check_text):
+                self.assertNotIn(safe_name, text)
+
+    def test_invalid_names_rejected_before_dispatch_for_every_array(self):
+        for name in self.INVALID_NAMES:
+            with self.subTest(name=name):
+                self.write_explicit(
+                    required=["first", name],
+                    fast=["first", name],
+                    prepush=["first", name],
+                    full=["first", name],
+                )
+                safe = (
+                    name
+                    if name in ("--version", "MODE=other", "dev:measure", "bad\x00name")
+                    else None
+                )
+                with patch.object(db.subprocess, "run") as run:
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+                    text = output.getvalue()
+                    self.assertIn(self.gates_path, text)
+                    for field in ("required", "fast", "pre-push", "full"):
+                        self.assertIn(f"key '{field}' position 2", text)
+                    if safe is not None:
+                        self.assertNotIn(safe, text)
+                    for tier in db.TIERS:
+                        with self.assertRaises(db.DevbaseError):
+                            db.cmd_tier(self.project, str(BASE), tier)
+                    run.assert_not_called()
+
+    def test_invalid_second_entry_of_unrequested_tier_blocks_fast(self):
+        for field in ("required", "fast", "pre-push", "full"):
+            for name in ("--version", "MODE=other", "dev:measure", "bad\x00name"):
+                with self.subTest(field=field, name=name):
+                    arrays = {
+                        "required": ["first", "second"],
+                        "fast": ["first"],
+                        "pre-push": ["first", "second"],
+                        "full": ["first", "second"],
+                    }
+                    arrays[field] = ["first", name]
+                    self.write_explicit(
+                        required=arrays["required"],
+                        fast=arrays["fast"],
+                        prepush=arrays["pre-push"],
+                        full=arrays["full"],
+                    )
+                    self.assert_rejected_everywhere(f"key '{field}' position 2", name)
+
+    def test_invalid_selected_mapping_rejected_before_dispatch(self):
+        for name in (
+            "",
+            " ",
+            "bad\x00name",
+            "--version",
+            "MODE=other",
+            "dev:measure",
+            "fast",
+            "dev:full",
+        ):
+            with self.subTest(name=name):
+                mapping = {key: "second" for key in self.CHECK_KEYS}
+                mapping["python.uv-lock"] = name
+                self.write_explicit(mapping=mapping)
+                fragment = "[profile_checks] key 'python.uv-lock'"
+                safe = name if name not in ("", " ", "bad\x00name") else None
+                if not name.strip():
+                    self.assert_rejected_everywhere(fragment + ": mapping must be a non-empty")
+                else:
+                    self.assert_rejected_everywhere(fragment, safe)
+
+    def test_check_reports_gates_with_manifest_without_launching_task(self):
+        self.write_explicit(fast=["first", "--version"])
+        commit = "a" * 40
+        (self.project / db.MANIFEST_REL).write_text(
+            json.dumps(
+                {
+                    "schema_version": 3,
+                    "base_source": {
+                        "url": db.BASE_SOURCE_URL,
+                        "commit": commit,
+                    },
+                    "runtime_sha256": "0" * 64,
+                    "base_fingerprint": "0" * 64,
+                    "base_revision": commit,
+                    "profiles": ["core"],
+                    "components": [],
+                    "files": {},
+                }
+            )
+        )
+        calls = []
+
+        def fake_run(args, **kwargs):
+            del kwargs
+            calls.append(list(args))
+            return SimpleNamespace(returncode=0, stdout=commit + "\n", stderr="")
+
+        with (
+            patch.object(db.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(db.cmd_check(self.project, str(BASE)), 1)
+        text = output.getvalue()
+        self.assertIn("GATES:", text)
+        self.assertIn(self.gates_path, text)
+        self.assertIn("key 'fast' position 2", text)
+        self.assertNotIn("--version", text)
+        self.assertTrue(calls)
+        self.assertFalse(any(call and call[0] == "task" for call in calls))
+
+    def test_legal_explicit_names_order_repetition_and_independent_tiers_preserved(self):
+        mapping = {key: "unit_test" for key in self.CHECK_KEYS}
+        self.write_explicit(
+            required=["ci:lint", "unit_test"],
+            fast=["unit_test", "ci:lint"],
+            prepush=["docs:models:check", "unit_test", "docs:models:check"],
+            full=["unit_test", "ci:lint", "docs:models:check", "unit_test"],
+            mapping=mapping,
+        )
+        data, checks = db._load_gate_context(self.project, str(BASE))
+        self.assertEqual(
+            [], db.validate_gates_data(data, checks, gates_path=self.project / db.GATES_REL)
+        )
+        with patch.object(db.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(db.cmd_tier(self.project, str(BASE), "pre-push"), 0)
+            self.assertEqual(
+                [call.args[0] for call in run.call_args_list],
+                [
+                    ["task", "--offline", "docs:models:check"],
+                    ["task", "--offline", "unit_test"],
+                    ["task", "--offline", "docs:models:check"],
+                ],
+            )
+            run.reset_mock()
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(db.cmd_measure(self.project, str(BASE)), 0)
+            report = json.loads(output.getvalue())
+        self.assertEqual(report["timing_mode"], "independent")
+        self.assertEqual(
+            [[t["task"] for t in tier["tasks"]] for tier in report["tiers"]],
+            [
+                ["unit_test", "ci:lint"],
+                ["docs:models:check", "unit_test", "docs:models:check"],
+                ["unit_test", "ci:lint", "docs:models:check", "unit_test"],
+            ],
+        )
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [
+                ["task", "--offline", name]
+                for name in (
+                    "unit_test",
+                    "ci:lint",
+                    "docs:models:check",
+                    "unit_test",
+                    "docs:models:check",
+                    "unit_test",
+                    "ci:lint",
+                    "docs:models:check",
+                    "unit_test",
+                )
+            ],
+        )
+
+    def test_rejected_second_entry_with_real_task_starts_nothing(self):
+        if shutil.which("task") is None:
+            self.skipTest("Task is required for offline gate verification")
+        (self.project / "taskfile.yml").write_text(
+            "version: '3'\ntasks:\n"
+            "  default:\n    cmds:\n      - echo default >> calls\n"
+            "  first:\n    cmds:\n      - echo first >> calls\n"
+            "  second:\n    cmds:\n      - echo second >> calls\n"
+        )
+        cases = (
+            ({"fast": ["first", "--version"]}, "fast"),
+            ({"full": ["first", "MODE=other"]}, "fast"),
+            ({"prepush": ["first", "dev:measure"]}, "fast"),
+            ({"full": ["first", "bad\x00name"]}, "fast"),
+        )
+        for overrides, tier in cases:
+            with self.subTest(overrides=overrides):
+                if self.calls.exists():
+                    self.calls.unlink()
+                self.write_explicit(**overrides)
+                if "full" in overrides and overrides["full"][-1] == "bad\x00name":
+                    self.assertIn("\\u0000", self.gates.read_text())
+                with self.assertRaises(db.DevbaseError) as raised:
+                    db.cmd_tier(self.project, str(BASE), tier)
+                self.assertIn(self.gates_path, str(raised.exception))
+                self.assertFalse(self.calls.exists())
+                with (
+                    redirect_stdout(io.StringIO()) as output,
+                    redirect_stderr(io.StringIO()) as error,
+                ):
+                    self.assertNotEqual(db.cmd_gates(self.project, str(BASE)), 0)
+                    self.assertNotEqual(db.cmd_measure(self.project, str(BASE)), 0)
+                    self.assertNotEqual(db.cmd_check(self.project, str(BASE)), 0)
+                self.assertIn("GATES:", output.getvalue())
+                self.assertIn(self.gates_path, output.getvalue() + error.getvalue())
+                self.assertFalse(self.calls.exists())
+        if self.calls.exists():
+            self.calls.unlink()
+        mapping = {key: "second" for key in self.CHECK_KEYS}
+        mapping["core.sync-check"] = "--version"
+        self.write_explicit(mapping=mapping)
+        with self.assertRaises(db.DevbaseError):
+            db.cmd_tier(self.project, str(BASE), "fast")
+        self.assertFalse(self.calls.exists())
+
+        mapping["core.sync-check"] = "bad\x00name"
+        self.write_explicit(mapping=mapping)
+        self.assertIn("\\u0000", self.gates.read_text())
+        for command in ("gates", "measure", "check"):
+            if self.calls.exists():
+                self.calls.unlink()
+            with self.subTest(command=command, mapping="bad\x00name"):
+                with (
+                    redirect_stdout(io.StringIO()) as output,
+                    redirect_stderr(io.StringIO()) as error,
+                ):
+                    self.assertNotEqual(getattr(db, f"cmd_{command}")(self.project, str(BASE)), 0)
+                self.assertFalse(self.calls.exists())
+                text = output.getvalue() + error.getvalue()
+                if command == "check":
+                    self.assertIn("GATES:", text)
+                self.assertIn("[profile_checks] key 'core.sync-check'", text)
+                with self.assertRaises(db.DevbaseError):
+                    db.cmd_tier(self.project, str(BASE), "fast")
+                self.assertFalse(self.calls.exists())
+
+        self.write_explicit()
+        self.assertEqual(db.cmd_tier(self.project, str(BASE), "fast"), 0)
+        self.assertEqual(self.calls.read_text().splitlines(), ["first"])
+        self.assertFalse((self.project / ".git").exists())

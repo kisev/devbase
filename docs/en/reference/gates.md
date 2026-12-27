@@ -62,6 +62,14 @@ For a project wrapper, add `[profile_checks]` after the endpoints and map the ch
 stand in for a selected check. Missing checks fail validation.
 Keep explicit arrays and mappings for independent tiers, repeated tasks or a different order.
 
+Explicit declarations are validated as a whole before any task starts: every entry in `required`, `fast`,
+`pre-push` and `full`, and every selected `[profile_checks]` mapping value, must be a non-empty task name without
+embedded NUL bytes (including TOML escapes), flags, variable assignments or direct recursive gate calls (`fast`,
+`pre-push`, `full`, their `dev:` forms and `dev:measure`). `gates`, `check`, `measure` and every tier apply this
+validation even to tiers that are not requested. Diagnostics name the gates file, key and one-based position, or the
+mapping key, without echoing the rejected name. Namespaced project names, repeated entries, order and independent
+tiers stay valid. Compact declarations keep the rules above.
+
 ## `[profile_checks]`
 
 Keys keep the form `<profile>.<check_id>` and map to a task that runs in `full`. Validation checks only selected
