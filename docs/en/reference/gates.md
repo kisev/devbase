@@ -74,8 +74,13 @@ tiers stay valid. Compact declarations keep the rules above.
 
 Keys keep the form `<profile>.<check_id>` and map to a task that runs in `full`. Validation checks only selected
 components' checks and fails naming the missing check when a required check or required selected component check is
-unmapped or absent from `full`. For the tutorial selection (`core` plus docs and python components, no shell; `core`
-includes `core.license` and `core.license-policy`):
+unmapped or absent from `full`. A selected check must not map to another check's generated `dev:check-*` task in
+compact or explicit form; project wrappers and the selected check's own generated task are valid. Wrapper contents are
+not analyzed statically; verify a wrapper by running it. A check marked `strict_tiers = true` in
+`stacks/<profile>/checks.toml` must place its mapped task and any separately scheduled own generated task in every
+declared tier and outside undeclared tiers; other explicit arrays keep independent tiers, order and repetition. For the
+tutorial selection (`core` plus docs and python components, no shell; `core` includes `core.license` and
+`core.license-policy`):
 
 - `"core.sync-check" = "devbase-check"`
 - `"core.lefthook-validate" = "lefthook-validate"`
@@ -113,9 +118,25 @@ the separate `packs/licenses/` pack, and its check key `core.license-policy` map
 `dev:check-core-license-policy` (command
 `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 The check runs **only in `pre-push` and
-`full`** (not `fast`) and contributes no `pre-commit` hook. It must appear in `full` through `[profile_checks]` and
-must not be placed in `fast`; validation fails naming `core.license-policy` when it is unmapped or its task is missing
-from `full`. DevBase dogfooding places `dev:check-core-license-policy` in `required`, `pre-push` and `full`, and maps
+`full`** (not `fast`) and contributes no `pre-commit` hook. `stacks/core/checks.toml` marks it `strict_tiers`, so
+validation requires the effective `[profile_checks]` target and any separately scheduled
+`dev:check-core-license-policy` task to appear in both `pre-push` and `full` and outside `fast`. A project wrapper is
+accepted for the mapping and is verified by executing it. Validation fails naming `core.license-policy` when it is
+unmapped, its mapped task violates the tiers, or its generated task is separately scheduled outside them. Validation
+never rewrites gates. `task --offline dev:gates` validates gates with the project's installed runtime (`dev:check` also
+reports gates for that runtime). For pre-transition diagnostics against a verified target DevBase revision, invoke
+the target engine directly from its temporary or existing path; no permanent checkout or network download is
+required:
+
+```bash
+python3 -I -B "$target_devbase/scripts/devbase.py" gates \
+  --project "$project" --devbase "$target_devbase"
+```
+
+This reads the target `stacks/*/checks.toml` and the project's `.devbase/gates.toml`, lists violations without
+rewriting gates, and does not execute mapped wrappers or tasks. A project wrapper is trusted by validation; verify it
+by executing it and confirm it still fails when the underlying policy fails. DevBase dogfooding places
+`dev:check-core-license-policy` in `required`, `pre-push` and `full`, and maps
 both mandatory CI checks `"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` with
 their tasks in `required`, `fast`, `pre-push` and `full`.
 

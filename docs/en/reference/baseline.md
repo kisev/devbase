@@ -13,6 +13,24 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Selected check identity and license tiers on 2026-12-27
+
+Verified the working tree over `2599849` with the `validate-check-identity-and-license-tiers` change. Standard local
+sync refreshed only `.devbase/manifest.json`. Targeted gates, schema, docs-content, skill and affected stack, security
+and CI fixtures passed, and `mise exec -- task fast` exited 0 after the review fixes and was not repeated.
+
+The two heavy gates ran serially on the same stable tree with no edits between them:
+
+| Command | Exit | Seconds | Unittest tests | Unittest seconds | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 332.952 | 495 | 317.824 | 39 passed, 0 failed |
+| `mise exec -- task full` | 0 | 320.638 | 495 | 306.207 | 39 passed, 0 failed |
+
+Both gates ran every required task in compact order: `devbase-check`, `lefthook-validate`, both CI checks, all
+docs and Python checks, `dev:check-core-license-policy`, `test` and `openspec-validate`. All exited 0. Temporary
+Git commits, tags and worktrees occurred only inside disposable test fixtures; no DevBase commit, staging, tag, push,
+hook installation or archive occurred during these gates.
+
 ## Explicit gate task names on 2026-12-27
 
 Verified the working tree over `c1269b5` with the `reject-ambiguous-gate-task-names` change. Standard local sync

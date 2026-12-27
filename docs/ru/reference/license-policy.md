@@ -135,9 +135,11 @@ drift и конфликтов. Существующий неуправляемы
   **не** входит в `fast`;
 - отсутствие хука `pre-commit`. Коммиты и `fast` остаются независимыми от метаданных лицензий зависимостей и не требуют
   состояния Python `.venv` или кэша Rust cargo;
-- обязательный маппинг гейта в `[profile_checks]` как `"core.license-policy" = "dev:check-core-license-policy"`, где
-  сопоставленная задача присутствует в `full` (dogfooding DevBase помещает её в required, `pre-push` и `full`, не в
-  `fast`).
+- обязательный маппинг гейта в `[profile_checks]` как `"core.license-policy" = "dev:check-core-license-policy"` с
+  `strict_tiers = true` в декларации проверки: сопоставленная задача и отдельно запланированная
+  `dev:check-core-license-policy` должны присутствовать в `pre-push` и `full` и отсутствовать в `fast`. Проектная
+  обёртка может заменять сгенерированную задачу в маппинге и проверяется реальным запуском (dogfooding DevBase
+  помещает сгенерированную задачу в required, `pre-push` и `full`, не в `fast`).
 
 Исключение `core.license-policy` удаляет его сгенерированную задачу, требование pack и требование гейта. Он использует
 Trivy `0.77.0` как обязательный инструмент при выборе: `trivy` нельзя отключить через `overrides.excluded_tools`, пока

@@ -64,6 +64,7 @@ class ProfileCheck:
     command: str
     tiers: tuple[str, ...]
     component: str = ""
+    strict_tiers: bool = False
 
     @property
     def key(self) -> str:
@@ -736,6 +737,11 @@ def load_profile_checks(
                 )
             if len(set(raw_tiers)) != len(raw_tiers):
                 raise DevbaseError(f"invalid profile checks {where}: duplicate tier in 'tiers'")
+            strict_tiers = raw.get("strict_tiers", False)
+            if not isinstance(strict_tiers, bool):
+                raise DevbaseError(
+                    f"invalid profile checks {where}: 'strict_tiers' must be a boolean"
+                )
             check_id = raw["id"]
             tool = raw["tool"]
             if component not in selected_components:
@@ -757,6 +763,7 @@ def load_profile_checks(
                     command=raw["command"],
                     tiers=tuple(raw_tiers),
                     component=component,
+                    strict_tiers=strict_tiers,
                 )
             )
     return checks
@@ -1512,7 +1519,13 @@ def cmd_sync(
 # Gates and measurement
 
 
-def _expand_gate_prefixes(data: dict[str, Any], checks: list[ProfileCheck]) -> dict[str, Any]:
+def _expand_gate_prefixes(
+    data: dict[str, Any],
+    checks: list[ProfileCheck],
+    *,
+    gates_path: Path | str | None = None,
+) -> dict[str, Any]:
+    source = str(gates_path) if gates_path is not None else GATES_REL
     extra = data.keys() - {"required", "tier_end", "profile_checks"}
     if extra:
         raise DevbaseError(f"gates: unexpected keys with [tier_end]: {', '.join(sorted(extra))}")
@@ -1548,22 +1561,33 @@ def _expand_gate_prefixes(data: dict[str, Any], checks: list[ProfileCheck]) -> d
         raise DevbaseError("gates: [profile_checks] must be a table")
     for key, value in mapping.items():
         if not key.strip() or not isinstance(value, str) or value not in ends:
-            raise DevbaseError(f"gates: profile check '{key}' must map to a required task")
+            raise DevbaseError(
+                f"gates: {source}: profile check '{key}' must map to a required task"
+            )
     for check in checks:
         if check.task_name in ends:
             mapping.setdefault(check.key, check.task_name)
         mapped = mapping.get(check.key)
         if mapped and mapped.startswith("dev:check-") and mapped != check.task_name:
-            raise DevbaseError(f"gates: '{check.key}' cannot use another generated check")
+            raise DevbaseError(f"gates: {source}: '{check.key}' cannot use another generated check")
         if "fast" in check.tiers:
             continue
         # Check both the wrapper and the generated task if both are scheduled.
         lower, upper = (fast, push) if "pre-push" in check.tiers else (push, len(tasks))
-        for task in {check.task_name, mapped}:
+        placement_errors: list[str] = []
+        targets: list[tuple[str, str]] = []
+        if mapped is not None:
+            targets.append(("mapped task", mapped))
+        if check.task_name != mapped and check.task_name in ends:
+            targets.append(("generated task", check.task_name))
+        for kind, task in targets:
             if task in ends and not lower < ends[task] <= upper:
-                raise DevbaseError(
-                    f"gates: '{check.key}' must run in {', '.join(check.tiers)} only"
+                placement_errors.append(
+                    f"gates: {source}: '{check.key}' {kind} '{task}' must run in "
+                    f"{', '.join(check.tiers)} only"
                 )
+        if placement_errors:
+            raise DevbaseError("\n".join(placement_errors))
     return {
         "required": tasks,
         "fast": tasks[:fast],
@@ -1587,7 +1611,11 @@ def load_gates_file(project: Path, checks: list[ProfileCheck]) -> dict[str, Any]
         raise DevbaseError(f"invalid gates config {gates_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise DevbaseError(f"invalid gates config {gates_path}: root must be a TOML table")
-    return _CompactGates(_expand_gate_prefixes(data, checks)) if "tier_end" in data else data
+    return (
+        _CompactGates(_expand_gate_prefixes(data, checks, gates_path=gates_path))
+        if "tier_end" in data
+        else data
+    )
 
 
 def _invalid_gate_task_reason(name: Any) -> str | None:
@@ -1625,6 +1653,9 @@ def validate_gates_data(
 
     if profile_checks is not None:
         check_keys = [check.key for check in profile_checks]
+        checks_by_key = {check.key: check for check in profile_checks}
+    else:
+        checks_by_key = {}
     mapping_raw = data.get("profile_checks", {})
     mapping_is_table = isinstance(mapping_raw, dict)
 
@@ -1680,6 +1711,13 @@ def validate_gates_data(
             if not isinstance(mapped, str) or not mapped.strip():
                 errors.append(f"profile check '{key}' mapping must be a non-empty task name")
                 continue
+            check = checks_by_key.get(key)
+            expected_task = (
+                check.task_name if check is not None else f"dev:check-{key.replace('.', '-')}"
+            )
+            if mapped.startswith("dev:check-") and mapped != expected_task:
+                errors.append(f"gates: {source}: '{key}' cannot use another generated check")
+                continue
             if mapped not in in_any_tier:
                 errors.append(
                     f"profile check '{key}' mapped task '{mapped}' is missing from every tier"
@@ -1688,6 +1726,22 @@ def validate_gates_data(
                 errors.append(
                     f"profile check '{key}' mapped task '{mapped}' is missing from full tier"
                 )
+            if check is not None and check.strict_tiers:
+                tiers_by_name = {"fast": fast, "pre-push": prepush, "full": full}
+                declared = set(check.tiers)
+                undeclared = set(TIERS) - declared
+                placements = [("mapped task", mapped)]
+                own_task = check.task_name
+                if own_task != mapped and (own_task in in_any_tier or own_task in set(required)):
+                    placements.append(("generated task", own_task))
+                for kind, task in placements:
+                    if any(task not in tiers_by_name[tier] for tier in declared) or any(
+                        task in tiers_by_name[tier] for tier in undeclared
+                    ):
+                        errors.append(
+                            f"gates: {source}: '{key}' {kind} '{task}' must run in "
+                            f"{', '.join(check.tiers)} only"
+                        )
     return errors
 
 
@@ -2049,7 +2103,7 @@ def _default_gates(checks: list[ProfileCheck]) -> str:
             for check in checks
             if tier in ("required", "full")
             or tier in check.tiers
-            or (tier == "pre-push" and "fast" in check.tiers)
+            or (tier == "pre-push" and "fast" in check.tiers and not check.strict_tiers)
         ]
         # A trailing comma keeps even short arrays multiline under Tombi.
         if names:

@@ -238,7 +238,9 @@ selected checks. No security or stack component replaces or duplicates this auth
 - Validation checks only selected components' checks. It fails naming missing mappings or checks absent from `full`.
 - Explicit `required`, `fast`, `pre-push` and `full` entries and selected `[profile_checks]` values are validated before
   any task starts. Empty, NUL-containing, flag, assignment and recursive gate names fail with the gates file, key and
-  position or mapping key.
+  position or mapping key. A selected check cannot map to another generated `dev:check-*` task; project wrappers and the
+  check's own generated task remain valid. `strict_tiers = true` on `core.license-policy` requires its mapped task and
+  any separately scheduled own generated task in `pre-push`/`full`, outside `fast`; other explicit tiers stay independent.
 
 `dev:check-*` resolves only selected checks from the verified catalog. Project tasks override `fast`, `pre-push`
 and `full` aliases. Nested Task calls run offline.

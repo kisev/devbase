@@ -1142,11 +1142,12 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
 
         full = ["unit-test", *mapping.values()]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=mapping,
         )
@@ -1159,7 +1160,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=missing_mapping,
         )
@@ -1173,7 +1174,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=bad_full,
             profile_checks=mapping,
         )
@@ -2260,11 +2261,12 @@ class DevbaseCoreTests(unittest.TestCase):
             self.assertEqual(mapping[key], f"dev:check-{key.replace('.', '-')}")
         self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
         full = ["unit-test", *mapping.values()]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=mapping,
         )
@@ -2278,7 +2280,7 @@ class DevbaseCoreTests(unittest.TestCase):
                     project,
                     required=["unit-test"],
                     fast=["unit-test"],
-                    prepush=["unit-test"],
+                    prepush=prepush,
                     full=full,
                     profile_checks=missing_mapping,
                 )
@@ -2293,7 +2295,7 @@ class DevbaseCoreTests(unittest.TestCase):
                     project,
                     required=["unit-test"],
                     fast=["unit-test"],
-                    prepush=["unit-test"],
+                    prepush=prepush,
                     full=bad_full,
                     profile_checks=mapping,
                 )
@@ -2606,12 +2608,13 @@ class DevbaseCoreTests(unittest.TestCase):
         project = self.make_project(self.make_config(source, profiles=["core"]))
         mapping = self.check_mapping(source, ["core"])
         profile_task = mapping["core.core-sanity"]
+        license_task = mapping["core.license-policy"]
         all_profile_tasks = list(mapping.values())
         self.write_gates(
             project,
             required=["unit-test", "integration-check"],
             fast=["unit-test"],
-            prepush=["unit-test", "integration-check"],
+            prepush=["unit-test", "integration-check", license_task],
             full=["unit-test", "integration-check", *all_profile_tasks],
             profile_checks=mapping,
         )
@@ -2641,7 +2644,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test", "integration-check", "e2e"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=["unit-test", license_task],
             full=[
                 "unit-test",
                 "integration-check",
@@ -2664,11 +2667,12 @@ class DevbaseCoreTests(unittest.TestCase):
             "unit-test",
             *mapping.values(),
         ]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full_with_profile_checks,
             profile_checks=mapping,
         )
@@ -2681,7 +2685,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full_with_profile_checks,
             profile_checks=missing_mapping,
         )
@@ -2695,7 +2699,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=bad_full,
             profile_checks=mapping,
         )
@@ -2710,7 +2714,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full_with_profile_checks,
             profile_checks=empty_value,
         )
@@ -2736,11 +2740,12 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         self.assertNotIn("python.ty", mapping)
         full = ["unit-test", *mapping.values()]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=mapping,
         )
@@ -2755,7 +2760,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=missing_mapping,
         )
@@ -2769,7 +2774,7 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=bad_full,
             profile_checks=mapping,
         )
@@ -2791,11 +2796,12 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("docs.ryl-check", mapping)
         self.assertIn("docs.ryl-format", mapping)
         full = ["unit-test", *mapping.values()]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
             project,
             required=["unit-test"],
             fast=["unit-test"],
-            prepush=["unit-test"],
+            prepush=prepush,
             full=full,
             profile_checks=mapping,
         )
@@ -2809,7 +2815,7 @@ class DevbaseCoreTests(unittest.TestCase):
                     project,
                     required=["unit-test"],
                     fast=["unit-test"],
-                    prepush=["unit-test"],
+                    prepush=prepush,
                     full=full,
                     profile_checks=missing_mapping,
                 )
@@ -2823,7 +2829,7 @@ class DevbaseCoreTests(unittest.TestCase):
                     project,
                     required=["unit-test"],
                     fast=["unit-test"],
-                    prepush=["unit-test"],
+                    prepush=prepush,
                     full=bad_full,
                     profile_checks=mapping,
                 )
@@ -2856,7 +2862,7 @@ class DevbaseCoreTests(unittest.TestCase):
         (project / "taskfile.yml").write_text(taskfile, encoding="utf-8")
         mapping = {
             "core.core-sanity": "full-task",
-            "core.license-policy": "full-task",
+            "core.license-policy": "pre-task",
         }
         self.write_gates(
             project,
@@ -2890,8 +2896,8 @@ class DevbaseCoreTests(unittest.TestCase):
             project,
             required=["fast-task"],
             fast=["fast-task"],
-            prepush=[],
-            full=["fast-task", "full-task", "fail-task"],
+            prepush=["pre-task"],
+            full=["fast-task", "pre-task", "full-task", "fail-task"],
             profile_checks=mapping,
         )
         before = (project / "taskfile.yml").read_bytes()

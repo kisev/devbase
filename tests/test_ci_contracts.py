@@ -528,7 +528,7 @@ class CiContractsTests(unittest.TestCase):
         ci_tasks = sorted(expected.values())
         required = ["unit-test", *ci_tasks]
         fast = ["unit-test", *ci_tasks]
-        prepush = ["unit-test"]
+        prepush = ["unit-test", mapping["core.license-policy"]]
         full = ["unit-test", *mapping.values()]
         self.write_gates(project, required, fast, prepush, full, mapping)
         ok = self.run_cli("gates", project)

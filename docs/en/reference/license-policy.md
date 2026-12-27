@@ -128,8 +128,11 @@ beyond the selected pack files and provides:
   It is **not** part of `fast`;
 - no `pre-commit` hook. Commits and `fast` remain independent of dependency license metadata and do not require Python
   `.venv` or Rust cargo cache state;
-- required gate mapping under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`, with the
-  mapped task appearing in `full` (DevBase dogfooding places it in required, `pre-push` and `full`, not `fast`).
+- required gate mapping under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"` with
+  `strict_tiers = true` in the check declaration: the mapped task and any separately scheduled
+  `dev:check-core-license-policy` task must appear in `pre-push` and `full` and outside `fast`. A project wrapper may
+  stand in for the generated task and must be verified by executing it (DevBase dogfooding places the generated task in
+  required, `pre-push` and `full`, not `fast`).
 
 Excluding `core.license-policy` removes its runtime task, pack requirement and gate requirement. It uses Trivy
 `0.77.0` as a required tool when selected: `trivy` cannot be opted out with `overrides.excluded_tools` while

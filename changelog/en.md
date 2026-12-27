@@ -15,6 +15,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 - Gate validation rejects empty, NUL-containing, flag-like, assignment-like and recursive task names in explicit
   arrays and selected mappings before any task starts, naming the gates file, key and position or mapping key without
   the value. Legal explicit and compact declarations keep their order, repetition, mappings and independent tiers.
+- Gate validation rejects mapping a selected check to another check's generated `dev:check-*` task in compact and
+  explicit forms, and enforces `strict_tiers` for the selected `core.license-policy` mapping and separately scheduled
+  generated task in `pre-push`/`full`, outside `fast`. Project wrappers and independent explicit tiers stay valid;
+  violations are listed without rewriting gates.
 
 ## [0.2.0] - 2026-12-22
 

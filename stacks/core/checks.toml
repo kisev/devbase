@@ -24,3 +24,4 @@ tool = "trivy"
 description = "Check dependency licenses against the DevBase license policy"
 command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
 tiers = ["pre-push", "full"]
+strict_tiers = true

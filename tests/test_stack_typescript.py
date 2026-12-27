@@ -261,6 +261,9 @@ class TypeScriptStackTests(unittest.TestCase):
         fast = ["unit-test"]
         prepush = ["unit-test"]
         full = ["unit-test", *mapping.values()]
+        license_task = mapping.get("core.license-policy")
+        if license_task and license_task not in prepush:
+            prepush.append(license_task)
         if tiers_by_key is not None:
             for key, task in mapping.items():
                 tiers = tiers_by_key.get(key, ())

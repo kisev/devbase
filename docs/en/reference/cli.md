@@ -162,12 +162,19 @@ It rejects mappings that:
 - drop a required check;
 - omit a required check from `full`;
 - fail to map a required check of a selected component;
-- map a profile check to a task missing from `full`.
+- map a profile check to a task missing from `full`;
+- map a selected check to another check's generated `dev:check-*` task;
+- place a `strict_tiers` check's mapped task or separately scheduled own generated task outside its declared tiers
+  (`core.license-policy` requires `pre-push` and `full`, outside `fast`).
 
-`gates`, `check`, `measure` and every tier validate all explicit `required`, `fast`, `pre-push` and `full` entries
-and selected `[profile_checks]` mapping values before any task starts. Empty, NUL-containing (including TOML-escaped),
-flag-like, assignment-like and direct recursive gate names are rejected with the gates file path, key and position or
-mapping key; the rejected value is not printed.
+`gates` accepts project wrappers and each selected check's own generated task, and never rewrites gates. It does not
+execute wrappers; wrapper coverage is verified by running the wrapper. `task --offline dev:gates` uses the project's
+installed runtime; for pre-transition diagnostics with a verified target DevBase revision, run its
+`scripts/devbase.py gates --project "$project" --devbase "$target_devbase"` directly (see [Gates reference](gates.md)).
+`gates`, `check`, `measure` and every tier validate all explicit
+`required`, `fast`, `pre-push` and `full` entries and selected `[profile_checks]` mapping values before any task
+starts. Empty, NUL-containing (including TOML-escaped), flag-like, assignment-like and direct recursive gate names are
+rejected with the gates file path, key and position or mapping key; the rejected value is not printed.
 
 ### `licenses` (license pack CLI only)
 

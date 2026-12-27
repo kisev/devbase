@@ -99,7 +99,10 @@ example `exclude_components = ["core.license"]` keeps an existing unmanaged `LIC
 ## Check contracts
 
 Each `stacks/<profile>/checks.toml` declares executable contracts with fields `id`, `component`, `tool`, `description`,
-`command` and `tiers`. The runtime resolves selected checks as `dev:check-<profile>-<id>`.
+`command`, `tiers` and optional boolean `strict_tiers`. The runtime resolves selected checks as
+`dev:check-<profile>-<id>`. A check with `strict_tiers = true` must place its mapped task and any separately scheduled
+own generated task in every declared tier and outside undeclared tiers during explicit gate validation; other explicit
+arrays keep independent tiers, order and repetition. `core.license-policy` sets `strict_tiers` for `pre-push`/`full`.
 Every required selected component check must be mapped under `[profile_checks]` in
 `.devbase/gates.toml` to a task that appears in `full`; check keys keep the form `<profile>.<check_id>`. The
 `core.license-policy` check is a `pre-push`/`full` check and must not be placed in `fast` or a commit hook. New

@@ -85,10 +85,14 @@ def write_gates(
 ) -> None:
     tasks = sorted(set(mapping.values()))
     full_tasks = ["unit-test", *tasks] if full is None else full
+    prepush = ["unit-test"]
+    license_task = mapping.get("core.license-policy")
+    if license_task and license_task in full_tasks:
+        prepush.append(license_task)
     lines = [
         f"required = {json.dumps(['unit-test', *tasks])}",
         'fast = ["unit-test"]',
-        'pre-push = ["unit-test"]',
+        f"pre-push = {json.dumps(prepush)}",
         f"full = {json.dumps(full_tasks)}",
         "",
         "[profile_checks]",

@@ -295,10 +295,14 @@ class GoStackTests(unittest.TestCase):
     ) -> None:
         used_mapping = mapping if profile_checks is None else profile_checks
         full_tasks = ["unit-test", *mapping.values()] if full is None else full
+        prepush = ["unit-test"]
+        license_task = used_mapping.get("core.license-policy")
+        if license_task and license_task in full_tasks:
+            prepush.append(license_task)
         lines = [
             'required = ["unit-test"]',
             'fast = ["unit-test"]',
-            'pre-push = ["unit-test"]',
+            f"pre-push = {json.dumps(prepush)}",
             f"full = {json.dumps(full_tasks)}",
             "",
             "[profile_checks]",

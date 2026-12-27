@@ -704,9 +704,13 @@ class ProfileCheckContractTests(unittest.TestCase):
                 seen_ids: set[str] = set()
                 for check in checks:
                     self.assertIsInstance(check, dict)
+                    expected_keys = {"id", "component", "tool", "description", "command", "tiers"}
+                    if "strict_tiers" in check:
+                        self.assertIsInstance(check["strict_tiers"], bool)
+                        expected_keys.add("strict_tiers")
                     self.assertEqual(
                         set(check),
-                        {"id", "component", "tool", "description", "command", "tiers"},
+                        expected_keys,
                         f"unexpected schema in {path}: {check}",
                     )
                     for key in ("id", "component", "tool", "description", "command"):

@@ -1,7 +1,11 @@
 import io
 import json
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -66,15 +70,159 @@ class CompactGates(unittest.TestCase):
         self.assertEqual(compact, self.context()[0])
 
     def test_explicit_arrays_still_require_mapping_and_allow_independent_tiers(self):
+        prepush = ["test", "dev:check-core-license-policy"]
         self.gates.write_text(
-            f'required = ["test"]\nfast = ["lint:checks"]\npre-push = ["test"]\n'
-            f"full = {json.dumps(TASKS)}\n"
+            f'required = ["test"]\nfast = ["lint:checks"]\n'
+            f"pre-push = {json.dumps(prepush)}\nfull = {json.dumps(TASKS)}\n"
         )
         data, checks = self.context()
         self.assertEqual(len(db.validate_gates_data(data, checks)), 4)
         data["profile_checks"] = {c.key: c.task_name for c in checks}
         self.assertEqual([], db.validate_gates_data(data, checks))
-        self.assertEqual(data["pre-push"], ["test"])
+        self.assertEqual(data["pre-push"], prepush)
+
+    def test_foreign_generated_mapping_rejected_in_compact_with_path_and_no_dispatch(self):
+        self.gates.write_text(
+            self.compact + '\n[profile_checks]\n"python.uv-lock" = "dev:check-core-sync-check"\n'
+        )
+        with patch.object(db.subprocess, "run") as run:
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+            text = output.getvalue()
+            self.assertIn(str(self.project / db.GATES_REL), text)
+            self.assertIn("'python.uv-lock' cannot use another generated check", text)
+            with redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(db.cmd_measure(self.project, str(BASE)), 1)
+            self.assertIn("'python.uv-lock' cannot use another generated check", error.getvalue())
+            for tier in db.TIERS:
+                with self.assertRaises(db.DevbaseError) as raised:
+                    db.cmd_tier(self.project, str(BASE), tier)
+                self.assertIn("cannot use another generated check", str(raised.exception))
+            with redirect_stdout(io.StringIO()) as check_output:
+                self.assertEqual(db.cmd_check(self.project, str(BASE)), 1)
+            check_text = check_output.getvalue()
+            self.assertIn("GATES:", check_text)
+            self.assertIn(str(self.project / db.GATES_REL), check_text)
+            self.assertIn("'python.uv-lock' cannot use another generated check", check_text)
+            run.assert_not_called()
+
+    def test_compact_placement_diagnostics_and_foreign_mapping_outside_required(self):
+        gates_path = str(self.project / db.GATES_REL)
+        missing = "dev:check-core-license-policy-other"
+        self.gates.write_text(
+            self.compact + f'\n[profile_checks]\n"python.uv-lock" = "{missing}"\n'
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+        text = output.getvalue()
+        self.assertIn(gates_path, text)
+        self.assertIn("python.uv-lock", text)
+        self.assertNotIn(missing, text)
+
+        wrapper_in_fast = list(TASKS)
+        wrapper_in_fast[3] = "license-wrapper"
+        wrapper_in_fast[6] = "other-full"
+        self.gates.write_text(
+            f"required = {json.dumps(wrapper_in_fast)}\n{ENDS}"
+            '\n[profile_checks]\n"core.license-policy" = "license-wrapper"\n'
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+        text = output.getvalue()
+        self.assertIn(
+            f"gates: {gates_path}: 'core.license-policy' mapped task 'license-wrapper' "
+            "must run in pre-push, full only",
+            text,
+        )
+
+        own_in_fast = list(TASKS)
+        own_in_fast[3] = "dev:check-core-license-policy"
+        own_in_fast[6] = "license-wrapper"
+        self.gates.write_text(
+            f"required = {json.dumps(own_in_fast)}\n{ENDS}"
+            '\n[profile_checks]\n"core.license-policy" = "license-wrapper"\n'
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+        text = output.getvalue()
+        self.assertIn(
+            f"gates: {gates_path}: 'core.license-policy' generated task "
+            "'dev:check-core-license-policy' must run in pre-push, full only",
+            text,
+        )
+
+        both = list(TASKS)
+        both[3] = "dev:check-core-license-policy"
+        both[6] = "other-full"
+        both[11] = "license-wrapper"
+        self.gates.write_text(
+            f"required = {json.dumps(both)}\n{ENDS}"
+            '\n[profile_checks]\n"core.license-policy" = "license-wrapper"\n'
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(db.cmd_gates(self.project, str(BASE)), 1)
+        text = output.getvalue()
+        mapped_line = (
+            f"gates: {gates_path}: 'core.license-policy' mapped task 'license-wrapper' "
+            "must run in pre-push, full only"
+        )
+        generated_line = (
+            f"gates: {gates_path}: 'core.license-policy' generated task "
+            "'dev:check-core-license-policy' must run in pre-push, full only"
+        )
+        self.assertIn(mapped_line, text)
+        self.assertIn(generated_line, text)
+        self.assertLess(text.index(mapped_line), text.index(generated_line))
+
+    def test_default_gates_strict_tiers_do_not_add_legacy_pre_push(self):
+        strict = db.ProfileCheck(
+            profile="core",
+            check_id="strict-fast",
+            tool="tool",
+            description="strict",
+            command="true",
+            tiers=("fast", "full"),
+            component="core.taskfile",
+            strict_tiers=True,
+        )
+        legacy = db.ProfileCheck(
+            profile="core",
+            check_id="legacy-fast",
+            tool="tool",
+            description="legacy",
+            command="true",
+            tiers=("fast", "full"),
+            component="core.taskfile",
+            strict_tiers=False,
+        )
+        data = tomllib.loads(db._default_gates([strict, legacy]))
+        self.assertIn("dev:check-core-strict-fast", data["required"])
+        self.assertIn("dev:check-core-strict-fast", data["fast"])
+        self.assertIn("dev:check-core-strict-fast", data["full"])
+        self.assertNotIn("dev:check-core-strict-fast", data["pre-push"])
+        self.assertIn("dev:check-core-legacy-fast", data["pre-push"])
+        self.assertEqual(
+            [],
+            db.validate_gates_data(
+                data,
+                [strict, legacy],
+                gates_path=self.project / db.GATES_REL,
+            ),
+        )
+
+        _, checks = self.context()
+        selected_data = tomllib.loads(db._default_gates(checks))
+        self.assertIn("dev:check-core-license-policy", selected_data["pre-push"])
+        self.assertIn("dev:check-core-license-policy", selected_data["full"])
+        self.assertNotIn("dev:check-core-license-policy", selected_data["fast"])
+        self.assertEqual(
+            [],
+            db.validate_gates_data(
+                selected_data,
+                checks,
+                gates_path=self.project / db.GATES_REL,
+            ),
+        )
 
     def test_explicit_wrapper_and_selected_only(self):
         for replacement in ("project:sync", "dev:check-core-sync-check"):
@@ -472,8 +620,198 @@ class ExplicitGates(unittest.TestCase):
         self.assertTrue(calls)
         self.assertFalse(any(call and call[0] == "task" for call in calls))
 
+    def test_foreign_generated_mapping_rejected_in_explicit_before_dispatch(self):
+        foreign = "dev:check-core-sync-check"
+        mapping = {key: "second" for key in self.CHECK_KEYS}
+        mapping["core.license-policy"] = foreign
+        self.write_explicit(
+            required=["first", "second", foreign],
+            fast=["first"],
+            prepush=["first", "second", foreign],
+            full=["first", "second", foreign],
+            mapping=mapping,
+        )
+        self.assert_rejected_everywhere("'core.license-policy' cannot use another generated check")
+
+    def test_strict_selected_license_mapping_and_own_task_tiers(self):
+        self.write_explicit()
+        data, checks = db._load_gate_context(self.project, str(BASE))
+        self.assertEqual(
+            [], db.validate_gates_data(data, checks, gates_path=self.project / db.GATES_REL)
+        )
+
+        mapping = {key: "second" for key in self.CHECK_KEYS}
+        mapping["python.uv-lock"] = "third"
+        self.write_explicit(
+            required=["first", "second"],
+            fast=["first"],
+            prepush=["first", "second"],
+            full=["first", "second", "third"],
+            mapping=mapping,
+        )
+        data, checks = db._load_gate_context(self.project, str(BASE))
+        self.assertEqual(
+            [], db.validate_gates_data(data, checks, gates_path=self.project / db.GATES_REL)
+        )
+
+        for overrides in (
+            {"prepush": ["first"]},
+            {"fast": ["first", "second"]},
+            {"full": ["first"]},
+        ):
+            with self.subTest(overrides=overrides):
+                self.write_explicit(**overrides)
+                self.assert_rejected_everywhere(
+                    "'core.license-policy' mapped task 'second' must run in pre-push, full only"
+                )
+
+        own = "dev:check-core-license-policy"
+        for overrides in (
+            {
+                "fast": ["first", own],
+                "prepush": ["first", "second"],
+                "full": ["first", "second", own],
+            },
+            {"fast": ["first"], "prepush": ["first", "second"], "full": ["first", "second", own]},
+        ):
+            with self.subTest(own_overrides=overrides):
+                self.write_explicit(**overrides)
+                self.assert_rejected_everywhere(
+                    f"'core.license-policy' generated task '{own}' must run in pre-push, full only"
+                )
+
+        self.write_explicit(
+            required=["first", "second", own],
+            fast=["first"],
+            prepush=["first", "second", own],
+            full=["first", "second", own],
+        )
+        data, checks = db._load_gate_context(self.project, str(BASE))
+        self.assertEqual(
+            [], db.validate_gates_data(data, checks, gates_path=self.project / db.GATES_REL)
+        )
+
+    def test_wrapper_integration_invokes_generated_license_task(self):
+        if shutil.which("task") is None:
+            self.skipTest("Task is required for offline gate verification")
+        self.write_explicit()
+        _, checks = db._load_gate_context(self.project, str(BASE))
+        mapping = {
+            check.key: check.task_name for check in checks if check.key != "core.license-policy"
+        }
+        mapping["core.license-policy"] = "license-wrapper"
+        non_license_tasks = sorted(
+            check.task_name for check in checks if check.key != "core.license-policy"
+        )
+        full = [*non_license_tasks, "license-wrapper"]
+        self.write_explicit(
+            required=full,
+            fast=[],
+            prepush=["license-wrapper"],
+            full=full,
+            mapping=mapping,
+        )
+        generated = db.render_profile_check_tasks(checks, "")
+        (self.project / "taskfile.yml").write_text(
+            "version: '3'\ntasks:\n"
+            + generated
+            + "\n\n  license-wrapper:\n    cmds:\n"
+            + "      - task --offline dev:check-core-license-policy\n"
+            + "      - echo WRAPPER_OK >> calls\n"
+        )
+        with patch.dict(os.environ, {"DEVBASE_RUNTIME": str(BASE)}):
+            self.assertEqual(db.cmd_tier(self.project, str(BASE), "pre-push"), 0)
+        self.assertEqual(self.calls.read_text().splitlines(), ["WRAPPER_OK"])
+        self.assertFalse((self.project / ".git").exists())
+
+        config = self.project / db.CONFIG_REL
+        original_config = config.read_text()
+        config.write_text(original_config + '\n[license.inventory]\nrequired_locks = ["uv.lock"]\n')
+        self.calls.unlink()
+        result = subprocess.run(
+            ["task", "--offline", "license-wrapper"],
+            cwd=self.project,
+            env={**os.environ, "DEVBASE_RUNTIME": str(BASE)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing required locks: uv.lock", result.stdout + result.stderr)
+        self.assertFalse(self.calls.exists())
+        config.write_text(original_config)
+
+    def test_target_cli_gates_reads_candidate_without_rewrite_or_wrapper_execution(self):
+        self.config.write_text(self.config.read_text() + 'source = "/nonexistent/devbase-target"\n')
+        mapping = {key: "second" for key in self.CHECK_KEYS}
+        mapping["core.license-policy"] = "license-wrapper"
+        self.write_explicit(
+            required=["first", "second", "license-wrapper"],
+            fast=["first"],
+            prepush=["first", "second", "license-wrapper"],
+            full=["first", "second", "license-wrapper"],
+            mapping=mapping,
+        )
+        marker = self.project / "wrapper-ran"
+        (self.project / "taskfile.yml").write_text(
+            f"version: '3'\ntasks:\n  license-wrapper:\n    cmds:\n      - touch {marker}\n"
+        )
+        caller = self.project / "caller"
+        caller.mkdir()
+        gates_before = self.gates.read_bytes()
+        command = [
+            sys.executable,
+            "-I",
+            "-B",
+            str(BASE / "scripts" / "devbase.py"),
+            "gates",
+            "--project",
+            str(self.project),
+            "--devbase",
+            str(BASE),
+        ]
+        ok = subprocess.run(
+            command,
+            cwd=caller,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(ok.stdout.strip(), "ok")
+        self.assertEqual(self.gates.read_bytes(), gates_before)
+        self.assertFalse(marker.exists())
+
+        foreign = "dev:check-core-sync-check"
+        mapping["core.license-policy"] = foreign
+        self.write_explicit(
+            required=["first", "second", foreign],
+            fast=["first"],
+            prepush=["first", "second", foreign],
+            full=["first", "second", foreign],
+            mapping=mapping,
+        )
+        invalid_before = self.gates.read_bytes()
+        bad = subprocess.run(
+            command,
+            cwd=caller,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        text = bad.stdout + bad.stderr
+        self.assertIn(str(self.gates), text)
+        self.assertIn("core.license-policy", text)
+        self.assertIn("cannot use another generated check", text)
+        self.assertEqual(self.gates.read_bytes(), invalid_before)
+        self.assertFalse(marker.exists())
+
     def test_legal_explicit_names_order_repetition_and_independent_tiers_preserved(self):
         mapping = {key: "unit_test" for key in self.CHECK_KEYS}
+        mapping["core.license-policy"] = "docs:models:check"
         self.write_explicit(
             required=["ci:lint", "unit_test"],
             fast=["unit_test", "ci:lint"],
