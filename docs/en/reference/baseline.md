@@ -924,6 +924,19 @@ archived task record documents its verify closeout. Verify is advisory only and 
 `task pre-push`, `task full`, `openspec validate --all` or explicit operator approval. No commit, push, tag or history
 rewrite was performed; commit or push requires an explicit operator command.
 
+## Unconditional pre-push commands on 2026-12-27
+
+Measured on the working tree changes on top of `4c7eee2` (not a commit), one strictly serial pass:
+`mise exec -- task pre-push` then `mise exec -- task full`. Both exited 0. Each passed 499 unittest
+tests (`315.100 s` and `314.887 s` of unittest time) and `openspec validate --all` with 40 items.
+The isolated local Git probe and regression tests are recorded in
+`openspec/changes/unconditional-push-commands/verification.md`.
+
+| Command | Exit | Seconds | Tests |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 329.684 | 499 passed (unittest 315.100 s), 40 OpenSpec items |
+| `mise exec -- task full` | 0 | 328.611 | 499 passed (unittest 314.887 s), 40 OpenSpec items |
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

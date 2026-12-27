@@ -181,6 +181,271 @@ class RuntimeHooks(unittest.TestCase):
             finally:
                 self.trace.write_text("")
 
+    PUSH_BODY = """import json, os, sys
+from pathlib import Path
+event = {
+    "entry": os.environ.get("BODY_NAME", ""),
+    "argv": sys.argv[1:],
+    "stdin": sys.stdin.buffer.read().decode(),
+    "code": int(os.environ.get("BODY_CODE", "0")),
+}
+with (Path(os.environ["HOME"]) / "push-events").open("a", encoding="utf-8") as stream:
+    stream.write(json.dumps(event, ensure_ascii=False) + "\\n")
+sys.exit(event["code"])
+"""
+
+    def startup_push(self, form: str, names: tuple[str, ...] = ("verify",)) -> str:
+        self.setup_consumer()
+        (self.project / "push_body.py").write_text(self.PUSH_BODY)
+        self.push_base = self.entry.read_text()
+        self.write_push(form, names)
+        self.setup_task()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "--no-verify", "-qm", "test: seed push")
+        head = self.call("git", "rev-parse", "HEAD").strip()
+        self.call("git", "remote", "add", "origin", str(self.home / "unused-origin.git"))
+        self.call("git", "update-ref", "refs/remotes/origin/main", head)
+        self.call("git", "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        self.call("git", "config", "branch.main.remote", "origin")
+        self.call("git", "config", "branch.main.merge", "refs/heads/main")
+        return head
+
+    def write_push(self, form: str, names: tuple[str, ...]) -> None:
+        lines = ["pre-push:", "  commands:" if form == "commands" else "  jobs:"]
+        for name in names:
+            if form == "jobs":
+                lines.append(f"    - name: {name}")
+            else:
+                lines.append(f"    {name}:")
+            lines.extend(
+                (
+                    "      use_stdin: true",
+                    "      env:",
+                    f"        BODY_NAME: {name}",
+                    "      fail_text: failed",
+                    "      tags: local",
+                    "      run: python3 push_body.py {1} {2}",
+                )
+            )
+        self.entry.write_text(self.push_base + "\n".join(lines) + "\n")
+
+    def push_events(self) -> list[dict]:
+        path = self.home / "push-events"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def run_push_hook(
+        self, refs: str, code: int = 0, args: tuple[str, ...] = ("origin", "remote path")
+    ):
+        refs_path = self.home / "push-refs"
+        refs_path.write_text(refs)
+        (self.home / "push-events").unlink(missing_ok=True)
+        with patch.dict(os.environ, BODY_CODE=str(code)):
+            result = subprocess.run(
+                ["git", "hook", "run", f"--to-stdin={refs_path}", "pre-push", "--", *args],
+                cwd=self.project,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        return result, self.push_events()
+
+    def test_unconditional_push_commands_and_jobs(self) -> None:
+        base = self.startup_push("jobs")
+        self.call("git", "commit", "--allow-empty", "--no-verify", "-qm", "test: empty ahead")
+        head = self.call("git", "rev-parse", "HEAD").strip()
+        zero = "0" * 40
+        scenarios = {
+            "empty": "",
+            "equal": f"refs/heads/main {base} refs/heads/main {base}\n",
+            "new-ref": f"refs/heads/main {head} refs/heads/topic {zero}\n",
+            "empty-ahead": f"refs/heads/main {head} refs/heads/main {base}\n",
+            "multiple": (
+                f"refs/heads/main {head} refs/heads/alpha {zero}\n"
+                f"refs/heads/main {head} refs/heads/beta {zero}\n"
+            ),
+            "delete": f"(delete) {zero} refs/heads/gone {base}\n",
+        }
+        for form in ("jobs", "commands"):
+            with self.subTest(form=form):
+                self.write_push(form, ("verify",))
+                for name, refs in scenarios.items():
+                    for code in (0, 42):
+                        with self.subTest(form=form, scenario=name, code=code):
+                            result, events = self.run_push_hook(refs, code)
+                            self.assertEqual(result.returncode, 1 if code else 0, result.stderr)
+                            self.assertEqual(len(events), 1, (name, code, result.stderr))
+                            event = events[0]
+                            self.assertEqual(event["entry"], "verify")
+                            self.assertEqual(event["argv"], ["origin", "remote path"])
+                            self.assertEqual(event["stdin"], refs)
+                            self.assertEqual(event["code"], code)
+        for form_name, names, expected in (
+            ("jobs", ("zeta", "alpha"), ["zeta", "alpha"]),
+            ("commands", ("zeta", "alpha"), ["alpha", "zeta"]),
+        ):
+            with self.subTest(order=form_name):
+                self.write_push(form_name, names)
+                result, events = self.run_push_hook("")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([event["entry"] for event in events], expected)
+                self.assertEqual([event["stdin"] for event in events], ["", ""])
+        self.write_push("jobs", ("verify",))
+        for excluded in ("verify", "local"):
+            with self.subTest(excluded=excluded), patch.dict(os.environ, LEFTHOOK_EXCLUDE=excluded):
+                result, events = self.run_push_hook("")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(events, [])
+
+    def test_push_personal_filters_and_glob(self) -> None:
+        self.setup_consumer()
+        (self.project / "push_body.py").write_text(self.PUSH_BODY)
+        self.push_base = self.entry.read_text()
+        self.write_push("jobs", ("verify",))
+        (self.project / "lefthook-local.yml").write_text(
+            "pre-push:\n  jobs:\n    - name: personal\n      glob: '*.rs'\n"
+            "      env:\n        BODY_NAME: personal\n"
+            "      run: python3 push_body.py {1} {2}\n"
+        )
+        self.setup_task()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "--no-verify", "-qm", "test: seed personal")
+        seed = self.call("git", "rev-parse", "HEAD").strip()
+        self.call("git", "remote", "add", "origin", str(self.home / "unused-origin.git"))
+        self.call("git", "update-ref", "refs/remotes/origin/main", seed)
+        self.call("git", "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        self.call("git", "config", "branch.main.remote", "origin")
+        self.call("git", "config", "branch.main.merge", "refs/heads/main")
+        result, events = self.run_push_hook("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(events, [])
+        (self.project / "sample.txt").write_text("text\n")
+        self.call("git", "add", "sample.txt")
+        self.call("git", "commit", "--no-verify", "-qm", "test: changed text")
+        result, events = self.run_push_hook("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([event["entry"] for event in events], ["verify"])
+        (self.project / "sample.rs").write_text("fn main() {}\n")
+        self.call("git", "add", "sample.rs")
+        self.call("git", "commit", "--no-verify", "-qm", "test: changed rust")
+        result, events = self.run_push_hook("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([event["entry"] for event in events], ["verify", "personal"])
+
+    def push_preflight(self) -> tuple[int, str, str]:
+        with patch.dict(os.environ, DEVBASE_ACTIVE_HOOK="pre-push"):
+            result = subprocess.run(
+                ["task", "--offline", "dev:hook-check"],
+                cwd=self.project,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        return result.returncode, result.stdout.strip(), result.stderr
+
+    def marker_push(self, form: str, extra: tuple[str, ...] = (), *, run: str | None = None) -> str:
+        lines = ["pre-push:", "  commands:" if form == "commands" else "  jobs:"]
+        if form == "jobs":
+            lines.append("    - name: verify")
+        else:
+            lines.append("    verify:")
+        lines.extend(("      env:", "        BODY_NAME: verify"))
+        lines.extend(f"      {line}" for line in extra)
+        lines.extend(("      run: >-", f"        {run or 'python3 push_body.py {1} {2}'}"))
+        return "\n".join(lines) + "\n"
+
+    def test_push_shell_parameters_and_file_templates(self) -> None:
+        self.startup_push("jobs")
+        shell_calls = self.project / "shell-calls"
+        for form in ("jobs", "commands"):
+            with self.subTest(form=form, kind="shell-parameter"):
+                config = self.marker_push(
+                    form,
+                    run='echo "${profiles:-prod}" >> shell-calls && python3 push_body.py {1} {2}',
+                )
+                self.entry.write_text(self.push_base + config)
+                code, flags, error = self.push_preflight()
+                self.assertEqual((code, flags), (0, "--force"), error)
+                shell_calls.unlink(missing_ok=True)
+                result, events = self.run_push_hook("", code=42)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual([event["entry"] for event in events], ["verify"])
+                self.assertEqual(events[0]["code"], 42)
+                self.assertEqual(shell_calls.read_text(), "prod\n")
+            templates = (
+                (
+                    "echo ${push_files} >> shell-calls && python3 push_body.py {1} {2}",
+                    [],
+                ),
+                (
+                    'echo "${staged_files}" >> shell-calls && python3 push_body.py {1} {2}',
+                    [],
+                ),
+                (
+                    "echo '${all_files}' >> shell-calls && python3 push_body.py {1} {2}",
+                    ["verify"],
+                ),
+                (
+                    "echo {files} >> shell-calls && python3 push_body.py {1} {2}",
+                    [],
+                ),
+            )
+            for index, (run, expected_entries) in enumerate(templates):
+                with self.subTest(form=form, kind="file-template", index=index):
+                    self.entry.write_text(self.push_base + self.marker_push(form, run=run))
+                    code, flags, error = self.push_preflight()
+                    self.assertEqual((code, flags), (0, ""), error)
+                    shell_calls.unlink(missing_ok=True)
+                    result, events = self.run_push_hook("")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual([event["entry"] for event in events], expected_entries)
+
+    def test_conditional_and_unknown_push_groups_stay_native(self) -> None:
+        self.startup_push("jobs")
+        self.write_push("jobs", ("verify",))
+        code, flags, error = self.push_preflight()
+        self.assertEqual((code, flags), (0, "--force"), error)
+        result, events = self.run_push_hook("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([event["entry"] for event in events], ["verify"])
+        variants = {
+            "glob-command": (self.marker_push("commands", ("glob: '*.rs'",)), "", []),
+            "skip-job": (self.marker_push("jobs", ("skip: true",)), "", []),
+            "template-job": (
+                self.marker_push(
+                    "jobs", run="echo {push_files} >> shell-calls && python3 push_body.py {1} {2}"
+                ),
+                "",
+                [],
+            ),
+            "group-option": (
+                "pre-push:\n  exclude_tags: [local]\n  jobs:\n    - name: verify\n"
+                "      env:\n        BODY_NAME: verify\n"
+                "      run: python3 push_body.py {1} {2}\n",
+                "",
+                [],
+            ),
+            "visible-job-option": (self.marker_push("jobs", ("interactive: true",)), "", []),
+            "visible-command-option": (self.marker_push("commands", ("timeout: 1s",)), "", []),
+            "command-priority-visible": (
+                self.marker_push("commands", ("priority: 1",)),
+                "",
+                [],
+            ),
+            "job-priority-omitted": (
+                self.marker_push("jobs", ("priority: 1",)),
+                "--force",
+                ["verify"],
+            ),
+        }
+        for name, (config, expected_flags, expected_entries) in variants.items():
+            with self.subTest(name=name):
+                self.entry.write_text(self.push_base + config)
+                code, flags, error = self.push_preflight()
+                self.assertEqual((code, flags), (0, expected_flags), error)
+                result, events = self.run_push_hook("")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([event["entry"] for event in events], expected_entries)
+
     def test_shared_stock_migration(self) -> None:
         self.setup_consumer(clone=True)
         self.call("git", "add", ".")

@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "bcf30cb10572907944cd3cfa4a20ded852dc2b516e63bb7839e268dde79ff7e4",
-  "base_revision": "25998490f455d3be6bb3f47d50cc1f0552e3cb77ebf66c50a9f062bc165a8a54",
+  "base_fingerprint": "039adae514044c3c4763013d7a0c497628ba25fb74476056105cc2bc03294d8d",
+  "base_revision": "4c7eee2555ca0920f4092998047a9acdd6d0e0670e17f66fd0fee672ce51dfab",
   "base_source": {
-    "commit": "25998490f455d3be6bb3f47d50cc1f0552e3cb77ebf66c50a9f062bc165a8a54",
+    "commit": "4c7eee2555ca0920f4092998047a9acdd6d0e0670e17f66fd0fee672ce51dfab",
     "url": "https://github.com/kisev/devbase.git"
   },
   "check_keys": [
@@ -126,6 +126,6 @@
     }
   },
   "profiles": ["core", "ci"],
-  "runtime_sha256": "dcf2267f8a74d21f3899a6c9dadfaff05d5f6b54b7284747703dbe0ac5e6fe1e",
+  "runtime_sha256": "1f0f021aef211e6575d3f6aafca9a0d58c695a5998192af62e7f2a2bf7af10ed",
   "schema_version": 3
 }

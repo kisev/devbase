@@ -127,19 +127,57 @@ def _stage_fixed(value: object) -> bool:
     return isinstance(value, list) and any(_stage_fixed(v) for v in value)
 
 
-def _unfiltered_push(group: dict) -> bool:
-    # Lefthook otherwise skips even unconditional jobs when HEAD matches upstream.
-    # Never force a group with project filters, file templates or unknown options.
-    jobs = group.get("jobs", [])
-    return (
-        bool(jobs)
-        and not group.keys() - {"jobs", "parallel", "piped"}
-        and all(
-            not job.keys() - {"name", "run", "use_stdin", "env", "fail_text"}
-            and not re.search(r"\{[^}]*files[^}]*\}", job.get("run", ""))
-            for job in jobs
-        )
+# Lefthook 2.3.3 config.Sub{Files,AllFiles,StagedFiles,PushFiles}. It replaces
+# these exact substrings even inside shell variables, quotes or quoted tokens.
+PUSH_FILE_TEMPLATES = ("{files}", "{all_files}", "{staged_files}", "{push_files}")
+
+
+def _push_entry(entry: object, *, command: bool) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    allowed = {"run", "use_stdin", "env", "fail_text", "tags"}
+    if not command:
+        allowed.add("name")
+    if entry.keys() - allowed:
+        return False
+    run = entry.get("run")
+    if not isinstance(run, str) or not run or any(t in run for t in PUSH_FILE_TEMPLATES):
+        return False
+    if "name" in entry and (not isinstance(entry["name"], str) or not entry["name"]):
+        return False
+    if "use_stdin" in entry and not isinstance(entry["use_stdin"], bool):
+        return False
+    if "fail_text" in entry and not isinstance(entry["fail_text"], str):
+        return False
+    if "env" in entry and (
+        not isinstance(entry["env"], dict)
+        or any(not isinstance(k, str) or not isinstance(v, str) for k, v in entry["env"].items())
+    ):
+        return False
+    return "tags" not in entry or (
+        isinstance(entry["tags"], list)
+        and all(isinstance(tag, str) and tag for tag in entry["tags"])
     )
+
+
+def _unconditional_push(group: object) -> bool:
+    # Lefthook skips unconditional entries when the pushed tree has no changed files.
+    # Force only a group made entirely of simple unconditional commands and/or jobs.
+    if not isinstance(group, dict) or group.keys() - {"commands", "jobs", "parallel", "piped"}:
+        return False
+    for option in ("parallel", "piped"):
+        if option in group and not isinstance(group[option], bool):
+            return False
+    commands = group.get("commands", {})
+    jobs = group.get("jobs", [])
+    if not isinstance(commands, dict) or not isinstance(jobs, list):
+        return False
+    if not commands and not jobs:
+        return False
+    return all(
+        isinstance(name, str) and bool(name) and _push_entry(entry, command=True)
+        for name, entry in commands.items()
+    ) and all(_push_entry(job, command=False) for job in jobs)
 
 
 def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
@@ -177,7 +215,7 @@ def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
         if jobs != [{"name": name, "run": f"task --offline dev:{task}"}]:
             raise ValueError(f"Missing or invalid Lefthook job {name}; run task dev:setup")
     names = ["pre-commit", *(n for n in ("commit-msg", "pre-push") if n in data)]
-    force_push = _unfiltered_push(data.get("pre-push", {}))
+    force_push = _unconditional_push(data.get("pre-push", {}))
     return data.get("glob_matcher", ""), _stage_fixed(group), names, force_push
 
 

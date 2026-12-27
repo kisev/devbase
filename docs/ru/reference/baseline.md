@@ -960,6 +960,19 @@ CRITICAL-находок не осталось; каждое архивное и�
 `openspec validate --all` или явное разрешение оператора. Коммит, push, тег или переписывание истории не
 выполнялись; коммит или push требуют явной команды оператора.
 
+## Безусловные команды pre-push 2026-12-27
+
+Измерено на изменениях рабочего дерева поверх `4c7eee2` (не в коммите), один строго последовательный
+прогон: `mise exec -- task pre-push`, затем `mise exec -- task full`. Оба завершились с кодом 0. Каждый
+прошёл 499 unittest-тестов (`315.100 s` и `314.887 s` времени unittest) и `openspec validate --all` с 40
+элементами. Изолированная локальная Git-проба и регрессии записаны в
+`openspec/changes/unconditional-push-commands/verification.md`.
+
+| Команда | Код | Секунды | Тесты |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 329.684 | 499 passed (unittest 315.100 s), 40 OpenSpec items |
+| `mise exec -- task full` | 0 | 328.611 | 499 passed (unittest 314.887 s), 40 OpenSpec items |
+
 ## Следующий шаг
 
 Пилот подключения `vibe` остаётся отдельным OpenSpec-изменением в `vibe`, допускаемым readiness gate во

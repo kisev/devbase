@@ -250,6 +250,8 @@ The installed `pre-commit` runs `task --offline dev:hook` before Lefthook, even 
 Setup installs configured `commit-msg` and `pre-push` too. Run `task --offline dev:hook-check`
 to verify the actual executable wrappers. Use `use_stdin: true` for jobs that consume push input.
 It checks the runtime, selection, cached launcher bytes and effective jobs. Missing inputs block the commit.
+Simple unconditional `pre-push` groups made only of allowlisted `commands` and/or `jobs` are forced on every
+push; mixed, filtered, conditional and personal-filtered groups keep native Lefthook file selection.
 Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.
 The native remote cache holds only the shared YAML launcher. It calls `task --offline dev:staged`.
 DevBase renders selected jobs into a private temporary config with `DEVBASE_RUNTIME` set to the absolute source.

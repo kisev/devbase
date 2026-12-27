@@ -64,9 +64,28 @@ Offline hook-check verifies the bytes and executable status of every required Gi
 DevBase removes `LEFTHOOK_VERBOSE` only for `lefthook dump --format json`. With `LEFTHOOK_VERBOSE=1`,
 hook jobs still emit verbose diagnostics. A failed dump or invalid JSON blocks dispatch before jobs.
 The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.
-Use `use_stdin: true` for a job reading push updates. Native job filters still apply.
-For simple unfiltered push jobs, setup's wrapper forces execution even when the upstream diff is empty.
-Groups with filters, file templates or unfamiliar options keep Lefthook's native file selection.
+Use `use_stdin: true` for an entry reading push updates. Native job and command filters still apply.
+For the effective merged `pre-push` group, DevBase forces execution only when the whole group consists of simple
+unconditional `jobs` and/or `commands` entries from `lefthook dump --format json`. Group keys are limited to `jobs`,
+`commands`, `parallel` and `piped`; each entry may contain only `run`, `use_stdin`, `env`, `fail_text` and `tags`
+(plus `name` for jobs and the command name key). `run` must be non-empty and contain none of the Lefthook 2.3.3 file
+template substrings `{files}`, `{all_files}`, `{staged_files}` or `{push_files}`, including inside quotes or shell
+text such as `${push_files}`; unrelated shell parameters such as `${profiles:-prod}` are not file templates. `tags`
+do not skip an entry by themselves, but explicit `LEFTHOOK_EXCLUDE` exclusions by name or tag remain honored;
+group-level `exclude_tags` and other tag selection are not supported. Classification uses the effective merged dump:
+fields that Lefthook itself omits from that dump, such as `priority` on a job, are not boundaries, while any visible
+key outside the allowlist, such as `interactive`, `timeout`, `root`, `stage_fixed`, `files`, `script` or a command
+`priority`, keeps native selection.
+In a supported group the existing single wrapper invocation uses `--force`: one call per push for empty stdin,
+matching upstream, a new branch, an empty commit ahead, multiple refs and deletion. Arguments, stdin including the
+final line feed, order and multiplicity, failure propagation and LFS behavior are unchanged. Body exit code 42
+blocks the push; 0 allows it.
+Any other effective group, including mixed groups with a filtered entry, a personal `lefthook-local.yml` filter,
+conditional `skip`/`only`, a file template or an unknown option, keeps Lefthook's native file selection: an
+unmatched `glob` runs zero times and a matching `glob` runs once. Mixed groups are not forced, so an unconditional
+entry can still be skipped when the pushed diff has no matching files; DevBase does not promise a universal
+pre-push guarantee for them. Previously skipped simple unconditional `commands` now run on every push, so expect
+new failures or extra work on empty pushes where such commands exist.
 The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
 
 ### `sync [--dry-run] [--resolve overwrite]`

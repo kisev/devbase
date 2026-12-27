@@ -12,6 +12,12 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Simple unconditional `pre-push` `commands` and equivalent `jobs` from the effective merged Lefthook dump now
+  run on every push, including empty diffs, with unchanged single invocation, arguments, stdin, order and failures.
+  Mixed, filtered, conditional and personally filtered groups keep native file selection; boundaries follow the
+  effective dump, so fields Lefthook omits are invisible while visible unsupported keys disable forcing. Projects
+  with such `commands` can see new failures or extra work on empty pushes; see the
+  [CLI reference](../docs/en/reference/cli.md).
 - Gate validation rejects empty, NUL-containing, flag-like, assignment-like and recursive task names in explicit
   arrays and selected mappings before any task starts, naming the gates file, key and position or mapping key without
   the value. Legal explicit and compact declarations keep their order, repetition, mappings and independent tiers.
