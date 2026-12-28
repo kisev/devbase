@@ -1055,6 +1055,22 @@ CI-проверки, все docs- и Python-проверки, `dev:check-core-li
 Временные Git-коммиты, теги и worktrees возникали только внутри одноразовых тестовых фикстур; во время этих гейтов
 в DevBase не было коммита, тега, push, установки хуков или архивации.
 
+## Пакет защиты CI и кеша ссылок Lefthook 2026-12-28
+
+Измерено на рабочем дереве поверх `f45359b` (не коммит), один строго последовательный прогон:
+`mise exec -- task pre-push`, затем `mise exec -- task full`. Оба завершились с кодом 0. Каждый прошёл 557
+unittest-тестов без пропусков (`426.770 s` и `469.388 s` времени unittest) и `openspec validate --all` с 48
+элементами. Проверенная SHA-256 `remote/taskfile.yml` —
+`81d805e653629dca47af239ddf7f9608e7150d318d7ad168bef42f70f3a807cd`; стандартный локальный sync сообщил
+`No changes`. Целевые проверки CLI, remote includes, composite, изоляции от наследуемого CI, хуков и документации
+записаны в `openspec/changes/guard-ci-pair-before-engine/verification.md` и
+`openspec/changes/encode-lefthook-ref-cache/verification.md`.
+
+| Команда | Код | Секунды | Тесты |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 451.791 | 557 passed, 0 skipped (unittest 426.770 s), 48 OpenSpec items |
+| `mise exec -- task full` | 0 | 485.233 | 557 passed, 0 skipped (unittest 469.388 s), 48 OpenSpec items |
+
 ## Следующий шаг
 
 Пилот подключения `vibe` остаётся отдельным OpenSpec-изменением в `vibe`, допускаемым readiness gate во

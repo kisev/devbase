@@ -596,6 +596,8 @@ class DevbaseCoreTests(unittest.TestCase):
         cmd += list(extra)
         run_env = os.environ.copy()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
+        for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            run_env.pop(key, None)
         if env:
             run_env.update(env)
         return subprocess.run(

@@ -30,7 +30,10 @@ python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--pr
 `task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.
 It installs the offline Git hook. Only `task dev:sync` updates the locked runtime.
 The engine uses verified local inputs and does not fetch `base_source` itself.
-CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task.
+CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` before loading Task. With `CI=true`, DevBase tasks and direct engine
+invocations reject a missing, incomplete or mismatched local pair before source acquisition, runtime access, engine
+launch or writes; direct operations must pass `--devbase` matching `DEVBASE_SOURCE`, reject `--remote`, and refuse
+`setup`. Task include loading and project tasks that do not invoke DevBase remain separate.
 
 The engine operates on a supplied checkout and does not fetch `base_source` or configuration itself. Hooks run offline
 against local config, and remote includes use tool-managed caches.
@@ -128,6 +131,10 @@ unmatched `glob` runs zero times and a matching `glob` runs once. Mixed groups a
 entry can still be skipped when the pushed diff has no matching files; DevBase does not promise a universal
 pre-push guarantee for them. Previously skipped simple unconditional `commands` now run on every push, so expect
 new failures or extra work on empty pushes where such commands exist.
+The shared remote launcher cache uses native Lefthook 2.3.3 ref encoding: each `-` in a ref becomes `--`, so
+`test-ref` uses `devbase-test--ref`; `main`, `0.2.0` and full 40/64-character SHA refs keep their existing paths.
+Unsupported refs fail before shared writes, unrelated legacy paths stay untouched, and setup, native `lefthook dump`,
+`dev:hook-check` and `dev:staged` verify the native key.
 The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
 
 ### `sync [--dry-run] [--resolve overwrite] [--target-commit SHA]`
@@ -310,7 +317,10 @@ CI setup fails closed on commit or fingerprint mismatch.
 In CI, `sync` is permitted only in a clean no-op state that prints `No changes`. The checked-out commit and recomputed
 fingerprint must match the manifest, and no managed-file drift or manifest change may be pending. Any mismatch or drift
 fails closed before writes and requires the explicit reviewed update flow (local sync or a dedicated update pull
-request), never auto-sync.
+request), never auto-sync. Direct engine `sync`/`check` calls in CI follow the same verified-pair binding: `--devbase`
+must match `DEVBASE_SOURCE`, `--remote` and `setup` are refused, and sync is pinned: clean state prints exactly
+`No changes` with no writes even with `--resolve overwrite` or `--dry-run` applied separately, while drift with any
+option fails closed before writes.
 
 Project-owned `.github/workflows/ci.yml` and its triggers are never created or managed by sync. Managed
 `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are never hand-edited.

@@ -127,6 +127,7 @@ class SecurityTests(unittest.TestCase):
         env["NO_PROXY"] = ""
         env["no_proxy"] = ""
         env.pop("DEVBASE_HOME", None)
+        env.pop("CI", None)
         env.pop("DEVBASE_SOURCE", None)
         env.pop("DEVBASE_TASKFILE", None)
         env["XDG_CACHE_HOME"] = str(self.base / "cache")

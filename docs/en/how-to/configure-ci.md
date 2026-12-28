@@ -192,6 +192,9 @@ cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes `--dev
 `dev:sync`. Pinned CI sync is a clean no-op (`No changes`) or fails closed before writes on commit/fingerprint mismatch
 or drift. Require `runtime_sha256` and a clean checkout. Before Task loads, set `DEVBASE_SOURCE` to the verified
 directory and `DEVBASE_TASKFILE` to its absolute `remote/taskfile.yml` path. Use the engine from that checkout.
+For DevBase tasks and direct engine invocations, `CI=true` without that complete matching local pair fails before
+source or runtime access and before any write; direct operations must pass matching `--devbase`, reject `--remote`,
+and refuse `setup`. Task's include loading and project tasks that do not invoke DevBase stay separate.
 See the [CI reference](../reference/ci.md) for the exact commands.
 
 ## 4. Wire optional security and docs-site workflows

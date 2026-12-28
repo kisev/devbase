@@ -71,6 +71,7 @@ esac
             FAIL_LEAF=fail,
         )
         env.pop("TIER_ENTERED", None)
+        env.pop("CI", None)
         result = subprocess.run(
             [self.task, "--offline", name],
             env=env,

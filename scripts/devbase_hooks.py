@@ -203,11 +203,15 @@ def _check_file(path: Path, expected: bytes, *, install: bool, executable: bool 
         raise ValueError(f"Missing or conflicting {path}; review it and run task dev:setup")
 
 
-def _remote_target(common: Path, source: Path, ref: str) -> tuple[Path, bytes]:
-    """Lefthook 2.3.3 resolves <repository>-<ref> in Git's common info directory."""
+def _lefthook_ref_key(ref: str) -> str:
     if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*", ref):
         raise ValueError("Invalid Lefthook ref")
-    cache = common / "info/lefthook-remotes" / f"devbase-{ref}"
+    return ref.replace("-", "--")
+
+
+def _remote_target(common: Path, source: Path, ref: str) -> tuple[Path, bytes]:
+    """Resolve Lefthook 2.3.3's <repository>-<escaped ref> common info cache."""
+    cache = common / "info/lefthook-remotes" / f"devbase-{_lefthook_ref_key(ref)}"
     target = cache / REMOTE
     for directory in (common / "info", cache.parent, cache, target.parent):
         if directory.is_symlink():

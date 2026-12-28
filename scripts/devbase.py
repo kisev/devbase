@@ -794,6 +794,42 @@ def resolve_source(project: Path, config: dict[str, Any], devbase_override: str 
     return source
 
 
+def validate_ci_execution(devbase_override: str | None, command: str, remote: bool) -> None:
+    if not os.environ.get("CI") or command in ("check-shfmt", "component-enabled"):
+        return
+    source_env = os.environ.get("DEVBASE_SOURCE") or ""
+    taskfile_env = os.environ.get("DEVBASE_TASKFILE") or ""
+    if not source_env or not taskfile_env:
+        raise DevbaseError("CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair")
+    if "://" in source_env or "://" in taskfile_env:
+        raise DevbaseError("CI requires local DEVBASE_SOURCE and DEVBASE_TASKFILE paths")
+    try:
+        source = Path(source_env).expanduser().resolve()
+        expected = source / "remote/taskfile.yml"
+        pair_matches = (
+            Path(taskfile_env).expanduser().resolve() == expected
+            and source.is_dir()
+            and not expected.is_symlink()
+            and expected.is_file()
+        )
+    except (OSError, RuntimeError):
+        pair_matches = False
+    if not pair_matches:
+        raise DevbaseError("DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml")
+    if command == "setup":
+        raise DevbaseError("CI setup is disabled; run dev:setup locally")
+    if remote:
+        raise DevbaseError("CI does not allow --remote; use --devbase with the verified CI pair")
+    if not devbase_override:
+        raise DevbaseError("CI requires --devbase matching DEVBASE_SOURCE")
+    try:
+        supplied = Path(devbase_override).expanduser().resolve()
+    except (OSError, RuntimeError):
+        supplied = None
+    if supplied != source:
+        raise DevbaseError("--devbase must match DEVBASE_SOURCE in CI")
+
+
 # ---------------------------------------------------------------------------
 # Rendering and catalog
 
@@ -2417,9 +2453,10 @@ def main(argv: list[str] | None = None) -> int:
     devbase = args.devbase
 
     try:
+        remote = bool(getattr(args, "remote", False))
+        validate_ci_execution(devbase, args.command, remote)
         for path in (CONFIG_REL, MANIFEST_REL, GATES_REL):
             _project_path(project, path)
-        remote = bool(getattr(args, "remote", False))
         if args.command == "sync":
             return cmd_sync(
                 project,

@@ -15,6 +15,16 @@ from unittest.mock import patch
 from scripts import devbase as db
 
 BASE = Path(__file__).resolve().parents[1]
+
+
+def isolated_env(**extra: str) -> dict[str, str]:
+    env = os.environ.copy()
+    for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+        env.pop(key, None)
+    env.update(extra)
+    return env
+
+
 TASKS = [
     "dev:check-core-sync-check",
     "dev:check-core-lefthook-validate",
@@ -731,7 +741,7 @@ class ExplicitGates(unittest.TestCase):
         result = subprocess.run(
             ["task", "--offline", "license-wrapper"],
             cwd=self.project,
-            env={**os.environ, "DEVBASE_RUNTIME": str(BASE)},
+            env=isolated_env(DEVBASE_RUNTIME=str(BASE)),
             capture_output=True,
             text=True,
             check=False,
@@ -773,7 +783,7 @@ class ExplicitGates(unittest.TestCase):
         ok = subprocess.run(
             command,
             cwd=caller,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env=isolated_env(PYTHONDONTWRITEBYTECODE="1"),
             capture_output=True,
             text=True,
             check=False,
@@ -796,7 +806,7 @@ class ExplicitGates(unittest.TestCase):
         bad = subprocess.run(
             command,
             cwd=caller,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env=isolated_env(PYTHONDONTWRITEBYTECODE="1"),
             capture_output=True,
             text=True,
             check=False,

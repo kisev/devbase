@@ -96,7 +96,10 @@ and report this limitation without suppressing the finding.
 Direct GitHub.com callers can exclude `ci.github`. Use a full commit SHA for external `uses:` with
 `ci.zizmor`, even though GitHub accepts `main` and tags. Only DevBase enables `publish_ci = true` for
 `$/.github/actions/devbase-setup` at the called workflow revision. Local copies retain `./` setup.
-The verified `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` enforce pinned check and sync. Select both security components for
+The verified `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` enforce pinned check and sync. With `CI=true`, a missing,
+incomplete or mismatched local pair fails before engine source or runtime access and before writes for DevBase tasks and
+direct engine invocations; direct operations require matching `--devbase`, reject `--remote` and refuse `setup`, while
+Task include loading and project tasks that do not invoke DevBase remain separate. Select both security components for
 the security job. Full provisions its own Trivy cache when `security.vulnerabilities` is selected.
 
 ### Checks and pins

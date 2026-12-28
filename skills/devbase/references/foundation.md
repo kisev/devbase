@@ -180,7 +180,11 @@ unsupported manifest versions fail closed naming the manifest path and version.
 Pinned CI setup validates the public HTTPS URL and full lowercase commit. It checks out exactly that commit into a cache
 keyed by URL and commit, verifies HEAD, and rejects legacy, missing, malformed or credential-bearing provenance before
 writing. Before Task loads, CI sets `DEVBASE_SOURCE` to this verified checkout and `DEVBASE_TASKFILE`
-to its absolute `remote/taskfile.yml` path. CI never runs local hook setup.
+to its absolute `remote/taskfile.yml` path. With `CI=true`, DevBase tasks and direct engine invocations require both
+as a matching local pair and fail before source acquisition, runtime access, engine launch or writes when the pair is
+missing, incomplete or mismatched; direct operations require matching `--devbase`, reject `--remote` and refuse
+`setup`. Task include loading and project tasks that do not invoke DevBase remain separate. CI never runs local hook
+setup.
 
 ## License pack and core boundary
 
@@ -282,6 +286,9 @@ Simple unconditional `pre-push` groups made only of allowlisted `commands` and/o
 push; mixed, filtered, conditional and personal-filtered groups keep native Lefthook file selection.
 Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.
 The native remote cache holds only the shared YAML launcher. It calls `task --offline dev:staged`.
+Its key follows native Lefthook 2.3.3 ref encoding by doubling each `-` (`test-ref` becomes `devbase-test--ref`);
+`main`, `0.2.0` and full 40/64-character SHAs keep their paths, unsupported refs fail before shared writes, and stale
+single-hyphen paths are left untouched.
 DevBase renders selected jobs into a private temporary config with `DEVBASE_RUNTIME` set to the absolute source.
 Keep the original Git bindings and active staged index during checks. Never fetch at hook time.
 

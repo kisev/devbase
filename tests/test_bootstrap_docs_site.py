@@ -149,7 +149,8 @@ def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     ):
         env[key] = unreachable
     env["NO_PROXY"] = ""
-    env.pop("DEVBASE_HOME", None)
+    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+        env.pop(key, None)
     env.pop("VITEPRESS_BASE", None)
     env.pop("DOCS_BASE", None)
     env.pop("DOCS_ORIGIN", None)

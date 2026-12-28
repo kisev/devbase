@@ -189,7 +189,8 @@ def offline_env() -> dict[str, str]:
     ):
         env[key] = unreachable
     env["NO_PROXY"] = ""
-    env.pop("DEVBASE_HOME", None)
+    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+        env.pop(key, None)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_NOSYSTEM"] = "1"

@@ -161,7 +161,8 @@ class GoStackTests(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         run_env = os.environ.copy()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
-        run_env.pop("DEVBASE_HOME", None)
+        for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            run_env.pop(key, None)
         run_env["XDG_CACHE_HOME"] = str(self.base / "cache")
         if env:
             run_env.update(env)
@@ -269,6 +270,8 @@ class GoStackTests(unittest.TestCase):
         runtime = self.runtime_dir(project)
         run_env = os.environ.copy()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
+        for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            run_env.pop(key, None)
         run_env["XDG_CACHE_HOME"] = str(self.base / "cache")
         if env:
             run_env.update(env)
@@ -903,6 +906,8 @@ class GoStackTests(unittest.TestCase):
         runtime = self.runtime_dir(project)
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            env.pop(key, None)
         env["XDG_CACHE_HOME"] = str(self.base / "cache")
         env["GIT_CONFIG_GLOBAL"] = os.devnull
         env["GIT_CONFIG_NOSYSTEM"] = "1"

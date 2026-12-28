@@ -60,6 +60,14 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   `core/tools.toml`. Mismatches report non-fatal `TOOL_DRIFT`; ranges, `latest`, incomplete versions and other
   non-comparable forms report `TOOL_AMBIGUOUS` without echoing the pin value. Both warnings preserve the exit status
   and never rewrite `mise.toml`. See the [drift guide](../docs/en/how-to/manage-drift.md).
+- `CI=true` DevBase tasks and direct engine invocations now require matching local `DEVBASE_SOURCE` and
+  `DEVBASE_TASKFILE` paths and fail before source acquisition, runtime cache access, engine launch or writes when the
+  pair is missing, incomplete or mismatched. Direct operations require matching `--devbase`, reject `--remote` and
+  refuse `setup`; verified sync stays pinned to `No changes` or fails closed on drift, while Task include loading and
+  project tasks without DevBase stay separate. See the [CI reference](../docs/en/reference/ci.md).
+- Shared Lefthook remote launchers now use native Lefthook 2.3.3 ref encoding, doubling every `-` so `test-ref` maps to
+  `devbase-test--ref`; `main`, `0.2.0` and full commit SHA paths stay unchanged, unsupported refs fail before shared
+  writes, and stale single-hyphen paths are preserved. See the [update guide](../docs/en/how-to/update-base.md).
 
 ## [0.2.0] - 2026-12-22
 

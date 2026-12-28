@@ -195,15 +195,20 @@ including setup previews. Never update a consumer from the DevBase checkout.
   rewriting `mise.toml`.
 - **Hooks and safety:** remote lefthook jobs are deterministic, file-scoped, check selected components and skip
   unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and no
-  generative LLM/OCR review runs in `pre-commit` or `pre-push`. No secrets belong in files, fixtures, examples, logs or
-  commits; secrets stay only in environment variables. Tests and fixtures run offline without secrets.
+  generative LLM/OCR review runs in `pre-commit` or `pre-push`. Native cache keys double every `-` in the devbase ref
+  (`test-ref` becomes `devbase-test--ref`); `main`, `0.2.0` and full SHAs keep their paths, unsupported refs fail
+  before shared writes and stale single-hyphen paths stay untouched. No secrets belong in files, fixtures, examples,
+  logs or commits; secrets stay only in environment variables. Tests and fixtures run offline without secrets.
 
 ## Optional packs summary
 
 For GitHub.com callers, exclude `ci.github` when using published workflows directly. GitHub accepts `main` and
 tags, while `ci.zizmor` requires a full SHA for external `uses:`. Keep `publish_ci` unset in consumers.
 Before Task loads, CI sets `DEVBASE_SOURCE` to the verified checkout and `DEVBASE_TASKFILE` to its absolute
-`remote/taskfile.yml` path for strict CI checks and sync.
+`remote/taskfile.yml` path for strict CI checks and sync. With `CI=true`, DevBase tasks and direct engine invocations
+reject a missing, incomplete or mismatched local pair before engine source or runtime access and before writes; direct
+operations also require matching `--devbase`, reject `--remote` and refuse `setup`, while Task include loading and
+project tasks without DevBase remain separate.
 
 Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
 expansion (Python `uv`/pytest, TypeScript on Node LTS `26.15.1` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go

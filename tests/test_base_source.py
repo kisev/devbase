@@ -131,7 +131,8 @@ class BaseSourceTests(unittest.TestCase):
         ):
             env[key] = unreachable
         env["NO_PROXY"] = ""
-        env.pop("DEVBASE_HOME", None)
+        for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_GLOBAL"] = os.devnull
         env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -778,6 +779,143 @@ class BaseSourceTests(unittest.TestCase):
         sync = self.run_cli("sync", project=project, devbase=new_checkout)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
         self.assertIn("No changes", sync.stdout)
+
+    def test_ci_direct_cli_rejects_missing_incomplete_foreign_pair_before_source_or_writes(
+        self,
+    ) -> None:
+        source = self.make_source()
+        project = self.make_project(source, source_value=f"../{source.name}")
+        self.sync_local(project)
+        template = source / "stacks" / "core" / "files" / ".editorconfig.tmpl"
+        template.write_text(template.read_text(encoding="utf-8") + "# changed template\n")
+        before = self.snapshot(project)
+        pair = {
+            "DEVBASE_SOURCE": str(source),
+            "DEVBASE_TASKFILE": str(source / "remote" / "taskfile.yml"),
+        }
+        outside = self.base / "outside-taskfile.yml"
+        shutil.copyfile(source / "remote" / "taskfile.yml", outside)
+        foreign = self.make_source()
+        missing = "CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair"
+        mismatch = "DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml"
+        cases = (
+            ("missing", {}, None, (), missing),
+            ("missing-with-devbase", {}, source, (), missing),
+            ("source-only", {"DEVBASE_SOURCE": str(source)}, source, (), missing),
+            (
+                "taskfile-only",
+                {"DEVBASE_TASKFILE": str(source / "remote" / "taskfile.yml")},
+                source,
+                (),
+                missing,
+            ),
+            (
+                "taskfile-mismatch",
+                {"DEVBASE_SOURCE": str(source), "DEVBASE_TASKFILE": str(outside)},
+                source,
+                (),
+                mismatch,
+            ),
+            (
+                "foreign-pair",
+                {
+                    "DEVBASE_SOURCE": str(foreign),
+                    "DEVBASE_TASKFILE": str(foreign / "remote" / "taskfile.yml"),
+                },
+                source,
+                (),
+                "--devbase must match DEVBASE_SOURCE in CI",
+            ),
+            (
+                "missing-devbase",
+                pair,
+                None,
+                (),
+                "CI requires --devbase matching DEVBASE_SOURCE",
+            ),
+            (
+                "remote-option",
+                pair,
+                source,
+                ("--remote",),
+                "CI does not allow --remote",
+            ),
+        )
+        for label, env, devbase, extra, error in cases:
+            with self.subTest(label=label):
+                proc = self.run_cli(
+                    "sync", *extra, project=project, devbase=devbase, env={"CI": "true", **env}
+                )
+                self.assertNotEqual(proc.returncode, 0, self.combined(proc))
+                self.assertIn(error, self.combined(proc))
+                self.assertEqual(self.snapshot(project), before)
+
+    def test_ci_direct_cli_pinned_sync_clean_noop_drift_and_template_change_no_writes(self) -> None:
+        source = self.make_source()
+        project = self.make_project(source)
+        self.sync_local(project)
+        pair = {
+            "CI": "true",
+            "DEVBASE_SOURCE": str(source),
+            "DEVBASE_TASKFILE": str(source / "remote" / "taskfile.yml"),
+        }
+        before = self.snapshot(project)
+        for extra in ((), ("--resolve", "overwrite"), ("--dry-run",)):
+            with self.subTest(clean_extra=extra):
+                sync = self.run_cli("sync", *extra, project=project, devbase=source, env=pair)
+                self.assertEqual(sync.returncode, 0, self.combined(sync))
+                self.assertEqual(sync.stdout, "No changes\n")
+                self.assertEqual(self.snapshot(project), before)
+        check = self.run_cli("check", project=project, devbase=source, env=pair)
+        self.assertEqual(check.returncode, 0, self.combined(check))
+        self.assertIn("OK", check.stdout)
+        self.assertEqual(self.snapshot(project), before)
+
+        managed = project / ".editorconfig"
+        managed.write_text("root = true\n# local drift\n", encoding="utf-8")
+        drift_before = self.snapshot(project)
+        for extra in ((), ("--resolve", "overwrite"), ("--dry-run",)):
+            with self.subTest(extra=extra):
+                sync = self.run_cli("sync", *extra, project=project, devbase=source, env=pair)
+                self.assertNotEqual(sync.returncode, 0, self.combined(sync))
+                self.assertIn("pinned CI sync requires a clean no-op state", self.combined(sync))
+                self.assertEqual(self.snapshot(project), drift_before)
+
+        managed.write_bytes(before[".editorconfig"])
+        template = source / "stacks" / "core" / "files" / ".editorconfig.tmpl"
+        template.write_text(template.read_text(encoding="utf-8") + "# changed template\n")
+        template_before = self.snapshot(project)
+        sync = self.run_cli("sync", project=project, devbase=source, env=pair)
+        self.assertNotEqual(sync.returncode, 0, self.combined(sync))
+        self.assertIn("base fingerprint mismatch", self.combined(sync))
+        self.assertEqual(self.snapshot(project), template_before)
+
+    def test_ci_direct_cli_setup_is_rejected_without_writes(self) -> None:
+        source = self.make_source()
+        project = self.make_project(source)
+        self.sync_local(project)
+        pair = {
+            "CI": "true",
+            "DEVBASE_SOURCE": str(source),
+            "DEVBASE_TASKFILE": str(source / "remote" / "taskfile.yml"),
+        }
+        before = self.snapshot(project)
+        setup = self.run_cli("setup", project=project, devbase=source, env=pair)
+        self.assertNotEqual(setup.returncode, 0, self.combined(setup))
+        self.assertIn("CI setup is disabled; run dev:setup locally", self.combined(setup))
+        self.assertEqual(self.snapshot(project), before)
+
+        fresh = self.base / "ci-setup-fresh"
+        fresh.mkdir()
+        fresh_before = self.snapshot(fresh)
+        for label, env in (
+            ("missing-pair", {"CI": "true"}),
+            ("verified-pair", pair),
+        ):
+            with self.subTest(label=label):
+                setup = self.run_cli("setup", project=fresh, devbase=source, env=env)
+                self.assertNotEqual(setup.returncode, 0, self.combined(setup))
+                self.assertEqual(self.snapshot(fresh), fresh_before)
 
     def test_hooks_and_engine_do_not_fetch_base_source(self) -> None:
         source = self.make_source()

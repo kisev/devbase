@@ -137,6 +137,15 @@ python3 -I -B "$src/scripts/devbase.py" check --project . --devbase "$src"
 python3 -I -B "$src/scripts/devbase.py" sync --project . --devbase "$src"
 ```
 
+With `CI=true`, DevBase Taskfile tasks and direct engine invocations require both variables as local paths resolving
+to `<DEVBASE_SOURCE>/remote/taskfile.yml` (and to the executed include for Task commands). A missing, incomplete or
+mismatched pair fails before source acquisition, runtime cache reads, engine launch or project writes, including a
+refused `dev:sync` that would otherwise rewrite the manifest. Direct engine operations must also pass `--devbase`
+matching `DEVBASE_SOURCE`, reject `--remote`, and refuse `setup` before writes; verified-pair `sync` stays pinned to
+`No changes` or a fail-closed refusal without writes. Task's own include loading happens before the guarded command, and
+project tasks that do not invoke DevBase remain unaffected. Verified self-hosted pairs and direct composite-action
+`check`/`sync` calls keep their pinned behavior.
+
 ## Security workflow boundary
 
 `devbase-security.yml` consumes the optional security profile's runtime tasks `dev:check-security-secrets`

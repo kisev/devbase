@@ -20,6 +20,8 @@ REMOTE_LEFTHOOK = ROOT / "remote" / "lefthook.yml"
 def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None):
     merged_env = os.environ.copy()
     merged_env.pop("DEVBASE_HOME", None)
+    for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+        merged_env.pop(key, None)
     if "--project" in args:
         project = Path(args[args.index("--project") + 1])
         merged_env["XDG_CACHE_HOME"] = str(project.parent / "cache")
@@ -154,11 +156,12 @@ class GitConsumerFixture(unittest.TestCase):
 
     upstream_format = "sha1"
 
-    def run_tool(self, *args, fail=False, cwd=None, error=None):
+    def run_tool(self, *args, fail=False, cwd=None, error=None, env=None):
         if args[0] == "task" and getattr(self, "loopback", False):
             args = ("task", "--insecure", *args[1:])
+        run_env = self.env if env is None else {**self.env, **env}
         result = subprocess.run(
-            args, cwd=cwd or self.project, env=self.env, text=True, capture_output=True, timeout=30
+            args, cwd=cwd or self.project, env=run_env, text=True, capture_output=True, timeout=30
         )
         self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
         if error:
@@ -311,6 +314,122 @@ class GitConsumerTests(GitConsumerFixture):
             ],
             self.sha,
         )
+
+    def test_ci_rejects_missing_incomplete_mismatched_pair_before_engine_or_writes(self):
+        extra = "\ntasks:\n  project:\n    cmds:\n      - printf 'project-ran\\n'\n"
+        self.include(extra=extra)
+        manifest = self.project / ".devbase/manifest.json"
+
+        def snapshot():
+            return {
+                p.relative_to(self.project).as_posix(): p.read_bytes()
+                for p in self.project.rglob("*")
+                if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
+            }
+
+        before = snapshot()
+        self.assertEqual(
+            self.run_tool("task", "--offline", "project", env={"CI": "true"}),
+            "project-ran",
+        )
+        self.assertEqual(snapshot(), before)
+        outside = self.base.parent / "outside-taskfile.yml"
+        shutil.copyfile(self.base / "remote" / "taskfile.yml", outside)
+        missing = "CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair"
+        mismatch = "DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml"
+        cases = (
+            ("missing", {"CI": "true"}, missing),
+            (
+                "source-only",
+                {"CI": "true", "DEVBASE_SOURCE": str(self.base)},
+                missing,
+            ),
+            (
+                "taskfile-only",
+                {
+                    "CI": "true",
+                    "DEVBASE_TASKFILE": str(self.base / "remote/taskfile.yml"),
+                },
+                missing,
+            ),
+            (
+                "mismatch",
+                {
+                    "CI": "true",
+                    "DEVBASE_SOURCE": str(self.base),
+                    "DEVBASE_TASKFILE": str(outside),
+                },
+                mismatch,
+            ),
+        )
+        for label, env, error in cases:
+            with self.subTest(label=label):
+                for task in ("dev:setup", "dev:sync", "dev:check", "dev:gates", "dev:measure"):
+                    self.run_tool("task", "--offline", task, fail=True, env=env, error=error)
+                    self.assertEqual(snapshot(), before)
+
+        original_manifest = manifest.read_bytes()
+        old_commit = json.loads(original_manifest)["base_source"]["commit"]
+        self.run_tool(
+            "git", "commit", "--allow-empty", "-qm", "test: advance upstream", cwd=self.base
+        )
+        new_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+        self.assertNotEqual(old_commit, new_commit)
+        self.run_tool(
+            "task",
+            "--offline",
+            "dev:sync",
+            fail=True,
+            env={"CI": "true"},
+            error=missing,
+        )
+        self.assertEqual(manifest.read_bytes(), original_manifest)
+        self.assertEqual(snapshot(), before)
+
+    def test_ci_verified_self_hosted_pair_preserves_pinned_behavior(self):
+        self.include()
+        pair = {
+            "CI": "true",
+            "DEVBASE_SOURCE": str(self.base),
+            "DEVBASE_TASKFILE": str(self.base / "remote" / "taskfile.yml"),
+        }
+
+        def snapshot():
+            return {
+                p.relative_to(self.project).as_posix(): p.read_bytes()
+                for p in self.project.rglob("*")
+                if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
+            }
+
+        before = snapshot()
+        self.assertEqual(
+            self.run_tool("task", "--offline", "dev:sync", env=pair),
+            "No changes",
+        )
+        self.assertEqual(snapshot(), before)
+        self.assertIn("OK", self.run_tool("task", "--offline", "dev:check", env=pair))
+        self.run_tool(
+            "task",
+            "--offline",
+            "dev:setup",
+            fail=True,
+            env=pair,
+            error="CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE",
+        )
+        self.assertEqual(snapshot(), before)
+
+        managed = self.project / ".editorconfig"
+        managed.write_text("root = true\n# local drift\n", encoding="utf-8")
+        before_drift = snapshot()
+        self.run_tool(
+            "task",
+            "--offline",
+            "dev:sync",
+            fail=True,
+            env=pair,
+            error="pinned CI sync requires a clean no-op state",
+        )
+        self.assertEqual(snapshot(), before_drift)
 
     def test_main_checksum_requires_review_when_include_changes(self):
         self.include()

@@ -355,6 +355,31 @@ tasks:
               args = ["dev:" + command, *args]
               command = "run-check"
 
+          def require_verified_ci_pair():
+              source_env = os.environ.get("DEVBASE_SOURCE") or ""
+              taskfile_env = os.environ.get("DEVBASE_TASKFILE") or ""
+              if not source_env or not taskfile_env:
+                  fail("CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair")
+              if "://" in source_env or "://" in taskfile_env or "://" in url:
+                  fail("CI requires local DEVBASE_SOURCE and DEVBASE_TASKFILE paths")
+              try:
+                  source_path = Path(source_env).resolve()
+                  expected = source_path / "remote/taskfile.yml"
+                  pair_matches = (
+                      Path(taskfile_env).resolve() == expected
+                      and Path(url).resolve() == expected
+                      and source_path.is_dir()
+                      and not expected.is_symlink()
+                      and expected.is_file()
+                  )
+              except (OSError, RuntimeError):
+                  pair_matches = False
+              if not pair_matches:
+                  fail("DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml")
+
+          if os.environ.get("CI"):
+              require_verified_ci_pair()
+
           ref = ""
           raw_mode = False
           if url.startswith(repo + "//remote/taskfile.yml?ref="):

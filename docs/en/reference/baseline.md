@@ -1016,6 +1016,21 @@ ambiguous-pin test passed 1 test in 0.275 s after the escape fix. Temporary Git 
 only inside disposable test fixtures; no DevBase commit, tag, push, hook installation or archive occurred during these
 gates.
 
+## CI guard and Lefthook ref cache package on 2026-12-28
+
+Measured on the working tree on top of `f45359b` (not a commit), one strictly serial pass:
+`mise exec -- task pre-push` then `mise exec -- task full`. Both exited 0. Each ran 557 unittest tests with zero
+skipped (`426.770 s` and `469.388 s` of unittest time) and `openspec validate --all` with 48 items. The reviewed
+`remote/taskfile.yml` SHA-256 is `81d805e653629dca47af239ddf7f9608e7150d318d7ad168bef42f70f3a807cd`; standard local
+sync reported `No changes`. Targeted CLI, remote-include, composite, isolated-host-CI, hooks and documentation checks
+are recorded in `openspec/changes/guard-ci-pair-before-engine/verification.md` and
+`openspec/changes/encode-lefthook-ref-cache/verification.md`.
+
+| Command | Exit | Seconds | Tests |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 451.791 | 557 passed, 0 skipped (unittest 426.770 s), 48 OpenSpec items |
+| `mise exec -- task full` | 0 | 485.233 | 557 passed, 0 skipped (unittest 469.388 s), 48 OpenSpec items |
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

@@ -252,6 +252,7 @@ def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         env[key] = unreachable
     env["NO_PROXY"] = ""
     env.pop("DEVBASE_HOME", None)
+    env.pop("CI", None)
     env.pop("DEVBASE_SOURCE", None)
     env.pop("DEVBASE_TASKFILE", None)
     env.pop("GIT_DEFAULT_HASH", None)

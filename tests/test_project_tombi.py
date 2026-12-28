@@ -49,6 +49,8 @@ class ProjectTombiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LEFTHOOK"))}
+        for key in ("CI", "DEVBASE_HOME", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            self.env.pop(key, None)
         self.env.update(
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_NOSYSTEM="1",

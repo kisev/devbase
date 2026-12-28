@@ -2971,6 +2971,8 @@ snapshots:
         cache = self.base / "cache"
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            env.pop(key, None)
         env["XDG_CACHE_HOME"] = str(cache)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_CONFIG_GLOBAL"] = os.devnull

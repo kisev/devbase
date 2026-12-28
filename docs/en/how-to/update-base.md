@@ -17,11 +17,17 @@ Remote consumers adopt DevBase with:
 
 No local DevBase checkout, symlink or `source` path is required.
 In CI set `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its `remote/taskfile.yml`.
+With `CI=true`, DevBase tasks and direct engine invocations require both as a matching local pair and fail before
+source or runtime access and writes when the pair is missing, incomplete or mismatched; direct operations require
+matching `--devbase`, reject `--remote` and refuse `setup`. Project tasks that do not invoke DevBase are unaffected.
 
 ## Restore a clone
 
 Run `task dev:setup` after cloning or if the Task include, external runtime or Lefthook launcher is missing.
 Setup restores the exact manifest commit, even after `main` advances. It leaves tracked files untouched.
+Setup publishes the shared Lefthook remote launcher under native Lefthook 2.3.3 ref encoding (`test-ref` becomes
+`devbase-test--ref`); `main`, `0.2.0` and full 40/64-character SHA paths stay unchanged. Unsupported refs fail before
+shared writes, and stale single-hyphen paths are left untouched.
 Restore is not an update: use a verified local `DEVBASE_SOURCE`/`DEVBASE_TASKFILE` pair at the manifest commit,
 or the old 0.2.0 loader/CLI with its existing restore contract; the new loader verifies the manifest commit and
 matching include digest, does not pass new flags to the old CLI, and never applies a newer target. If the commit

@@ -105,7 +105,8 @@ class TypeScriptStackTests(unittest.TestCase):
             env[key] = unreachable_proxy
         env["NO_PROXY"] = "localhost,127.0.0.1"
         env["no_proxy"] = "localhost,127.0.0.1"
-        env.pop("DEVBASE_HOME", None)
+        for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            env.pop(key, None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["XDG_CACHE_HOME"] = str(self.base / "cache")

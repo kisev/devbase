@@ -148,7 +148,10 @@ With no token or secret, it:
 - passes the directory as `--devbase <checkout>` to `dev:check` and `dev:sync`.
 
 CI setup fails closed on missing, legacy, or malformed provenance, checked-out commit mismatch, or recomputed fingerprint
-mismatch.
+mismatch. A `CI=true` DevBase task or direct engine invocation additionally requires the matching local
+`DEVBASE_SOURCE`/`DEVBASE_TASKFILE` pair and fails before source acquisition, runtime reads or writes when it is
+missing, incomplete or mismatched; direct operations also require matching `--devbase`, reject `--remote` and refuse
+`setup`, while Task include loading and project tasks that do not invoke DevBase stay separate.
 
 In CI, `sync` is permitted only in a clean no-op state that prints `No changes`. The commit and recomputed fingerprint
 must match the manifest, and no managed-file drift or manifest change may be pending. Any mismatch, drift, or manifest

@@ -138,6 +138,15 @@ python3 -I -B "$src/scripts/devbase.py" check --project . --devbase "$src"
 python3 -I -B "$src/scripts/devbase.py" sync --project . --devbase "$src"
 ```
 
+При `CI=true` задачи DevBase Taskfile и прямые вызовы движка требуют обе переменные как локальные пути к
+`<DEVBASE_SOURCE>/remote/taskfile.yml` (и к исполняемому include для задач Task). Отсутствующая, неполная или
+несовпадающая пара отклоняется до получения источника, чтения кеша runtime, запуска движка или записи проекта,
+включая отказ `dev:sync`, который иначе переписал бы манифест. Прямые операции движка также должны передавать
+`--devbase`, совпадающий с `DEVBASE_SOURCE`, отклонять `--remote` и отказывать `setup` до записи; sync с проверенной
+парой остаётся pinned: `No changes` либо fail-closed отказ без записи. Загрузка include самой Task происходит до
+защищаемой команды, а проектные задачи без вызова DevBase не затрагиваются. Проверенные self-hosted пары и прямые
+вызовы composite action для `check`/`sync` сохраняют pinned-поведение.
+
 ## Граница security workflow
 
 `devbase-security.yml` использует сгенерированные задачи необязательного профиля security `dev:check-security-secrets`

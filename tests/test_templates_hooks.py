@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1027,6 +1028,9 @@ class RenderingIntegrationTests(unittest.TestCase):
 
     def _sync(self, project: Path) -> subprocess.CompletedProcess[str]:
         script = self._assert_script_available()
+        env = os.environ.copy()
+        for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
+            env.pop(key, None)
         return run_command(
             [
                 sys.executable,
@@ -1036,6 +1040,7 @@ class RenderingIntegrationTests(unittest.TestCase):
                 str(project),
             ],
             cwd=project,
+            env=env,
             timeout=60,
         )
 

@@ -143,6 +143,107 @@ class RuntimeHooks(unittest.TestCase):
                 self.assertEqual(other.read_text(), "project")
                 self.assertIn("exec task --offline dev:hook", self.hook.read_text())
 
+    def test_ref_cache_key_matches_native_lefthook_encoding(self) -> None:
+        refs = (
+            "main",
+            "0.2.0",
+            "test-ref",
+            "_leading",
+            "a-b_c.d",
+            "123--x",
+            "a" * 40,
+            "b" * 64,
+        )
+        for ref in refs:
+            with self.subTest(ref=ref):
+                self.entry.write_text(ENTRY.replace("ref: main", f"ref: {ref}"))
+                self.install(ref)
+                native = (
+                    self.project
+                    / ".git/info/lefthook-remotes"
+                    / f"devbase-{ref.replace('-', '--')}"
+                    / "remote/lefthook.yml"
+                )
+                self.assertEqual(native.read_bytes(), (ROOT / devbase_hooks.REMOTE).read_bytes())
+                self.assertFalse((native.parents[1] / ".git").exists())
+                if "-" in ref:
+                    legacy = (
+                        self.project
+                        / ".git/info/lefthook-remotes"
+                        / f"devbase-{ref}"
+                        / "remote/lefthook.yml"
+                    )
+                    self.assertFalse(legacy.exists())
+
+    def test_unsupported_ref_refuses_before_shared_writes(self) -> None:
+        hooks = self.project / ".git/hooks"
+        cache_root = self.project / ".git/info/lefthook-remotes"
+        hooks_before = self.snapshot_tree(hooks)
+        for command in ("install", "hook", "hook-check", "staged"):
+            for ref in ("../main", "a/b", "-main", ".main", "a b", "main\n"):
+                with (
+                    self.subTest(command=command, ref=ref),
+                    self.assertRaisesRegex(ValueError, "Invalid Lefthook ref"),
+                ):
+                    devbase_hooks.run(command, self.project, ROOT, ref, "")
+                self.assertFalse(cache_root.exists())
+                self.assertFalse((self.project / ".git/devbase-setup.lock").exists())
+                self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+
+    def test_hyphenated_ref_real_setup_dump_hook_check_and_staged(self) -> None:
+        self.setup_consumer()
+        upstream = self.home / "upstream"
+        self.call("git", "branch", "test-ref", self.upstream_commit, cwd=upstream)
+        taskfile = self.project / "taskfile.yml"
+        taskfile.write_text(
+            taskfile.read_text(encoding="utf-8").replace("?ref=main", "?ref=test-ref"),
+            encoding="utf-8",
+        )
+        self.entry.write_text(
+            self.entry.read_text(encoding="utf-8").replace("ref: main", "ref: test-ref"),
+            encoding="utf-8",
+        )
+        cache_root = self.project / ".git/info/lefthook-remotes"
+        native = cache_root / "devbase-test--ref/remote/lefthook.yml"
+        legacy = cache_root / "devbase-test-ref/remote/lefthook.yml"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text(
+            "pre-commit:\n  jobs:\n    - name: wrong-cache-path\n      run: touch wrong-path-ran\n",
+            encoding="utf-8",
+        )
+        legacy_before = (legacy.read_bytes(), legacy.stat().st_mtime_ns)
+        with patch.dict(
+            os.environ,
+            GIT_ALLOW_PROTOCOL="file",
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0=f"url.{upstream.as_uri()}.insteadOf",
+            GIT_CONFIG_VALUE_0=devbase_hooks.URL,
+        ):
+            self.call("task", "--list", cwd=self.project)
+        self.assertFalse(native.exists())
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn(str(native), output)
+        self.assertNotIn(str(legacy), output)
+        self.assertEqual((legacy.read_bytes(), legacy.stat().st_mtime_ns), legacy_before)
+        self.assertFalse(native.exists())
+
+        self.setup_task()
+        self.assertEqual(native.read_bytes(), (ROOT / devbase_hooks.REMOTE).read_bytes())
+        self.assertFalse((native.parents[1] / ".git").exists())
+        self.assertEqual((legacy.read_bytes(), legacy.stat().st_mtime_ns), legacy_before)
+        dump = json.loads(self.call("lefthook", "dump", "--format", "json"))
+        names = [job.get("name") for job in dump["pre-commit"]["jobs"]]
+        self.assertIn("devbase-guard", names)
+        self.assertIn("devbase-staged", names)
+        self.assertIn("project", names)
+        self.assertNotIn("wrong-cache-path", names)
+        self.call("task", "--offline", "dev:hook-check")
+        (self.project / "sample.sh").write_text("echo ok\n", encoding="utf-8")
+        self.call("git", "add", "sample.sh")
+        self.call("task", "--offline", "dev:staged")
+        self.assertFalse((self.project / "wrong-path-ran").exists())
+        self.assertEqual((legacy.read_bytes(), legacy.stat().st_mtime_ns), legacy_before)
+
     def test_install_protects_project_paths(self) -> None:
         self.hook.write_text("project")
         with self.assertRaisesRegex(ValueError, "approval cannot replace"):
