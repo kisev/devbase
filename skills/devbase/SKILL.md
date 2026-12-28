@@ -200,6 +200,13 @@ including setup previews. Never update a consumer from the DevBase checkout.
   before shared writes and stale single-hyphen paths stay untouched. No secrets belong in files, fixtures, examples,
   logs or commits; secrets stay only in environment variables. Tests and fixtures run offline without secrets.
 
+Pre-Task diagnostics use a reviewed copy of standalone `scripts/diagnose.py` (`python3 -I -B`) to read known 0.2.0
+project files and emit one JSON v1 document before Task or runtime. It is not auto-installed or run by DevBase tasks, and
+running from a checkout executes that checkout's bytes, so review the script first. Its bounded static report separates
+facts from `unknown` and does not prove full hook compatibility, repair files or provide OS isolation. See the
+[diagnose guide](../../docs/en/how-to/diagnose.md) and
+[diagnostics reference](../../docs/en/reference/diagnostics.md).
+
 ## Optional packs summary
 
 For GitHub.com callers, exclude `ci.github` when using published workflows directly. GitHub accepts `main` and

@@ -23,6 +23,12 @@ The license policy CLI lives in the separate license pack, not in `scripts/devba
 python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
 ```
 
+The pre-Task diagnostic `scripts/diagnose.py` is separate from `scripts/devbase.py`, is not auto-installed or run by
+DevBase tasks, and executes only the bytes of the copy you invoke; a cold checkout is not thereby trusted. Review the
+script before running it and see [diagnose before Task](../how-to/diagnose.md) and the
+[diagnostics reference](diagnostics.md). Its bounded static report does not prove full hook compatibility, repair files
+or provide OS isolation.
+
 ## Arguments and base acquisition
 
 `--project DIR` defaults to the current directory.

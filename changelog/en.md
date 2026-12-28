@@ -10,6 +10,15 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Added
+
+- A reviewed standalone standard-library `scripts/diagnose.py` can inspect known 0.2.0 project files before Task and
+  emit one UTF-8 JSON v1 document with separate required/requested/available/checked facts, simultaneous provable
+  causes and explicit unknown boundaries. Running it from a cold checkout executes that checkout's bytes and is not
+  automatically trusted; it is not auto-installed, does not prove full hook compatibility, perform repairs or provide
+  OS isolation. See the [diagnose guide](../docs/en/how-to/diagnose.md) and
+  [diagnostics reference](../docs/en/reference/diagnostics.md).
+
 ### Fixed
 
 - Remote updates now bind one reviewed root include digest and exact target commit before launching candidate

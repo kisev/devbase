@@ -13,6 +13,28 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Read-only diagnostics before Task on 2026-12-28
+
+Verified the `diagnose-before-task` change over `324f2c5` before its local commit. The entry is a standalone
+Python standard-library script and is not added to the managed runtime or sync inputs. The 29 targeted diagnostic,
+protocol and documentation tests, `mise exec -- task fast`, and `mise exec -- task dev:check` passed before the
+heavy gates; their individual wall times were not retained.
+
+The heavy gates ran serially on the same unchanged input. Both passed the full 586-test suite and validated all 49
+OpenSpec items:
+
+| Command | Exit | Wall seconds | Unittest tests | Unittest seconds | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 258.746 | 586 | 249.625 | 49 passed, 0 failed |
+| `mise exec -- task full` | 0 | 250.624 | 586 | 242.306 | 49 passed, 0 failed |
+
+Targeted synthetic tests verify the JSON v1 protocol, all four simultaneous causes, safe paths, executable-name and
+compact-gate catalog handling, and fail-closed unknown boundaries. Disposable Git fixtures verify registered nested
+worktree evidence and split-index non-access; audit and trap controls verify no write, network or tool execution.
+These results do not establish compatibility of arbitrary Git/Lefthook configuration, OS-level isolation, a Vibe or
+other consumer migration, or hosted CI behavior. The final baseline and advisory verification report were added after
+the full gate; their Markdown formatting and the final OpenSpec set were checked separately.
+
 ## Shared hook compatibility on 2026-12-28
 
 Verified the working tree over `ea213f4` with the `verify-shared-hook-compatibility` change. Standard local sync

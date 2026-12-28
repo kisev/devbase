@@ -2,10 +2,9 @@
 
 **Language:** English | [Русский](docs/ru/README.md)
 
-DevBase shares development tools, components, presets and verification gates across repositories and dogfoods its
-tools, follows [Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions), and uses
-`openspec-verify-change` (`opsx verify`). No local DevBase checkout, symlink or `source` path is required; add the
-remote include to your project `taskfile.yml`:
+DevBase shares tools, components, presets and gates, dogfoods its tools and follows
+[Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions). No local DevBase checkout, symlink
+or `source` path is required; add the remote include to your project `taskfile.yml`:
 
 ```yaml
 version: '3'
@@ -49,12 +48,13 @@ Call [workflows](docs/en/how-to/configure-ci.md) directly by excluding `ci.githu
 - **CI and docs-site:** `ci.actionlint`, `ci.zizmor`, `ci.github`, `aqua:rhysd/actionlint` 1.7.12,
   `aqua:zizmorcore/zizmor` 1.33.1, guidance-only `ghalint`, managed workflows, `devbase-setup`, project-owned
   `ci.yml`, `major.minor.patch`/`major.minor`/full commit SHA policy, and the static Pages docs-site template.
-- **Security and license:** `security.secrets`/`security.vulnerabilities` run full-only with offline Trivy
-  (`TRIVY_CACHE_DIR`) behind a `ci-pack` boundary; `packs/licenses/` owns `core.license-policy`.
+- **Security/license:** `security.secrets`/`security.vulnerabilities` full-only offline Trivy (`TRIVY_CACHE_DIR`)
+  behind `ci-pack`; `packs/licenses/` owns `core.license-policy` ([reference](docs/en/reference/security.md)).
 
-Adoption and review guidance live in skills/devbase/SKILL.md with npx skills.
+Pre-Task diagnostics: reviewed `scripts/diagnose.py` reports static facts/unknown ([guide](docs/en/how-to/diagnose.md));
+no auto-install, full compatibility proof or OS isolation; checkout untrusted ([ref](docs/en/reference/diagnostics.md)).
 
 - [chooser](docs/README.md) · [English](docs/en/README.md) · [Русский](docs/ru/README.md)
-- [stacks](docs/en/reference/stacks.md) · [security](docs/en/reference/security.md) · [CI](docs/en/reference/ci.md)
-- [start](docs/en/tutorials/getting-started.md)·[config](docs/en/reference/config.md)·[CLI](docs/en/reference/cli.md)
-- [skill](docs/en/reference/skill.md) · [changelog](CHANGELOG.md) · [AGENTS.md](AGENTS.md)
+- [stacks](docs/en/reference/stacks.md) · [CLI](docs/en/reference/cli.md) · [CI](docs/en/reference/ci.md)
+- [skill](docs/en/reference/skill.md) · [SKILL.md](skills/devbase/SKILL.md) · [changelog](CHANGELOG.md)
+- [AGENTS.md](AGENTS.md) · `openspec-verify-change` · `opsx verify` · npx skills

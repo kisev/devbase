@@ -374,6 +374,12 @@ enable it with `openspec config profile` and `openspec update`.
 No secrets belong in files, fixtures, examples, docs, logs or commits. Keep credentials only in environment variables
 and never print them. Tests and fixtures must run offline without network dependencies or secret material.
 
+The pre-Task diagnostic is a standalone reviewed copy of `scripts/diagnose.py` (`python3 -I -B`). Running it from a
+checkout executes that checkout's bytes and is not automatically trusted; it is not auto-installed, does not prove full
+hook compatibility, repair files or provide OS isolation, and reports only bounded static facts and unknown boundaries.
+See the [diagnose guide](../../../docs/en/how-to/diagnose.md) and
+[diagnostics reference](../../../docs/en/reference/diagnostics.md).
+
 Hooks stay offline against local config with no hook-time base fetch or generative review.
 
 Do not weaken gates, bypass checks or manipulate provenance. Do not modify consuming repositories (`vibe`, `gitlaw`,
