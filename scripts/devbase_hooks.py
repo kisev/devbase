@@ -21,10 +21,11 @@ MIGRATION = "DEVBASE_HOOK_MIGRATION"
 STOCK = "98368b7a6b6962c6d95bc2c3c737f09864b55757727c4125a1ccadea769e9e44"
 
 
-def _stock(path: Path) -> bool:
-    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
-        return False
-    data = path.read_bytes()
+MAX_WRAPPER_BYTES = 128 * 1024
+SNAPSHOT_MARKER = ".devbase-snapshot.json"
+
+
+def _stock_data(path: Path, data: bytes) -> bool:
     binaries = re.findall(
         rb"/[a-zA-Z0-9_./+-]+/installs/(?:aqua-evilmartians-)?lefthook/"
         rb"2\.3\.3/lefthook_2\.3\.3_Linux_x86_64",
@@ -37,6 +38,18 @@ def _stock(path: Path) -> bool:
         return False
     normalized = data.removesuffix(trailer).replace(binaries[0], b"PATH")
     return hashlib.sha256(normalized + b'call_lefthook run "HOOK" "$@"\n').hexdigest() == STOCK
+
+
+def _stock(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        return False
+    try:
+        if path.stat().st_size > MAX_WRAPPER_BYTES:
+            return False
+        data = path.read_bytes()
+    except OSError:
+        return False
+    return _stock_data(path, data)
 
 
 def _wrapper(name: str) -> bytes:
@@ -58,6 +71,73 @@ esac
 """.encode()
 
 
+GIT_BINDINGS = (
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+)
+
+
+def _anchored_path(project: Path) -> str:
+    raw = os.environ.get("PATH")
+    if raw is None:
+        return os.defpath
+    base = project.resolve()
+    entries = []
+    for entry in raw.split(os.pathsep):
+        if entry == "":
+            entries.append(str(base))
+        elif os.path.isabs(entry):
+            entries.append(entry)
+        else:
+            entries.append(str((base / entry).resolve()))
+    return os.pathsep.join(entries)
+
+
+def _safe_env(project: Path, *, clear_bindings: bool) -> dict[str, str]:
+    env = os.environ.copy()
+    if clear_bindings:
+        for name in GIT_BINDINGS:
+            env.pop(name, None)
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    env["PATH"] = _anchored_path(project)
+    return env
+
+
+def _git_env(project: Path) -> dict[str, str]:
+    return _safe_env(project, clear_bindings=True)
+
+
+def _hooks_config(tree: Path, project: Path) -> str:
+    try:
+        result = subprocess.run(
+            ["git", "config", "--show-origin", "--show-scope", "--get-all", "core.hooksPath"],
+            cwd=tree,
+            env=_git_env(project),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        return f"core.hooksPath unreadable ({exc})"
+    if result.returncode not in (0, 1):
+        reason = result.stderr.strip() or "git config failed"
+        return f"core.hooksPath unreadable ({reason})"
+    entries = []
+    for line in result.stdout.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            scope, origin, value = parts
+            entries.append(f"{value} ({scope} {origin})")
+        else:
+            entries.append(line)
+    return "core.hooksPath " + ("; ".join(entries) if entries else "unset")
+
+
 def _paths(project: Path) -> tuple[Path, Path]:
     result = subprocess.run(
         [
@@ -70,15 +150,20 @@ def _paths(project: Path) -> tuple[Path, Path]:
             "--show-toplevel",
         ],
         cwd=project,
+        env=_safe_env(project, clear_bindings=False),
         text=True,
-        stdout=subprocess.PIPE,
+        capture_output=True,
         check=False,
     )
     if result.returncode:
-        raise ValueError("DevBase hooks require a Git worktree")
+        reason = result.stderr.strip() or "git rev-parse failed"
+        raise ValueError(f"DevBase hooks require a Git worktree: {reason}")
     common, hooks, root = map(Path, result.stdout.splitlines())
     if root != project.resolve() or hooks != common / "hooks" or common.resolve() != common:
-        raise ValueError(f"Expected local Git hooks directory and project worktree: {hooks}")
+        raise ValueError(
+            f"Expected local Git hooks directory and project worktree: {hooks}; "
+            f"{_hooks_config(project, project)}"
+        )
     if hooks.is_symlink():
         raise ValueError(f"Refusing linked hooks directory: {hooks}")
     return common, hooks
@@ -95,16 +180,19 @@ def _check_file(path: Path, expected: bytes, *, install: bool, executable: bool 
                 os.fchmod(tmp.fileno(), 0o755)
             with suppress(FileExistsError):
                 os.link(tmp.name, path)
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or path.read_bytes() != expected
-        or (executable and not os.access(path, os.X_OK))
-    ):
+    conflict = (
+        path.is_symlink() or not path.is_file() or (executable and not os.access(path, os.X_OK))
+    )
+    if not conflict:
+        try:
+            conflict = path.stat().st_size != len(expected) or path.read_bytes() != expected
+        except OSError:
+            conflict = True
+    if conflict:
         raise ValueError(f"Missing or conflicting {path}; review it and run task dev:setup")
 
 
-def _remote(common: Path, source: Path, ref: str, install: bool) -> None:
+def _remote_target(common: Path, source: Path, ref: str) -> tuple[Path, bytes]:
     """Lefthook 2.3.3 resolves <repository>-<ref> in Git's common info directory."""
     if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*", ref):
         raise ValueError("Invalid Lefthook ref")
@@ -118,7 +206,20 @@ def _remote(common: Path, source: Path, ref: str, install: bool) -> None:
             f"Refusing existing Lefthook checkout: {cache}; preserve it for owner review "
             "and use an independent clone"
         )
-    _check_file(target, (source / REMOTE).read_bytes(), install=install)
+    return target, (source / REMOTE).read_bytes()
+
+
+def _verify_remote(common: Path, source: Path, ref: str, *, allow_missing: bool) -> Path:
+    target, expected = _remote_target(common, source, ref)
+    if allow_missing and not target.exists() and not target.is_symlink():
+        return target
+    _check_file(target, expected, install=False)
+    return target
+
+
+def _remote(common: Path, source: Path, ref: str, install: bool) -> None:
+    target, expected = _remote_target(common, source, ref)
+    _check_file(target, expected, install=install)
 
 
 def _stage_fixed(value: object) -> bool:
@@ -180,17 +281,26 @@ def _unconditional_push(group: object) -> bool:
     ) and all(_push_entry(job, command=False) for job in jobs)
 
 
-def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
+def _dump(project: Path, *, offline: bool = False, path_base: Path | None = None) -> dict:
     # Lefthook 2.3.3 writes verbose Git traces to stdout before the JSON.
-    env = os.environ.copy()
+    env = _git_env(path_base or project)
     env.pop("LEFTHOOK_VERBOSE", None)
-    result = subprocess.run(
-        ["lefthook", "dump", "--format", "json"],
-        cwd=project,
-        env=env,
-        stdout=subprocess.PIPE,
-        check=False,
-    )
+    # Ambient LEFTHOOK_EXCLUDE is checked at run() entry and cleared for the
+    # tagged staged dispatch; it is not project configuration for inventory.
+    env.pop("LEFTHOOK_EXCLUDE", None)
+    if offline:
+        env["GIT_ALLOW_PROTOCOL"] = "none"
+        env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        result = subprocess.run(
+            ["lefthook", "dump", "--format", "json"],
+            cwd=project,
+            env=env,
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+    except OSError as exc:
+        raise ValueError(f"Cannot load project Lefthook configuration: {exc}") from None
     if result.returncode:
         raise ValueError("Cannot load project Lefthook configuration")
     try:
@@ -199,6 +309,16 @@ def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
         raise ValueError("Invalid JSON from lefthook dump --format json") from None
     if not isinstance(data, dict):
         raise ValueError("Expected a JSON object from lefthook dump --format json")
+    return data
+
+
+def _launcher_config(
+    data: dict,
+    ref: str,
+    *,
+    require_staged: bool = True,
+    forbidden_excludes: set[str] | None = None,
+) -> tuple[str, bool, list[str], bool]:
     if data.get("no_auto_install") is not True:
         raise ValueError("Lefthook requires no_auto_install: true")
     if ref:
@@ -208,10 +328,22 @@ def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
     elif REMOTE not in data.get("extends", []):
         raise ValueError("Expected local DevBase Lefthook extension")
     group = data.get("pre-commit", {})
-    if any(group.get(key) for key in ("skip", "only", "exclude", "files")):
+    if not isinstance(group, dict) or any(
+        group.get(key) for key in ("skip", "only", "exclude", "files")
+    ):
         raise ValueError("Scope Lefthook filters to project jobs instead of pre-commit")
+    excluded = group.get("exclude_tags", [])
+    if not isinstance(excluded, list) or any(not isinstance(tag, str) for tag in excluded):
+        raise ValueError("Invalid Lefthook pre-commit exclude_tags")
+    forbidden = {"devbase-guard", "devbase-staged"}
+    if forbidden_excludes is not None:
+        forbidden.update(forbidden_excludes)
+    if forbidden & set(excluded):
+        raise ValueError("Lefthook cannot exclude mandatory DevBase pre-commit jobs")
     for name, task in (("devbase-guard", "hook-check"), ("devbase-staged", "staged")):
         jobs = [job for job in group.get("jobs", []) if job.get("name") == name]
+        if name == "devbase-staged" and not require_staged and not jobs:
+            continue
         if jobs != [{"name": name, "run": f"task --offline dev:{task}"}]:
             raise ValueError(f"Missing or invalid Lefthook job {name}; run task dev:setup")
     names = ["pre-commit", *(n for n in ("commit-msg", "pre-push") if n in data)]
@@ -219,8 +351,57 @@ def _launcher(project: Path, ref: str) -> tuple[str, bool, list[str], bool]:
     return data.get("glob_matcher", ""), _stage_fixed(group), names, force_push
 
 
+def _launcher(
+    project: Path,
+    ref: str,
+    *,
+    path_base: Path | None = None,
+    forbidden_excludes: set[str] | None = None,
+) -> tuple[str, bool, list[str], bool]:
+    return _launcher_config(
+        _dump(project, path_base=path_base),
+        ref,
+        forbidden_excludes=forbidden_excludes,
+    )
+
+
+def _forbidden_exclude_values(project: Path, source: Path) -> set[str]:
+    forbidden = {"devbase-guard", "devbase-staged", "devbase-runtime"}
+    manifest = project / ".devbase/manifest.json"
+    components: list[str] = []
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            components = data.get("components", [])
+        except (OSError, ValueError, AttributeError) as exc:
+            raise ValueError(f"Cannot read DevBase manifest {manifest}: {exc}") from None
+        if not isinstance(components, list) or any(
+            not isinstance(component, str) for component in components
+        ):
+            raise ValueError(f"Invalid DevBase manifest components in {manifest}")
+    templates = []
+    if "core.lefthook" in components:
+        templates.append(source / "stacks/core/files/.devbase/lefthook.yml.tmpl")
+    for component in components:
+        hook = source / "templates/hooks" / f"{component}.yml"
+        if hook.is_file():
+            templates.append(hook)
+    for template in templates:
+        try:
+            text = template.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"Cannot read hook template {template}: {exc}") from None
+        for match in re.finditer(r"^\s*-\s*name:\s*([A-Za-z0-9_.-]+)\s*$", text, re.M):
+            forbidden.add(match.group(1))
+    return forbidden
+
+
 def _siblings(project: Path) -> None:
-    records = subprocess.check_output(["git", "worktree", "list", "--porcelain", "-z"], cwd=project)
+    records = subprocess.check_output(
+        ["git", "worktree", "list", "--porcelain", "-z"],
+        cwd=project,
+        env=_safe_env(project, clear_bindings=False),
+    )
     for record in records.split(b"\0\0"):
         if not record.startswith(b"worktree "):
             continue
@@ -252,6 +433,344 @@ def _siblings(project: Path) -> None:
                 )
 
 
+def _worktree_paths(project: Path) -> list[Path]:
+    result = subprocess.run(
+        ["git", "worktree", "list", "--porcelain", "-z"],
+        cwd=project,
+        env=_git_env(project),
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode:
+        reason = result.stderr.decode(errors="replace").strip() or "git worktree list failed"
+        raise ValueError(f"Cannot inventory Git worktrees: {reason}")
+    trees = []
+    for record in result.stdout.split(b"\0\0"):
+        if not record.startswith(b"worktree "):
+            continue
+        tree = Path(os.fsdecode(record.split(b"\0", 1)[0][9:]))
+        if tree not in trees:
+            trees.append(tree)
+    if not trees:
+        raise ValueError(f"Cannot inventory any Git worktree: {project}")
+    return trees
+
+
+def _check_tree_paths(tree: Path, project: Path, common: Path, hooks: Path) -> tuple[Path, Path]:
+    config = _hooks_config(tree, project)
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "rev-parse",
+                "--path-format=absolute",
+                "--absolute-git-dir",
+                "--git-common-dir",
+                "--git-path",
+                "hooks",
+                "--git-path",
+                "index",
+                "--show-toplevel",
+            ],
+            cwd=tree,
+            env=_git_env(project),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: cannot resolve Git hooks directory with "
+            f"{config}: {exc}; use an independent clone or restore local hooks configuration"
+        ) from None
+    if result.returncode:
+        detail = result.stderr.strip().splitlines()
+        reason = detail[-1] if detail else "git rev-parse failed"
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: cannot resolve Git hooks directory with {config}: "
+            f"{reason}; use an independent clone or restore local hooks configuration"
+        )
+    lines = result.stdout.splitlines()
+    if len(lines) != 5:
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: unexpected Git path output with {config}"
+        )
+    tree_gitdir, tree_common, tree_hooks, tree_index, root = map(Path, lines)
+    if root != tree.resolve():
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: recorded root {root} differs from worktree with {config}"
+        )
+    if tree_common != common or tree_common.resolve() != common:
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: common Git directory {tree_common} differs from "
+            f"{common} with {config}; use an independent clone"
+        )
+    if tree_hooks != hooks:
+        raise ValueError(
+            f"Incompatible shared worktree {tree}: actual Git hooks directory {tree_hooks} differs "
+            f"from {hooks} with {config}; use an independent clone or restore local hooks configuration"
+        )
+    if hooks.is_symlink():
+        raise ValueError(f"Refusing linked hooks directory: {hooks}")
+    return tree_gitdir, tree_index
+
+
+def _local_config_detail(tree: Path) -> str:
+    paths = []
+    for base in (tree, tree / ".config"):
+        for prefix in ("lefthook-local", ".lefthook-local"):
+            for suffix in (".yml", ".yaml", ".toml", ".json", ".jsonc"):
+                path = base / f"{prefix}{suffix}"
+                if path.exists() or path.is_symlink():
+                    paths.append(str(path))
+    return f"; personal Lefthook configuration: {', '.join(paths)}" if paths else ""
+
+
+MANAGED_HOOKS = ("pre-commit", "commit-msg", "pre-push")
+
+
+def _read_wrapper_candidate(path: Path) -> bytes | None:
+    try:
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError(
+                f"Refusing linked Git hook for managed event: {path}; preserve it for owner review "
+                "(DevBase does not follow or remove foreign hooks)"
+            )
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_WRAPPER_BYTES:
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        with os.fdopen(descriptor, "rb") as stream:
+            data = stream.read(MAX_WRAPPER_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ValueError(f"Cannot inspect managed Git hook {path}: {exc}") from None
+    return data if len(data) <= MAX_WRAPPER_BYTES else None
+
+
+def _check_extra_known_wrappers(hooks: Path, names: list[str]) -> None:
+    expected = set(names)
+    for name in MANAGED_HOOKS:
+        if name in expected:
+            continue
+        path = hooks / name
+        data = _read_wrapper_candidate(path)
+        if data is None:
+            continue
+        if data == _wrapper(name):
+            kind = "DevBase"
+        elif _stock_data(path, data):
+            kind = "stock Lefthook"
+        else:
+            continue
+        raise ValueError(
+            f"Unexpected known {kind} Git hook wrapper: {path}; no affected worktree configures "
+            f"{name!r}; preserve it for owner review (DevBase does not remove foreign hooks)"
+        )
+
+
+def _snapshot_source(project: Path, infos: dict[Path, tuple[Path, Path]]) -> Path:
+    parent = project.parent
+    try:
+        parent_info = parent.lstat()
+        marker_info = (parent / SNAPSHOT_MARKER).lstat()
+    except OSError as exc:
+        raise ValueError(f"Cannot inventory current Git worktree: {project}: {exc}") from None
+    if (
+        not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != os.getuid()
+        or parent_info.st_mode & 0o077
+        or not stat.S_ISREG(marker_info.st_mode)
+        or marker_info.st_uid != os.getuid()
+        or marker_info.st_mode & 0o077
+        or marker_info.st_size > 4096
+    ):
+        raise ValueError(
+            f"Incompatible shared worktree {project}: unverified staged snapshot context; "
+            "run from a registered worktree or use an independent clone"
+        )
+    try:
+        marker = json.loads((parent / SNAPSHOT_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"Incompatible shared worktree {project}: invalid staged snapshot context: {exc}"
+        ) from None
+    if (
+        not isinstance(marker, dict)
+        or marker.get("view") != str(project.resolve())
+        or marker.get("parent_dev") != parent_info.st_dev
+        or marker.get("parent_ino") != parent_info.st_ino
+    ):
+        raise ValueError(
+            f"Incompatible shared worktree {project}: staged snapshot context does not match"
+        )
+    gitfile = project / ".git"
+    try:
+        info = gitfile.lstat()
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Cannot inventory current Git worktree: {project}")
+        data = gitfile.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"Cannot inventory current Git worktree: {project}: {exc}") from None
+    matches = [
+        tree
+        for tree, (gitdir, _) in infos.items()
+        if data == b"gitdir: " + os.fsencode(str(gitdir)) + b"\n"
+        and marker.get("gitdir") == str(gitdir)
+        and marker.get("source") == str(tree.resolve())
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Incompatible shared worktree {project}: cannot identify a unique staged snapshot source; "
+            "run from a registered worktree or use an independent clone"
+        )
+    index_value = os.environ.get("GIT_INDEX_FILE")
+    if not index_value or index_value != marker.get("index"):
+        raise ValueError(
+            f"Incompatible shared worktree {project}: staged snapshot index context does not match"
+        )
+    try:
+        index_info = Path(index_value).lstat()
+    except OSError as exc:
+        raise ValueError(
+            f"Incompatible shared worktree {project}: staged snapshot index is unavailable: {exc}"
+        ) from None
+    if (
+        not stat.S_ISREG(index_info.st_mode)
+        or index_info.st_dev != marker.get("index_dev")
+        or index_info.st_ino != marker.get("index_ino")
+    ):
+        raise ValueError(
+            f"Incompatible shared worktree {project}: staged snapshot index identity does not match"
+        )
+    return matches[0]
+
+
+def _shared_compatibility(
+    project: Path,
+    common: Path,
+    hooks: Path,
+    source: Path,
+    ref: str,
+    *,
+    current_names: list[str] | None = None,
+    mode: str | None = None,
+    allow_snapshot: bool = False,
+) -> list[str]:
+    trees = _worktree_paths(project)
+    infos: dict[Path, tuple[Path, Path]] = {}
+    seen_roots: dict[Path, Path] = {}
+    seen_paths: dict[tuple[str, Path], Path] = {}
+    seen_ids: dict[tuple[str, int, int], Path] = {}
+    for tree in trees:
+        root = tree.resolve()
+        if root in seen_roots:
+            raise ValueError(
+                f"Incompatible shared worktree {tree}: same actual worktree root as {seen_roots[root]}; "
+                "use independent clones"
+            )
+        seen_roots[root] = tree
+        gitdir, index = _check_tree_paths(tree, project, common, hooks)
+        for label, path in (("Git directory", gitdir), ("index", index)):
+            normalized = path.resolve()
+            key = (label, normalized)
+            if key in seen_paths:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: shares actual {label} {normalized} with "
+                    f"{seen_paths[key]}; use independent clones"
+                )
+            seen_paths[key] = tree
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: cannot inspect actual {label} {normalized}: "
+                    f"{exc}"
+                ) from None
+            identity = (label, info.st_dev, info.st_ino)
+            if identity in seen_ids:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: shares actual {label} {normalized} with "
+                    f"{seen_ids[identity]}; use independent clones"
+                )
+            seen_ids[identity] = tree
+        infos[tree] = (gitdir, index)
+    project_root = project.resolve()
+    current_tree = next((tree for tree in trees if tree.resolve() == project_root), None)
+    snapshot = False
+    if current_tree is None:
+        if not allow_snapshot:
+            raise ValueError(f"Cannot inventory current Git worktree: {project}")
+        current_tree = _snapshot_source(project, infos)
+        snapshot = True
+    target = _verify_remote(common, source, ref, allow_missing=True) if ref else None
+    require_staged = not ref or (target is not None and target.exists())
+    expected = current_names
+    config_trees = [*trees, project] if snapshot else trees
+    if expected is None or len(trees) > 1 or snapshot:
+        base_names = None
+        base_meta = None
+        base_tree = None
+        forbidden_excludes = _forbidden_exclude_values(project, source)
+        for tree in config_trees:
+            try:
+                data = _dump(tree, offline=True, path_base=project)
+                _, _, names, _ = _launcher_config(
+                    data,
+                    ref,
+                    require_staged=require_staged,
+                    forbidden_excludes=forbidden_excludes,
+                )
+                meta = (data.get("remotes", []), data.get("extends", []))
+            except ValueError as exc:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: {exc}; review its Lefthook configuration"
+                ) from None
+            if base_names is None:
+                base_names, base_meta, base_tree = names, meta, tree
+                continue
+            if base_tree is None:
+                raise ValueError(f"Cannot determine base worktree for {project}")
+            details = []
+            for candidate in dict.fromkeys((base_tree, tree)):
+                detail = _local_config_detail(candidate)
+                if detail:
+                    details.append(detail.removeprefix("; "))
+            detail = f"; {'; '.join(details)}" if details else ""
+            if names != base_names:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: expected hook groups {', '.join(names)} "
+                    f"differ from {base_tree}: {', '.join(base_names)}{detail}; coordinate personal "
+                    "configuration or use an independent clone"
+                )
+            if meta != base_meta:
+                raise ValueError(
+                    f"Incompatible shared worktree {tree}: effective Lefthook remotes or extends "
+                    f"differ from {base_tree}{detail}; coordinate personal configuration or use an "
+                    "independent clone"
+                )
+        expected = base_names
+    if expected is None:
+        raise ValueError(f"Cannot determine expected hook groups for {project}")
+    _check_extra_known_wrappers(hooks, expected)
+    if mode is not None:
+        _migration_old(hooks, expected, mode)
+    return expected
+
+
+def _acquire_lock(common: Path) -> Path:
+    lock = common / "devbase-setup.lock"
+    try:
+        lock.mkdir()
+    except FileExistsError as exc:
+        raise ValueError(f"Review concurrent hook installation: {lock}") from exc
+    return lock
+
+
 def _migration_candidate(path: Path) -> bool:
     """Only a reviewed stock wrapper may be moved during setup."""
     if _stock(path):
@@ -267,22 +786,27 @@ def _migration_candidate(path: Path) -> bool:
     return False
 
 
-def _install(hooks: Path, names: list[str], mode: str) -> None:
+def _migration_old(hooks: Path, names: list[str], mode: str) -> list[Path]:
     old = []
     for name in names:
         path = hooks / name
         if _migration_candidate(path):
             old.append(path)
+    if old and mode not in ("preview", "approve"):
+        raise ValueError(
+            f"Stock Lefthook wrapper {old[0]}; review with {MIGRATION}=preview task dev:setup"
+        )
+    return old
+
+
+def _install(hooks: Path, names: list[str], mode: str) -> None:
+    old = _migration_old(hooks, names, mode)
     if mode == "preview":
         for name in names:
             path = hooks / name
             action = "migrate" if path in old else "keep" if path.exists() else "install"
             print(f"{action} {path}")
         return
-    if old and mode != "approve":
-        raise ValueError(
-            f"Stock Lefthook wrapper {old[0]}; review with {MIGRATION}=preview task dev:setup"
-        )
     if old:
         backup = Path(tempfile.mkdtemp(dir=hooks, prefix="devbase-previous-"))
         print(f"Previous Git hooks: {backup}")
@@ -303,15 +827,19 @@ def _setup(project: Path, common: Path, hooks: Path, source: Path, ref: str) -> 
         raise ValueError(f"Expected {MIGRATION}=preview or approve")
     _migration_candidate(hooks / "pre-commit")
     _siblings(project)
-    lock = common / "devbase-setup.lock"
+    _shared_compatibility(project, common, hooks, source, ref, mode=mode)
+    lock = _acquire_lock(common)
     try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise ValueError(f"Review concurrent hook installation: {lock}") from exc
-    try:
+        _siblings(project)
+        _shared_compatibility(project, common, hooks, source, ref, mode=mode)
         if ref:
             _remote(common, source, ref, True)
-        _install(hooks, _launcher(project, ref)[2], mode)
+        forbidden_excludes = _forbidden_exclude_values(project, source)
+        _install(
+            hooks,
+            _launcher(project, ref, forbidden_excludes=forbidden_excludes)[2],
+            mode,
+        )
     finally:
         lock.rmdir()
 
@@ -320,7 +848,7 @@ def _git(project: Path, *args: str) -> bytes:
     return subprocess.check_output(
         ["git", *args],
         cwd=project,
-        env=dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0"),
+        env=_safe_env(project, clear_bindings=False),
     )
 
 
@@ -416,13 +944,47 @@ def _snapshot(project: Path, view: Path, split: dict[Path, tuple[str, int]]) -> 
                 cwd=project,
                 stdout=stream,
                 check=True,
-                env=dict(os.environ, GIT_NO_LAZY_FETCH="1"),
+                env=_safe_env(project, clear_bindings=False),
             )
         dst.chmod(permissions)
     return private
 
 
-def _pre_commit(project: Path, args: list[str], env: dict[str, str], ref: str) -> int:
+def _write_snapshot_marker(project: Path, view: Path, index: Path) -> None:
+    parent = view.parent.stat()
+    info = index.stat()
+    gitdir = (
+        _git(
+            project,
+            "rev-parse",
+            "--path-format=absolute",
+            "--absolute-git-dir",
+        )
+        .decode()
+        .strip()
+    )
+    marker = view.parent / SNAPSHOT_MARKER
+    payload = {
+        "source": str(project.resolve()),
+        "view": str(view.resolve()),
+        "gitdir": gitdir,
+        "index": str(index.resolve()),
+        "index_dev": info.st_dev,
+        "index_ino": info.st_ino,
+        "parent_dev": parent.st_dev,
+        "parent_ino": parent.st_ino,
+    }
+    marker.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+    marker.chmod(0o600)
+
+
+def _pre_commit(
+    project: Path,
+    args: list[str],
+    env: dict[str, str],
+    ref: str,
+    forbidden_excludes: set[str],
+) -> int:
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
     split = _split_paths(project)
     # Explicit project fixers own their native stash and re-stage transaction.
@@ -434,9 +996,15 @@ def _pre_commit(project: Path, args: list[str], env: dict[str, str], ref: str) -
             raise ValueError("Set TMPDIR outside the project for partially staged files")
         view.mkdir()
         index = _snapshot(project, view, split)
+        _write_snapshot_marker(project, view, index)
         env.update(GIT_INDEX_FILE=str(index), PWD=str(view))
         if "--tag" not in args:
-            _launcher(view, ref)
+            _launcher(
+                view,
+                ref,
+                path_base=project,
+                forbidden_excludes=forbidden_excludes,
+            )
         before = _git(project, "ls-files", "--stage", "-z")
         result = subprocess.run(args, cwd=view, env=env, check=False)
         after = subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=view, env=env)
@@ -455,18 +1023,35 @@ def run(command: str, project: Path, source: Path, ref: str, config: str) -> int
         raise ValueError("DevBase requires Lefthook to be enabled")
     if "devbase-" in os.environ.get("LEFTHOOK_EXCLUDE", ""):
         raise ValueError("Do not exclude the DevBase launcher from Lefthook")
+    if os.environ.get("LEFTHOOK_CONFIG") is not None:
+        raise ValueError(
+            "Refusing LEFTHOOK_CONFIG override for DevBase hooks; unset it and use project configuration"
+        )
     common, hooks = _paths(project)
     if command == "install":
         _setup(project, common, hooks, source, ref)
         return 0
     if ref:
         _remote(common, source, ref, False)
-    matcher, stage_fixed, names, force_push = _launcher(project, ref)
+    forbidden_excludes = _forbidden_exclude_values(project, source)
+    matcher, stage_fixed, names, force_push = _launcher(
+        project, ref, forbidden_excludes=forbidden_excludes
+    )
     # The standalone staged runner also serves isolated component checks before Git setup.
     if command != "staged":
         for name in names:
             _check_file(hooks / name, _wrapper(name), install=False, executable=True)
     if command == "hook-check":
+        _shared_compatibility(
+            project,
+            common,
+            hooks,
+            source,
+            ref,
+            current_names=names,
+            mode=None,
+            allow_snapshot=True,
+        )
         active = os.environ.get(ACTIVE)
         if active and active not in names:
             raise ValueError(f"No configured Lefthook group for installed hook: {active}")
@@ -481,7 +1066,7 @@ def run(command: str, project: Path, source: Path, ref: str, config: str) -> int
         if os.environ.get(ACTIVE):
             raise ValueError("Recursive DevBase hook: pre-commit")
         env = dict(os.environ, DEVBASE_ACTIVE_HOOK="pre-commit")
-        return _pre_commit(project, args, env, ref)
+        return _pre_commit(project, args, env, ref, forbidden_excludes)
     # LEFTHOOK_CONFIG still merges lefthook-local.yml. Tag the rendered
     # jobs to avoid replaying personal jobs. --job fails on unmatched globs.
     config, count = re.subn(
@@ -500,4 +1085,4 @@ def run(command: str, project: Path, source: Path, ref: str, config: str) -> int
         path.write_text(config, encoding="utf-8")
         env = dict(os.environ, LEFTHOOK_CONFIG=str(path), DEVBASE_RUNTIME=str(source.resolve()))
         env.pop("LEFTHOOK_EXCLUDE", None)
-        return _pre_commit(project, [*args, "--skip-lfs"], env, ref)
+        return _pre_commit(project, [*args, "--skip-lfs"], env, ref, forbidden_excludes)

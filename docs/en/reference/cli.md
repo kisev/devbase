@@ -61,6 +61,30 @@ With a thin manifest it restores the exact commit and verifies `runtime_sha256` 
 Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
 Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
 Offline hook-check verifies the bytes and executable status of every required Git wrapper.
+Shared setup verifies every affected worktree before writing a shared launcher or wrapper and repeats verification
+under the setup lock. It checks actual Git hooks directories, effective `core.hooksPath` value with origin and scope,
+expected hook groups from each tree's effective merged Lefthook configuration, personal Lefthook configuration,
+conflicting launcher state, extra known DevBase or stock wrappers and existing user hooks. Refusal names the tree,
+path, origin/scope and reason and leaves shared files unchanged. Inventory reads Git metadata and the offline
+declarative Lefthook dump only; it never runs another tree's hooks, Taskfile or job commands and disables network
+protocols. Every tree's effective hooks path must be the shared local hooks directory; explicit `core.hooksPath`
+values resolving there are accepted, while arbitrary, relative or worktree paths that differ or fail to resolve are
+refused. Personal configuration that adds or removes a hook group or changes remote/extends metadata is refused;
+personal jobs inside an existing valid group remain allowed. Extra known wrappers for unconfigured groups are
+reported for owner review and never removed, while unknown user hooks for unmanaged events are preserved. Offline
+hook-check applies the same shared path, group and extra-known-wrapper checks. A single compatible tree needs no
+extra dump and keeps working normally. Preview promises unchanged Git wrappers only; compatible preview and setup
+may still prepare runtime, cache and the shared launcher. Inventory resolves empty and relative `PATH` entries
+against the initiating worktree so sibling tool directories and child Git lookups are never used, without changing
+project task environments. Ambient `LEFTHOOK_CONFIG` overrides are refused before shared writes. Mandatory
+pre-commit dispatchers (`devbase-guard`, `devbase-staged`), the `devbase-runtime` tag and every selected nested staged
+job name derived from the project manifest and runtime templates cannot be excluded through `exclude_tags`;
+project-only exclusions remain allowed. Known-wrapper inspection covers only managed events (`pre-commit`,
+`commit-msg`, `pre-push`), does not follow symlinks and uses bounded single reads; foreign events and files, including
+a configured stock `post-commit` wrapper, unreadable files and unrelated backups, are preserved. A staged snapshot
+requires the private marker and index identity written by `_pre_commit` and is verified against real worktrees and
+their effective configuration; ordinary copied `.git` trees are refused, and duplicate actual Git directories or
+indexes by path or existing device/inode between registered worktrees are refused.
 DevBase removes `LEFTHOOK_VERBOSE` only for `lefthook dump --format json`. With `LEFTHOOK_VERBOSE=1`,
 hook jobs still emit verbose diagnostics. A failed dump or invalid JSON blocks dispatch before jobs.
 The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.

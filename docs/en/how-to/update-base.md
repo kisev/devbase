@@ -103,8 +103,23 @@ unprepared. A linked checkout shares hooks even when its branch or Task cache di
   refusal. Ask the owner to review the full template against an independently generated copy
   in a disposable repository. A matching version, reported digest or command suffix is insufficient.
   Keep custom jobs under project ownership. Never remove a hook to make setup pass.
-- `Incompatible shared worktree`: a required file differs, is missing or is linked on either side.
-  Coordinate an update with every owner or stay in independent clones.
+- `Incompatible shared worktree`: a required file differs or is missing, is linked on either side, or affected trees
+  have different or unresolvable effective hooks directories or expected hook groups. Diagnostics name the tree,
+  path, `core.hooksPath` origin/scope and reason. Each tree's effective hooks path must be the shared local hooks
+  directory; explicit values resolving there are accepted, while arbitrary, relative or worktree paths that differ or
+  fail to resolve are refused. Personal `lefthook-local.yml` that adds or removes a hook group or changes
+  remote/extends metadata is refused; personal jobs inside an existing valid group are allowed. Coordinate changes
+  with every owner or stay in independent clones.
+- `Unexpected known DevBase Git hook wrapper` or `Unexpected known stock Lefthook Git hook wrapper`: an extra known
+  wrapper exists for a hook no affected tree configures. Setup and hook-check refuse and name the path instead of
+  succeeding silently. DevBase never deletes foreign files; preserve the file for owner review and remove or reconcile
+  it explicitly. `Refusing linked Git hook for managed event` reports a symlink at a managed hook name without
+  following it. Inspection is limited to managed events, bounded, and preserves foreign files and events such as a
+  configured stock `post-commit` wrapper or unrelated backup.
+- `Refusing LEFTHOOK_CONFIG override`: an external config override cannot establish shared compatibility; unset it and
+  use the project configuration. `Lefthook cannot exclude mandatory DevBase pre-commit jobs` reports `exclude_tags`
+  suppression of `devbase-guard`, `devbase-staged`, `devbase-runtime` or a selected nested staged job name;
+  project-only exclusions remain allowed.
 - `Refusing existing Lefthook checkout`: leave the shared cache intact for owner review.
   Resolving one conflict can reveal another. A successful rehearsal does not clear a live conflict.
 
@@ -116,10 +131,19 @@ linked worktrees. Run this preview in each worktree to warm its Task cache and i
 DEVBASE_HOOK_MIGRATION=preview task dev:setup
 ```
 
-Preview runs normal setup through runtime and native launcher preparation but leaves Git wrappers
-unchanged. Only the reviewed Lefthook 2.3.3 Linux x86-64 template with matching binary paths and
-hook name qualifies. Resolve custom files, links and old remote checkouts with their owners.
-Use independent clones for incompatible worktrees. Never run the Lefthook installer over these hooks.
+Setup and preview refuse incompatible worktrees before shared launcher or wrapper writes and repeat the
+compatibility check under the setup lock. Inventory anchors Git and Lefthook lookup to absolute paths from the
+initiating tree, handles empty/relative `PATH` entries and never executes sibling tool directories. It reads Git
+metadata and the offline merged Lefthook dump; it never runs another worktree's hooks, Taskfile or job commands and
+disables network protocols. Duplicate actual Git directories or indexes among registered trees are refused by path
+and existing device/inode identity, including before the first commit, while a verified staged snapshot (private
+`_pre_commit` marker and index identity, not an ordinary copied `.git` tree) or alternate index still performs real
+compatibility checks without changing the original index or wrappers. Unknown user hooks for unmanaged events are
+preserved untouched. Preview runs normal setup through runtime and compatible launcher
+preparation but leaves Git wrappers unchanged; it is not wholly read-only. Only the reviewed Lefthook 2.3.3 Linux
+x86-64 template with matching binary paths and hook name qualifies. Resolve custom files, links, extra known
+wrappers and old remote checkouts with their owners. Use independent clones for incompatible worktrees. Never run
+the Lefthook installer over these hooks.
 
 After all owners approve, run the first command once. Run the second in every worktree:
 

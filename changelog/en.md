@@ -12,6 +12,17 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Shared hook inventory now anchors Git/Lefthook lookup to absolute paths of the initiating worktree, refuses
+  ambient `LEFTHOOK_CONFIG`, mandatory-job `exclude_tags` suppression and duplicate actual Git directory/index
+  neighbors, verifies staged snapshots through the private `_pre_commit` marker/index identity rather than copied
+  `.git` trees, checks duplicate existing path/device/inode identities, protects mandatory dispatcher/tag/nested-job
+  exclusion, and bounds managed wrapper inspection without following links or touching foreign events and files. See
+  the [update guide](../docs/en/how-to/update-base.md).
+- Shared setup and offline `hook-check` verify every affected worktree's actual Git hooks directory, effective
+  `core.hooksPath` origin/scope, merged Lefthook hook groups, personal configuration, launcher conflicts and extra
+  known wrappers before shared writes and again under the setup lock. Incompatible or unresolved state refuses with
+  exact path/reason and no shared changes; user hooks for unmanaged events stay untouched and single compatible
+  projects keep working. See the [update guide](../docs/en/how-to/update-base.md).
 - Simple unconditional `pre-push` `commands` and equivalent `jobs` from the effective merged Lefthook dump now
   run on every push, including empty diffs, with unchanged single invocation, arguments, stdin, order and failures.
   Mixed, filtered, conditional and personally filtered groups keep native file selection; boundaries follow the

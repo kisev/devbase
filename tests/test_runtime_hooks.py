@@ -843,3 +843,530 @@ sys.exit(event["code"])
             self.call("git", "add", "lefthook.yml")
             output = self.call("git", "hook", "run", "pre-commit", fail=True)
             self.assertEqual(output.count("is not formatted"), 1, output)
+
+    def snapshot_tree(self, directory: Path) -> dict[str, tuple]:
+        result = {}
+        if not directory.exists():
+            return result
+        for path in sorted(directory.iterdir(), key=lambda item: item.name):
+            if path.is_symlink():
+                result[path.name] = ("link", os.readlink(path))
+            elif path.is_dir():
+                result[path.name] = ("dir",)
+            elif path.is_file():
+                info = path.stat()
+                try:
+                    data = path.read_bytes()
+                except OSError:
+                    data = None
+                result[path.name] = (data, info.st_mode, info.st_ino)
+        return result
+
+    def snapshot_launcher(self) -> bytes | None:
+        return self.launcher.read_bytes() if self.launcher.exists() else None
+
+    def test_personal_group_mismatch_refuses_and_blocks_hook_check(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        local = self.project / "lefthook-local.yml"
+        local.write_text(
+            "pre-push:\n  jobs:\n    - name: personal-push\n      run: touch hook-executed\n"
+        )
+        hooks = self.project / ".git/hooks"
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        output = self.setup_task(fail=True)
+        self.assertIn(str(linked), output)
+        self.assertIn("expected hook groups", output)
+        self.assertIn("pre-push", output)
+        self.assertIn(str(local), output)
+        self.assertFalse((self.project / "hook-executed").exists())
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.call("task", "--offline", "dev:hook-check", cwd=linked, fail=True)
+        self.assertIn(str(local), output)
+        self.assertIn("expected hook groups", output)
+        self.assertFalse((self.project / "hook-executed").exists())
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        local.unlink()
+        self.setup_task()
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+
+    def test_shared_relative_and_worktree_hooks_path_refuse(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        user_hook = hooks / "post-checkout"
+        user_hook.write_text("#!/bin/sh\necho preserved\n")
+        user_hook.chmod(0o755)
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        self.call("git", "config", "core.hooksPath", ".git/hooks")
+        output = self.setup_task(fail=True)
+        self.assertIn(str(linked), output)
+        self.assertIn("Incompatible shared worktree", output)
+        self.assertIn("core.hooksPath", output)
+        self.assertIn(".git/hooks", output)
+        self.assertIn(".git/config", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn(str(linked), output)
+        self.assertIn("core.hooksPath", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        self.call("git", "config", "--unset", "core.hooksPath")
+        self.call("git", "config", "extensions.worktreeConfig", "true")
+        custom = self.home / "worktree-hooks"
+        self.call("git", "config", "--worktree", "core.hooksPath", str(custom), cwd=linked)
+        output = self.setup_task(fail=True)
+        self.assertIn(str(linked), output)
+        self.assertIn(str(custom), output)
+        self.assertIn("worktree", output)
+        self.assertIn("core.hooksPath", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+
+    def test_extra_known_wrappers_refuse_without_removal(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        hooks = self.project / ".git/hooks"
+        launcher_before = self.snapshot_launcher()
+        extra = hooks / "pre-push"
+        extra.write_bytes(devbase_hooks._wrapper("pre-push"))
+        extra.chmod(0o755)
+        hooks_before = self.snapshot_tree(hooks)
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn(str(extra), output)
+        self.assertIn("Unexpected known DevBase Git hook wrapper", output)
+        self.assertIn("pre-push", output)
+        self.assertIn("preserve it for owner review", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.setup_task(fail=True)
+        self.assertIn(str(extra), output)
+        self.assertIn("Unexpected known DevBase Git hook wrapper", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        extra.unlink()
+        legacy = self.home / "legacy"
+        legacy.mkdir()
+        (legacy / "lefthook.yml").write_text(
+            "no_auto_install: true\ncommit-msg:\n  jobs:\n    - run: echo ok\n"
+        )
+        self.call("git", "init", "-qb", "main", cwd=legacy)
+        self.call("lefthook", "install", cwd=legacy)
+        stock = hooks / "commit-msg"
+        shutil.copy2(legacy / ".git/hooks/commit-msg", stock)
+        hooks_before = self.snapshot_tree(hooks)
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn(str(stock), output)
+        self.assertIn("Unexpected known stock Lefthook Git hook wrapper", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.setup_task(fail=True)
+        self.assertIn(str(stock), output)
+        self.assertIn("Unexpected known stock Lefthook Git hook wrapper", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+
+    def test_single_project_compatible_preserves_user_hook(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed single")
+        hooks = self.project / ".git/hooks"
+        custom = hooks / "post-checkout"
+        custom.write_text("#!/bin/sh\necho user\n")
+        custom.chmod(0o755)
+        custom_before = self.snapshot_tree(hooks)["post-checkout"]
+        local = self.project / "lefthook-local.yml"
+        local.write_text(
+            "pre-push:\n  jobs:\n    - name: personal-push\n      run: echo personal\n"
+        )
+        self.setup_task()
+        after_first = self.snapshot_tree(hooks)
+        launcher_first = self.snapshot_launcher()
+        self.assertIn("pre-push", after_first)
+        self.assertEqual(after_first["post-checkout"], custom_before)
+        self.setup_task()
+        self.assertEqual(after_first, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_first, self.snapshot_launcher())
+        self.call("task", "--offline", "dev:hook-check")
+
+    def test_compatible_shared_repeat_preserves_user_events(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        custom = hooks / "post-commit"
+        custom.write_text("#!/bin/sh\necho user event\n")
+        custom.chmod(0o755)
+        custom_before = self.snapshot_tree(hooks)["post-commit"]
+        self.setup_task()
+        after = self.snapshot_tree(hooks)
+        launcher_after = self.snapshot_launcher()
+        self.assertEqual(after["post-commit"], custom_before)
+        self.setup_task(cwd=linked)
+        self.assertEqual(after, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_after, self.snapshot_launcher())
+        self.call("task", "--offline", "dev:hook-check", cwd=linked)
+
+    def test_conflicting_launcher_and_expected_hook_refuse_before_write(self) -> None:
+        self.setup_consumer(clone=True)
+        hooks = self.project / ".git/hooks"
+        cache = self.launcher.parents[1]
+        shutil.rmtree(cache)
+        custom = hooks / "commit-msg"
+        custom.write_text("#!/bin/sh\nexit 1\n")
+        custom.chmod(0o755)
+        hooks_before = self.snapshot_tree(hooks)
+        with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="preview"):
+            output = self.setup_task(fail=True)
+        self.assertIn("Unrecognized or unsafe Git hook", output)
+        self.assertIn(str(custom), output)
+        self.assertFalse(self.launcher.exists())
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.launcher.parent.mkdir(parents=True)
+        self.launcher.write_text("conflicting launcher\n")
+        wrong = self.launcher.read_bytes()
+        launcher_mtime = self.launcher.stat().st_mtime_ns
+        output = self.setup_task(fail=True)
+        self.assertIn("Missing or conflicting", output)
+        self.assertIn(str(self.launcher), output)
+        self.assertEqual(wrong, self.launcher.read_bytes())
+        self.assertEqual(launcher_mtime, self.launcher.stat().st_mtime_ns)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+
+    def test_race_between_preflight_and_lock_refuses_without_shared_changes(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        shutil.rmtree(self.launcher.parents[1])
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        self.assertIsNone(launcher_before)
+        real_lock = devbase_hooks._acquire_lock
+
+        def racing_lock(common: Path) -> Path:
+            (linked / "lefthook-local.yml").write_text(
+                "pre-push:\n  jobs:\n    - name: personal-push\n      run: echo personal\n"
+            )
+            return real_lock(common)
+
+        with (
+            patch.object(devbase_hooks, "_acquire_lock", side_effect=racing_lock),
+            self.assertRaisesRegex(ValueError, "expected hook groups"),
+        ):
+            devbase_hooks.run("install", self.project, ROOT, "main", "")
+        self.assertFalse((self.project / ".git/devbase-setup.lock").exists())
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        self.assertFalse(list(hooks.glob("devbase-previous-*")))
+        (linked / "lefthook-local.yml").unlink()
+        sibling_entry = linked / "lefthook.yml"
+        original_entry = sibling_entry.read_bytes()
+
+        def shared_file_race(common: Path) -> Path:
+            sibling_entry.write_bytes(original_entry + b"# changed during race\n")
+            return real_lock(common)
+
+        with (
+            patch.object(devbase_hooks, "_acquire_lock", side_effect=shared_file_race),
+            self.assertRaisesRegex(ValueError, "Incompatible shared worktree"),
+        ):
+            devbase_hooks.run("install", self.project, ROOT, "main", "")
+        self.assertFalse((self.project / ".git/devbase-setup.lock").exists())
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+
+    def test_inventory_tools_ignore_linked_relative_path(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        real = {}
+        for name in ("git", "lefthook", "task", "python3", "sh"):
+            found = shutil.which(name)
+            if found:
+                real[name] = Path(found).resolve()
+        directories = list(dict.fromkeys(str(path.parent) for path in real.values()))
+        for directory in ("/usr/bin", "/bin"):
+            if directory not in directories:
+                directories.append(directory)
+        for label, tree in (("main", self.project), ("linked", linked)):
+            bin_dir = tree / "bin"
+            bin_dir.mkdir(exist_ok=True)
+            for name in ("git", "lefthook"):
+                marker = self.home / f"{label}-{name}"
+                wrapper = bin_dir / name
+                wrapper.write_text(
+                    f'#!/bin/sh\necho {label} >> "{marker}"\nexec "{real[name]}" "$@"\n'
+                )
+                wrapper.chmod(0o755)
+
+        def markers(label: str, name: str) -> bool:
+            return (self.home / f"{label}-{name}").exists()
+
+        relative_path = os.pathsep.join(["", "bin", *directories])
+        with patch.dict(os.environ, PATH=relative_path):
+            self.call("task", "--offline", "dev:hook-check")
+        self.assertTrue(markers("main", "git"))
+        self.assertTrue(markers("main", "lefthook"))
+        self.assertFalse(markers("linked", "git"))
+        self.assertFalse(markers("linked", "lefthook"))
+        for name in ("git", "lefthook"):
+            (self.home / f"main-{name}").unlink(missing_ok=True)
+            (self.home / f"linked-{name}").unlink(missing_ok=True)
+        with patch.dict(os.environ, PATH=relative_path):
+            self.call("task", "--offline", "dev:hook-check", cwd=linked)
+        self.assertTrue(markers("linked", "git"))
+        self.assertTrue(markers("linked", "lefthook"))
+        self.assertFalse(markers("main", "git"))
+        self.assertFalse(markers("main", "lefthook"))
+
+    def test_lefthook_config_override_refuses_before_shared_writes(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        override = self.project / "lefthook-alt.yml"
+        override.write_text("pre-push:\n  jobs:\n    - run: echo hidden\n")
+        for name, value in (("absolute", str(override)), ("relative", override.name)):
+            with self.subTest(kind=name), patch.dict(os.environ, LEFTHOOK_CONFIG=value):
+                output = self.setup_task(fail=True)
+                self.assertIn("Refusing LEFTHOOK_CONFIG override", output)
+                self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+                self.assertEqual(launcher_before, self.snapshot_launcher())
+                output = self.call("task", "--offline", "dev:hook-check", cwd=linked, fail=True)
+                self.assertIn("Refusing LEFTHOOK_CONFIG override", output)
+                self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+                self.assertEqual(launcher_before, self.snapshot_launcher())
+        self.call("task", "--offline", "dev:hook-check", cwd=linked)
+
+    def test_pre_commit_exclude_tags_cannot_suppress_mandatory_jobs(self) -> None:
+        self.setup_consumer("shell.shfmt")
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        local = linked / "lefthook-local.yml"
+        for excluded in (
+            "devbase-guard, devbase-staged",
+            "devbase-runtime",
+            "shfmt",
+        ):
+            with self.subTest(excluded=excluded):
+                local.write_text(f"pre-commit:\n  exclude_tags: [{excluded}]\n")
+                for cwd in (self.project, linked):
+                    output = self.setup_task(fail=True, cwd=cwd)
+                    self.assertIn("cannot exclude mandatory DevBase pre-commit jobs", output)
+                    self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+                    self.assertEqual(launcher_before, self.snapshot_launcher())
+                for command in (
+                    ("task", "--offline", "dev:hook-check"),
+                    ("task", "--offline", "dev:staged"),
+                ):
+                    output = self.call(*command, cwd=linked, fail=True)
+                    self.assertIn("cannot exclude mandatory DevBase pre-commit jobs", output)
+                output = self.call("git", "hook", "run", "pre-commit", cwd=linked, fail=True)
+                self.assertIn("cannot exclude mandatory DevBase pre-commit jobs", output)
+        entry = self.entry.read_text().replace(
+            "    - name: project\n      run: echo project >> calls\n",
+            "    - name: project\n      tags: [project]\n      run: echo project >> calls\n",
+        )
+        self.entry.write_text(entry)
+        (linked / "lefthook.yml").write_text(entry)
+        local.write_text("pre-commit:\n  exclude_tags: [project]\n")
+        for cwd in (self.project, linked):
+            self.setup_task(cwd=cwd)
+            self.call("task", "--offline", "dev:hook-check", cwd=linked)
+        bad = linked / "bad.sh"
+        bad.write_text("echo  bad\n")
+        self.call("git", "add", bad.name, cwd=linked)
+        output = self.call("git", "hook", "run", "pre-commit", cwd=linked, fail=True)
+        self.assertIn("shfmt", output)
+        self.assertIn("bad.sh", output)
+        self.assertEqual(hooks_before["pre-commit"], self.snapshot_tree(hooks)["pre-commit"])
+
+    def test_partial_index_single_snapshot_hook_check(self) -> None:
+        self.setup_consumer("docs.ryl")
+        self.entry.write_text(
+            ENTRY + "    - name: check-script\n      glob: '*.txt'\n"
+            "      run: test -x {staged_files} && grep -qx good {staged_files}\n"
+        )
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed single")
+        default = self.project / ".git/index"
+        index = self.home / "active-index"
+        shutil.copyfile(default, index)
+        original = default.read_bytes()
+        os.environ["GIT_INDEX_FILE"] = str(index)
+        path = self.project / "sample.txt"
+        for invalid in (False, True):
+            path.write_text("bad\n" if invalid else "good\n")
+            path.chmod(0o755)
+            self.call("git", "add", path.name)
+            before = index.read_bytes()
+            path.write_text("good\n" if invalid else "bad\n")
+            path.chmod(0o644)
+            self.call("git", "hook", "run", "pre-commit", fail=invalid)
+            self.assertEqual(index.read_bytes(), before)
+            self.assertEqual(default.read_bytes(), original)
+
+    def test_user_files_stock_post_commit_and_symlink_safety(self) -> None:
+        self.setup_consumer()
+        self.entry.write_text(
+            self.entry.read_text() + "post-commit:\n  jobs:\n    - run: echo post\n"
+        )
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        hooks = self.project / ".git/hooks"
+        legacy = self.home / "legacy"
+        legacy.mkdir()
+        (legacy / "lefthook.yml").write_text(
+            "no_auto_install: true\npost-commit:\n  jobs:\n    - run: echo post\n"
+        )
+        self.call("git", "init", "-qb", "main", cwd=legacy)
+        self.call("lefthook", "install", cwd=legacy)
+        stock = hooks / "post-commit"
+        shutil.copy2(legacy / ".git/hooks/post-commit", stock)
+        note = hooks / "save.note"
+        note.write_bytes(b"foreign\n")
+        note.chmod(0o000)
+        backup = hooks / "pre-push.backup"
+        backup.write_bytes(b"x" * (1024 * 1024))
+        backup.chmod(0o755)
+        hooks_before = self.snapshot_tree(hooks)
+        self.call("task", "--offline", "dev:hook-check")
+        self.setup_task()
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        opened = []
+
+        def tracking_open(path, *args, **kwargs):
+            opened.append(str(path))
+            return os.open(path, *args, **kwargs)
+
+        with patch.object(devbase_hooks.os, "open", side_effect=tracking_open):
+            devbase_hooks._check_extra_known_wrappers(hooks, ["pre-commit"])
+        self.assertFalse(any(path.endswith(("save.note", "pre-push.backup")) for path in opened))
+        target = self.home / "pre-push-copy"
+        target.write_bytes(devbase_hooks._wrapper("pre-push"))
+        target.chmod(0o755)
+        symlink = hooks / "pre-push"
+        symlink.symlink_to(target)
+        with_symlink = self.snapshot_tree(hooks)
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn(str(symlink), output)
+        self.assertIn("Refusing linked Git hook for managed event", output)
+        self.assertEqual(with_symlink, self.snapshot_tree(hooks))
+        output = self.setup_task(fail=True)
+        self.assertIn(str(symlink), output)
+        self.assertIn("Refusing linked Git hook for managed event", output)
+        self.assertEqual(with_symlink, self.snapshot_tree(hooks))
+        self.call("git", "hook", "run", "pre-push", "--", "fixture", "remote", fail=True)
+
+    def test_false_neighbor_with_duplicate_git_dir_and_index(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        alias = self.home / "alias"
+        alias.mkdir()
+        (alias / ".git").write_text((linked / ".git").read_text())
+        shutil.copy2(self.project / "taskfile.yml", alias / "taskfile.yml")
+        shutil.copy2(self.project / "lefthook.yml", alias / "lefthook.yml")
+        (alias / ".devbase").mkdir()
+        shutil.copy2(self.project / ".devbase/config.toml", alias / ".devbase/config.toml")
+        shutil.copy2(self.project / ".devbase/manifest.json", alias / ".devbase/manifest.json")
+        admin = self.project / ".git/worktrees/alias"
+        admin.mkdir()
+        (admin / "gitdir").write_text(str(alias) + "\n")
+        hooks = self.project / ".git/hooks"
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        output = self.setup_task(fail=True)
+        self.assertIn("shares actual Git directory", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn("shares actual Git directory", output)
+
+    def test_unregistered_snapshot_copy_refuses(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        (linked / "lefthook-local.yml").write_text(
+            "pre-commit:\n  jobs:\n    - name: owner-check\n      run: sh -c 'exit 42'\n"
+        )
+        (linked / "sample.txt").write_text("staged\n")
+        self.call("git", "add", "sample.txt", cwd=linked)
+        self.call("task", "--offline", "dev:hook-check", cwd=linked)
+        self.call("git", "hook", "run", "pre-commit", cwd=linked, fail=True)
+        copied = self.home / "copied"
+        shutil.copytree(
+            linked, copied, symlinks=True, ignore=shutil.ignore_patterns("lefthook-local.yml")
+        )
+        linked_index = Path(
+            self.call(
+                "git", "rev-parse", "--path-format=absolute", "--git-path", "index", cwd=linked
+            ).strip()
+        )
+        for env in ({}, {"GIT_INDEX_FILE": str(linked_index)}):
+            with self.subTest(env=env), patch.dict(os.environ, env):
+                output = self.call("task", "--offline", "dev:hook-check", cwd=copied, fail=True)
+                self.assertIn("Cannot inventory current Git worktree", output)
+                output = self.call("git", "hook", "run", "pre-commit", cwd=copied, fail=True)
+                self.assertIn("Cannot inventory current Git worktree", output)
+
+    def test_hardlinked_index_between_worktrees_refuses(self) -> None:
+        self.setup_consumer()
+        self.call("git", "add", ".")
+        self.call("git", "commit", "-qm", "test: seed shared")
+        linked = self.home / "linked"
+        self.call("git", "worktree", "add", "-q", str(linked))
+        linked_index = Path(
+            self.call(
+                "git", "rev-parse", "--path-format=absolute", "--git-path", "index", cwd=linked
+            ).strip()
+        )
+        linked_index.unlink()
+        self.call("task", "--offline", "dev:hook-check")
+        self.setup_task()
+        os.link(self.project / ".git/index", linked_index)
+        self.assertTrue(os.path.samefile(self.project / ".git/index", linked_index))
+        hooks = self.project / ".git/hooks"
+        hooks_before = self.snapshot_tree(hooks)
+        launcher_before = self.snapshot_launcher()
+        output = self.setup_task(fail=True)
+        self.assertIn("shares actual index", output)
+        self.assertEqual(hooks_before, self.snapshot_tree(hooks))
+        self.assertEqual(launcher_before, self.snapshot_launcher())
+        output = self.call("task", "--offline", "dev:hook-check", fail=True)
+        self.assertIn("shares actual index", output)

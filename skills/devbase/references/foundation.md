@@ -250,6 +250,12 @@ The installed `pre-commit` runs `task --offline dev:hook` before Lefthook, even 
 Setup installs configured `commit-msg` and `pre-push` too. Run `task --offline dev:hook-check`
 to verify the actual executable wrappers. Use `use_stdin: true` for jobs that consume push input.
 It checks the runtime, selection, cached launcher bytes and effective jobs. Missing inputs block the commit.
+Shared setup and `hook-check` verify all affected worktrees' actual hooks paths, `core.hooksPath` origin/scope,
+merged Lefthook groups, personal configuration, launcher conflicts and extra known wrappers before shared writes
+and under the setup lock; incompatible state refuses with zero shared changes and preserves user hooks. Inventory
+anchors tool lookup to the initiating tree, refuses `LEFTHOOK_CONFIG` and mandatory dispatcher/tag/nested-job
+suppression, verifies staged snapshots through the private `_pre_commit` marker, rejects duplicate actual git-dir/index
+identities, and avoids following links or touching unmanaged hook events/files.
 Simple unconditional `pre-push` groups made only of allowlisted `commands` and/or `jobs` are forced on every
 push; mixed, filtered, conditional and personal-filtered groups keep native Lefthook file selection.
 Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.

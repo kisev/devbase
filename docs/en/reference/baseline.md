@@ -13,6 +13,28 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Shared hook compatibility on 2026-12-28
+
+Verified the working tree over `ea213f4` with the `verify-shared-hook-compatibility` change. Standard local sync
+refreshed `.devbase/manifest.json` and a second sync reported `No changes`; `mise exec -- task fast` exited 0 before
+the heavy gates. The first `mise exec -- task pre-push` failed (201, 405.777 s) after 514 tests (391.687 s) because
+`lefthook dump` merged ambient `LEFTHOOK_EXCLUDE=shfmt` into the effective `pre-commit.exclude_tags`, which the new
+mandatory/nested job guard rejected. The inventory `_dump` now ignores ambient `LEFTHOOK_EXCLUDE`, while `run()` still
+rejects `devbase-*` exclusions and tagged staged dispatch still clears the variable. Review confirmed the fix on real
+hooks; no tests were changed after that review. The successful retry and the full gate ran serially on the same stable
+tree with no edits between them:
+
+| Command | Exit | Seconds | Unittest tests | Unittest seconds | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 397.764 | 514 | 383.213 | 41 passed, 0 failed |
+| `mise exec -- task full` | 0 | 433.231 | 514 | 418.489 | 41 passed, 0 failed |
+
+Both gates ran every required task in compact order: `devbase-check`, `lefthook-validate`, both CI checks, all
+docs and Python checks, `dev:check-core-license-policy`, `test` and `openspec-validate`. All exited 0. The failed
+pre-push output and its summary were preserved outside the repository. Temporary Git commits, tags and worktrees
+occurred only inside disposable test fixtures; DevBase itself had no commit, staging, tag, push, hook installation
+or archive during these gates.
+
 ## Selected check identity and license tiers on 2026-12-27
 
 Verified the working tree over `2599849` with the `validate-check-identity-and-license-tiers` change. Standard local
