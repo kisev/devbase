@@ -85,6 +85,22 @@ a configured stock `post-commit` wrapper, unreadable files and unrelated backups
 requires the private marker and index identity written by `_pre_commit` and is verified against real worktrees and
 their effective configuration; ordinary copied `.git` trees are refused, and duplicate actual Git directories or
 indexes by path or existing device/inode between registered worktrees are refused.
+Active stock wrapper migration keeps the preview and approval modes and additionally requires
+`DEVBASE_HOOK_MAINTENANCE=all-git-stopped` when every owner has stopped all Git operations for the maintenance
+window. Before replacing anything Setup verifies separate copies of each old wrapper's bytes and mode, then prepares
+and verifies one complete wrapper in the same hooks directory and atomically replaces only one active path on tested
+Linux x86-64. Replacement requires owner-only write modes on both the executable hook and hooks directory, a
+single-link target, a hooks directory on verified local ext4-family or tmpfs storage, the existing setup lock and the
+confirmed window; broader write modes, unknown, network, overlay or ambiguous filesystems and unverified platforms
+refuse without changing modes or hooks. Only exact stock bytes referencing the independently verified path of the
+trusted pinned Lefthook 2.3.3 binary qualify; the candidate path is never executed and unconfirmed paths are preserved
+with a refusal. Ordinary setup without an active replacement does not require the confirmation. Refusal or
+interruption leaves each prior path with exact old or new bytes, not a missing hook or a whole-set atomic transition.
+Unknown files that appear concurrently are not overwritten. An interrupted process or a failure after backups or
+replacements began, including an I/O error, leaves `.git/devbase-setup.lock` and reports its path with owner review
+steps; preflight refusal before migration begins leaves no new lock. Repeat setup refuses until owners verify no hook
+installer or Git operation is active and explicitly remove the empty lock. DevBase does not reclaim stale locks by
+PID or age, recover a whole hook set, or protect against arbitrary non-cooperating writers or untested platforms.
 DevBase removes `LEFTHOOK_VERBOSE` only for `lefthook dump --format json`. With `LEFTHOOK_VERBOSE=1`,
 hook jobs still emit verbose diagnostics. A failed dump or invalid JSON blocks dispatch before jobs.
 The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.

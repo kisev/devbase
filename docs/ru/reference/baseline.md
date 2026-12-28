@@ -996,6 +996,20 @@ CRITICAL-находок не осталось; каждое архивное и�
 | `mise exec -- task pre-push` | 0 | 329.684 | 499 passed (unittest 315.100 s), 40 OpenSpec items |
 | `mise exec -- task full` | 0 | 328.611 | 499 passed (unittest 314.887 s), 40 OpenSpec items |
 
+## Миграция действующих stock-хуков 2026-12-28
+
+Измерено на изменениях рабочего дерева поверх `4d02e47` (не в коммите), один строго последовательный
+прогон: `mise exec -- task pre-push`, затем `mise exec -- task full`. Оба завершились с кодом 0. Каждый
+прошёл 523 unittest-теста без пропусков (`394.851 s` и `400.787 s` времени unittest) и
+`openspec validate --all` с 42 элементами. Точечные изолированные репозиторные пробы, реальные измерения
+tmpfs/ext4 и рекомендательная проверка записаны в
+`openspec/changes/preserve-active-hook-migration/verification.md`.
+
+| Команда | Код | Секунды | Тесты |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 410 | 523 passed, 0 skipped (unittest 394.851 s), 42 OpenSpec items |
+| `mise exec -- task full` | 0 | 416 | 523 passed, 0 skipped (unittest 400.787 s), 42 OpenSpec items |
+
 ## Следующий шаг
 
 Пилот подключения `vibe` остаётся отдельным OpenSpec-изменением в `vibe`, допускаемым readiness gate во

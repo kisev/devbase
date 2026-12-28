@@ -1,5 +1,6 @@
 """Install and run the offline Lefthook entrypoint against a verified runtime."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
@@ -16,22 +18,31 @@ URL = "https://github.com/kisev/devbase.git"
 HOOK = b"#!/bin/sh\nexec task --offline dev:hook\n"
 ACTIVE = "DEVBASE_ACTIVE_HOOK"
 MIGRATION = "DEVBASE_HOOK_MIGRATION"
+MAINTENANCE = "DEVBASE_HOOK_MAINTENANCE"
+MAINTENANCE_WINDOW = "all-git-stopped"
 # Lefthook 2.3.3 Linux/mise template with the two identical executable paths
 # and the final hook name substituted. Match no other shell fragments.
 STOCK = "98368b7a6b6962c6d95bc2c3c737f09864b55757727c4125a1ccadea769e9e44"
+# Only filesystem types verified for same-directory atomic hook replacement.
+LOCAL_HOOK_FILESYSTEMS = {
+    0xEF53: "ext4-family",
+    0x01021994: "tmpfs",
+}
 
 
 MAX_WRAPPER_BYTES = 128 * 1024
 SNAPSHOT_MARKER = ".devbase-snapshot.json"
 
 
-def _stock_data(path: Path, data: bytes) -> bool:
+def _stock_data(path: Path, data: bytes, *, trusted_binary: bytes | None = None) -> bool:
     binaries = re.findall(
         rb"/[a-zA-Z0-9_./+-]+/installs/(?:aqua-evilmartians-)?lefthook/"
         rb"2\.3\.3/lefthook_2\.3\.3_Linux_x86_64",
         data,
     )
     if len(binaries) != 2 or binaries[0] != binaries[1] or b"/../" in binaries[0]:
+        return False
+    if trusted_binary is not None and binaries[0] != trusted_binary:
         return False
     trailer = b'call_lefthook run "' + path.name.encode() + b'" "$@"\n'
     if not data.endswith(trailer):
@@ -40,7 +51,7 @@ def _stock_data(path: Path, data: bytes) -> bool:
     return hashlib.sha256(normalized + b'call_lefthook run "HOOK" "$@"\n').hexdigest() == STOCK
 
 
-def _stock(path: Path) -> bool:
+def _stock(path: Path, *, trusted_binary: bytes | None = None) -> bool:
     if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
         return False
     try:
@@ -49,7 +60,7 @@ def _stock(path: Path) -> bool:
         data = path.read_bytes()
     except OSError:
         return False
-    return _stock_data(path, data)
+    return _stock_data(path, data, trusted_binary=trusted_binary)
 
 
 def _wrapper(name: str) -> bytes:
@@ -758,7 +769,7 @@ def _shared_compatibility(
         raise ValueError(f"Cannot determine expected hook groups for {project}")
     _check_extra_known_wrappers(hooks, expected)
     if mode is not None:
-        _migration_old(hooks, expected, mode)
+        _migration_old(hooks, expected, mode, project)
     return expected
 
 
@@ -771,9 +782,86 @@ def _acquire_lock(common: Path) -> Path:
     return lock
 
 
-def _migration_candidate(path: Path) -> bool:
-    """Only a reviewed stock wrapper may be moved during setup."""
+def _trusted_lefthook_binary(project: Path) -> bytes:
+    try:
+        found = shutil.which("lefthook", path=_anchored_path(project))
+        if not found:
+            raise ValueError("lefthook is not available on the anchored PATH")
+        binary = Path(found).resolve(strict=True)
+        if not re.fullmatch(
+            r"/[a-zA-Z0-9_./+-]+/installs/(?:aqua-evilmartians-)?lefthook/"
+            r"2\.3\.3/lefthook_2\.3\.3_Linux_x86_64",
+            str(binary),
+        ):
+            raise ValueError(f"resolved binary is not pinned Lefthook 2.3.3 Linux x86-64: {binary}")
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise ValueError(f"trusted Lefthook binary is missing or not executable: {binary}")
+        result = subprocess.run(
+            [str(binary), "version"],
+            cwd=project,
+            env=_git_env(project),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"Cannot verify trusted pinned Lefthook 2.3.3 binary path for stock migration: {exc}; "
+            "preserve the current hooks for owner review"
+        ) from None
+    if result.returncode or result.stdout.strip() != "2.3.3":
+        raise ValueError(
+            "Cannot verify trusted pinned Lefthook 2.3.3 binary path for stock migration: "
+            f"unexpected version {result.stdout.strip()!r}; preserve the current hooks for owner review"
+        )
+    return os.fsencode(str(binary))
+
+
+def _filesystem_magic(descriptor: int) -> int:
+    libc = ctypes.CDLL(None, use_errno=True)
+    fstatfs = libc.fstatfs
+    fstatfs.argtypes = [ctypes.c_int, ctypes.c_void_p]
+    fstatfs.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(256)
+    if fstatfs(descriptor, ctypes.byref(buffer)) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    return int(ctypes.c_long.from_buffer(buffer).value)
+
+
+def _require_supported_hooks_filesystem(hooks: Path) -> None:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(hooks, flags)
+    except OSError as exc:
+        raise ValueError(
+            f"Cannot inspect filesystem for Git hooks {hooks}: {exc}; preserve it for owner review"
+        ) from None
+    try:
+        magic = _filesystem_magic(descriptor)
+    except (AttributeError, OSError) as exc:
+        raise ValueError(
+            f"Cannot inspect filesystem for Git hooks {hooks}: {exc}; preserve it for owner review"
+        ) from None
+    finally:
+        os.close(descriptor)
+    if magic not in LOCAL_HOOK_FILESYSTEMS:
+        raise ValueError(
+            f"Refusing hook migration on unverified filesystem for {hooks}: f_type {magic:#x}; "
+            "supported only tested local ext4-family and tmpfs; preserve the current hooks for owner review"
+        )
+
+
+def _migration_candidate(path: Path, project: Path) -> bool:
+    """Only an exact trusted stock wrapper may be replaced during setup."""
     if _stock(path):
+        _require_supported_replacement()
+        trusted = _trusted_lefthook_binary(project)
+        if not _stock(path, trusted_binary=trusted):
+            raise ValueError(
+                f"Stock Lefthook wrapper {path} does not reference the verified pinned Lefthook "
+                "2.3.3 binary path; preserve it for owner review and use an independent clone"
+            )
         return True
     if path.exists() or path.is_symlink():
         try:
@@ -786,21 +874,211 @@ def _migration_candidate(path: Path) -> bool:
     return False
 
 
-def _migration_old(hooks: Path, names: list[str], mode: str) -> list[Path]:
+def _migration_old(hooks: Path, names: list[str], mode: str, project: Path) -> list[Path]:
     old = []
     for name in names:
         path = hooks / name
-        if _migration_candidate(path):
+        if _migration_candidate(path, project):
             old.append(path)
     if old and mode not in ("preview", "approve"):
         raise ValueError(
             f"Stock Lefthook wrapper {old[0]}; review with {MIGRATION}=preview task dev:setup"
         )
+    if old and mode == "approve" and os.environ.get(MAINTENANCE) != MAINTENANCE_WINDOW:
+        raise ValueError(
+            "Replacing active Git hooks requires a confirmed maintenance window: stop all Git "
+            "operations in every affected worktree, then run "
+            f"{MIGRATION}=approve {MAINTENANCE}={MAINTENANCE_WINDOW} task dev:setup"
+        )
     return old
 
 
-def _install(hooks: Path, names: list[str], mode: str) -> None:
-    old = _migration_old(hooks, names, mode)
+def _require_supported_replacement() -> None:
+    if sys.platform != "linux":
+        platform = sys.platform
+    elif os.uname().machine != "x86_64":
+        platform = f"{sys.platform} {os.uname().machine}"
+    else:
+        return
+    raise ValueError(
+        f"Continuous Git hook migration requires tested Linux x86-64 atomic replacement on "
+        f"{platform}; preserve the current hooks for owner review"
+    )
+
+
+def _require_owned_hooks_directory(hooks: Path) -> None:
+    try:
+        info = hooks.lstat()
+    except OSError as exc:
+        raise ValueError(
+            f"Unsafe Git hooks directory {hooks}: {exc}; preserve it for owner review"
+        ) from None
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) & 0o022
+    ):
+        raise ValueError(
+            f"Unsafe Git hooks directory {hooks}: expected a real directory owned by the current "
+            "user and not writable by group or other users; preserve it for owner review"
+        )
+
+
+def _hook_identity(info: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_mode,
+        info.st_uid,
+        info.st_nlink,
+    )
+
+
+def _read_owned_hook_file(path: Path, *, executable: bool) -> tuple[bytes, int, tuple[int, ...]]:
+    try:
+        before = path.lstat()
+        if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+            raise ValueError(
+                f"Unsafe Git hook {path}: expected a regular file, not a link or directory"
+            )
+        if before.st_uid != os.geteuid():
+            raise ValueError(f"Unsafe Git hook {path}: owner differs from the current user")
+        if before.st_nlink != 1:
+            raise ValueError(f"Unsafe Git hook {path}: expected exactly one hard link")
+        mode = stat.S_IMODE(before.st_mode)
+        if mode & 0o022:
+            raise ValueError(f"Unsafe Git hook {path}: group or other users can write the file")
+        if executable and not mode & stat.S_IXUSR:
+            raise ValueError(f"Unsafe Git hook {path}: expected an owner-executable file")
+        if before.st_size > MAX_WRAPPER_BYTES:
+            raise ValueError(
+                f"Unsafe Git hook {path}: file is larger than {MAX_WRAPPER_BYTES} bytes"
+            )
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        try:
+            opened = os.fstat(descriptor)
+            if _hook_identity(opened) != _hook_identity(before):
+                raise ValueError(
+                    f"Hook changed while reading: {path}; preserve it for owner review"
+                )
+            chunks = []
+            size = 0
+            while chunk := os.read(descriptor, 64 * 1024):
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_WRAPPER_BYTES:
+                    raise ValueError(
+                        f"Unsafe Git hook {path}: file grew beyond {MAX_WRAPPER_BYTES} bytes"
+                    )
+            after = os.fstat(descriptor)
+            current = path.lstat()
+        finally:
+            os.close(descriptor)
+    except OSError as exc:
+        raise ValueError(
+            f"Cannot inspect Git hook {path}: {exc}; preserve it for owner review"
+        ) from None
+    if _hook_identity(opened) != _hook_identity(after) or _hook_identity(after) != _hook_identity(
+        current
+    ):
+        raise ValueError(f"Hook changed while reading: {path}; preserve it for owner review")
+    return b"".join(chunks), mode, _hook_identity(after)
+
+
+def _read_owned_stock_hook(path: Path, project: Path) -> tuple[bytes, int, tuple[int, ...]]:
+    data, mode, identity = _read_owned_hook_file(path, executable=True)
+    trusted = _trusted_lefthook_binary(project)
+    if not _stock_data(path, data, trusted_binary=trusted):
+        raise ValueError(
+            f"Hook changed during migration or references unverified Lefthook path: {path}; "
+            "preserve it for owner review"
+        )
+    return data, mode, identity
+
+
+def _finish_file(descriptor: int, data: bytes, mode: int) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(descriptor, view)
+        view = view[written:]
+    os.fchmod(descriptor, mode)
+    os.fsync(descriptor)
+
+
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _backup_stock_hook(backup: Path, path: Path, data: bytes, mode: int) -> None:
+    saved = backup / path.name
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(saved, flags, 0o600)
+    try:
+        _finish_file(descriptor, data, mode)
+    finally:
+        os.close(descriptor)
+    saved_data, saved_mode, _ = _read_owned_hook_file(saved, executable=bool(mode & stat.S_IXUSR))
+    if saved_data != data or saved_mode != mode:
+        raise ValueError(f"Backup verification failed for {saved}; original hook remains at {path}")
+    _fsync_directory(backup)
+
+
+def _verify_unchanged(
+    path: Path, old_data: bytes, old_mode: int, old_identity: tuple[int, ...]
+) -> None:
+    data, mode, identity = _read_owned_hook_file(path, executable=True)
+    if data != old_data or mode != old_mode or identity != old_identity:
+        raise ValueError(
+            f"Hook changed during migration: {path}; preserve it and its backup for owner review"
+        )
+
+
+def _atomic_replace_hook(
+    path: Path,
+    expected: bytes,
+    old_data: bytes,
+    old_mode: int,
+    old_identity: tuple[int, ...],
+) -> None:
+    _require_supported_replacement()
+    _require_supported_hooks_filesystem(path.parent)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".devbase-hook-", dir=path.parent)
+    temporary = Path(temporary_name)
+    switched = False
+    try:
+        try:
+            _finish_file(descriptor, expected, 0o755)
+        finally:
+            os.close(descriptor)
+        prepared, prepared_mode, _ = _read_owned_hook_file(temporary, executable=True)
+        if prepared != expected or prepared_mode != 0o755:
+            raise ValueError(f"Prepared Git hook verification failed for {path}")
+        _verify_unchanged(path, old_data, old_mode, old_identity)
+        os.replace(temporary, path)
+        switched = True
+        _fsync_directory(path.parent)
+        _check_file(path, expected, install=False, executable=True)
+    finally:
+        if not switched:
+            with suppress(FileNotFoundError):
+                temporary.unlink()
+
+
+def _install(
+    hooks: Path,
+    names: list[str],
+    mode: str,
+    project: Path,
+    state: dict[str, bool],
+) -> None:
+    old = _migration_old(hooks, names, mode, project)
     if mode == "preview":
         for name in names:
             path = hooks / name
@@ -808,15 +1086,27 @@ def _install(hooks: Path, names: list[str], mode: str) -> None:
             print(f"{action} {path}")
         return
     if old:
+        _require_supported_replacement()
+        _require_supported_hooks_filesystem(hooks)
+        _require_owned_hooks_directory(hooks)
+        records = [(path, *_read_owned_stock_hook(path, project)) for path in old]
         backup = Path(tempfile.mkdtemp(dir=hooks, prefix="devbase-previous-"))
+        state["started"] = True
+        try:
+            backup_info = backup.lstat()
+        except OSError as exc:
+            raise ValueError(f"Cannot inspect Git hook backup {backup}: {exc}") from None
+        if (
+            not stat.S_ISDIR(backup_info.st_mode)
+            or backup_info.st_uid != os.geteuid()
+            or stat.S_IMODE(backup_info.st_mode) & 0o077
+        ):
+            raise ValueError(f"Unsafe Git hook backup directory: {backup}")
+        for path, data, old_mode, _ in records:
+            _backup_stock_hook(backup, path, data, old_mode)
         print(f"Previous Git hooks: {backup}")
-        for path in old:
-            saved = path.rename(backup / path.name)
-            if not _stock(saved):
-                with suppress(FileExistsError):
-                    os.link(saved, path, follow_symlinks=False)
-                raise ValueError(f"Hook changed during migration: {path}; review {backup}")
-            _check_file(path, _wrapper(path.name), install=True, executable=True)
+        for path, data, old_mode, identity in records:
+            _atomic_replace_hook(path, _wrapper(path.name), data, old_mode, identity)
     for name in names:
         _check_file(hooks / name, _wrapper(name), install=True, executable=True)
 
@@ -825,10 +1115,12 @@ def _setup(project: Path, common: Path, hooks: Path, source: Path, ref: str) -> 
     mode = os.environ.get(MIGRATION, "")
     if mode not in ("", "preview", "approve"):
         raise ValueError(f"Expected {MIGRATION}=preview or approve")
-    _migration_candidate(hooks / "pre-commit")
+    _migration_candidate(hooks / "pre-commit", project)
     _siblings(project)
     _shared_compatibility(project, common, hooks, source, ref, mode=mode)
     lock = _acquire_lock(common)
+    state = {"started": False}
+    retain_lock = False
     try:
         _siblings(project)
         _shared_compatibility(project, common, hooks, source, ref, mode=mode)
@@ -839,9 +1131,23 @@ def _setup(project: Path, common: Path, hooks: Path, source: Path, ref: str) -> 
             hooks,
             _launcher(project, ref, forbidden_excludes=forbidden_excludes)[2],
             mode,
+            project,
+            state,
         )
+    except BaseException as exc:
+        if state["started"]:
+            retain_lock = True
+            raise ValueError(
+                f"Hook migration failed after backups or replacements began: {exc}. "
+                f"The setup lock is retained at {lock}. Have every worktree owner verify that no "
+                "hook installer or Git operation is active, inspect hook paths and preserved "
+                "backups, then remove the empty lock explicitly and repeat "
+                f"{MIGRATION}=approve {MAINTENANCE}={MAINTENANCE_WINDOW} task dev:setup"
+            ) from exc
+        raise
     finally:
-        lock.rmdir()
+        if not retain_lock:
+            lock.rmdir()
 
 
 def _git(project: Path, *args: str) -> bytes:

@@ -56,7 +56,7 @@ exist, and never create artifacts that belong to another reviewed change.
    sync explicitly and then run setup. Stop on conflicting hooks or shared checkouts and preserve local work.
    Verify executable `pre-commit` and configured `commit-msg` and `pre-push` with `task --offline dev:hook-check`.
    Follow `docs/en/how-to/update-base.md` in DevBase for stock wrappers.
-   Require explicit owner approval before migration in a shared Git directory.
+   Require explicit owner approval and a stopped-Git maintenance window before migration in a shared Git directory.
    Use `task --offline dev:check` to detect drift, stale content or outdated provenance without writes.
 5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
    check declared by a selected component in `stacks/<profile>/checks.toml` is available as
@@ -101,10 +101,17 @@ including setup previews. Never update a consumer from the DevBase checkout.
    A fresh clone restoring the recorded revision
    uses `task dev:setup` alone. Setup does not select an update.
 4. **Install safely.** Only on compatible trees, run `DEVBASE_HOOK_MIGRATION=preview task dev:setup`
-   in each. Preview can populate caches. For reviewed stock migration, stop Git activity and obtain
-   all owners' approval before `DEVBASE_HOOK_MIGRATION=approve task dev:setup` once. Retain the backup.
-   Otherwise use ordinary `task dev:setup` for missing or current wrappers. Verify each tree with
-   `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline dev:gates`.
+   in each. Preview can populate caches. For reviewed stock migration, stop all Git operations in every
+   affected worktree, obtain all owners' approval and confirm that maintenance window before
+   `DEVBASE_HOOK_MIGRATION=approve DEVBASE_HOOK_MAINTENANCE=all-git-stopped task dev:setup` once. Migration
+   requires an exact pinned Lefthook 2.3.3 stock wrapper with the independently verified binary path, owner-owned
+   hooks and executable files without group/other write, and a tested Linux x86-64 ext4-family or tmpfs hooks
+   directory. It verifies backups and switches one path atomically at a time without promising a whole-set transition.
+   Retain every backup. After interruption, owners verify that no installer or Git operation is active and remove the
+   empty `.git/devbase-setup.lock` explicitly before repeating; a started failure retains that lock while preflight
+   refusal before backup leaves no new lock. Otherwise use
+   ordinary `task dev:setup` for missing or current wrappers without the maintenance confirmation. Verify each
+   tree with `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline dev:gates`.
 5. **Reproduce targeted regressions.** Compare old and new results on identical inputs. In disposable
    clones test both partial staging directions, alternate indexes, project jobs, hook arguments, stdin
    and a failing push job with aligned HEAD. Check selected schema exclusions, per-lock license evidence

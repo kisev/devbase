@@ -1,9 +1,13 @@
 """Exercise the native Lefthook 2.3.3 cache and the installed Git entrypoint."""
 
+import errno
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,9 +23,60 @@ ENTRY = (
 )
 
 
+def _filesystem_magic_for(path: Path) -> int:
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        return devbase_hooks._filesystem_magic(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _native_migration_candidates() -> list[Path]:
+    candidates = []
+    for raw in (
+        os.environ.get("TMPDIR"),
+        tempfile.gettempdir(),
+        "/tmp",
+        "/var/tmp",
+        "/dev/shm",
+    ):
+        if raw:
+            path = Path(raw)
+            if path.is_absolute() and path not in candidates:
+                candidates.append(path)
+    return candidates
+
+
+def _select_native_migration_base(
+    candidates: list[Path] | None = None,
+    *,
+    magic_for=_filesystem_magic_for,
+    access=os.access,
+) -> Path | None:
+    for base in candidates if candidates is not None else _native_migration_candidates():
+        try:
+            if not base.is_dir() or not access(base, os.W_OK | os.X_OK):
+                continue
+            if magic_for(base) not in devbase_hooks.LOCAL_HOOK_FILESYSTEMS:
+                continue
+            with tempfile.TemporaryDirectory(prefix="devbase-probe-", dir=base) as temporary:
+                probe = Path(temporary) / "probe"
+                probe.write_bytes(b"#!/bin/sh\nexit 0\n")
+                probe.chmod(0o755)
+                if not access(probe, os.X_OK):
+                    continue
+            return base
+        except OSError:
+            continue
+    return None
+
+
 class RuntimeHooks(unittest.TestCase):
     def setUp(self) -> None:
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.init_home()
+
+    def init_home(self, base: Path | None = None) -> None:
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=base)))
         self.project = self.home / "project"
         self.project.mkdir()
         self.trace = self.home / "trace"
@@ -48,6 +103,15 @@ class RuntimeHooks(unittest.TestCase):
         self.entry.write_text(ENTRY)
         self.hook = self.project / ".git/hooks/pre-commit"
         self.launcher = self.project / ".git/info/lefthook-remotes/devbase-main/remote/lefthook.yml"
+
+    def require_native_migration_home(self) -> None:
+        base = _select_native_migration_base()
+        if base is None:
+            self.skipTest(
+                "No supported local filesystem with executable private files is available "
+                "for a native stock replacement probe"
+            )
+        self.init_home(base)
 
     def call(self, *args: str, fail: bool = False, cwd: Path | None = None) -> str:
         result = subprocess.run(
@@ -447,7 +511,12 @@ sys.exit(event["code"])
                 self.assertEqual([event["entry"] for event in events], expected_entries)
 
     def test_shared_stock_migration(self) -> None:
-        self.setup_consumer(clone=True)
+        self.require_native_migration_home()
+        previous_umask = os.umask(0o022)
+        try:
+            self.setup_consumer(clone=True)
+        finally:
+            os.umask(previous_umask)
         self.call("git", "add", ".")
         self.call("git", "commit", "-qm", "test: shared project")
         linked = self.home / "linked"
@@ -517,7 +586,11 @@ sys.exit(event["code"])
             self.assertEqual(self.setup_task().count("migrate "), 3)
             self.assertEqual(self.setup_task(cwd=linked).count("migrate "), 3)
         self.assertEqual(originals, [p.read_bytes() for p in paths])
-        with patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="approve"):
+        with patch.dict(
+            os.environ,
+            DEVBASE_HOOK_MIGRATION="approve",
+            DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+        ):
             sibling = linked / "taskfile.yml"
             sibling.unlink()
             for current in (self.project, linked):
@@ -555,6 +628,482 @@ sys.exit(event["code"])
             self.call("git", "commit", "--allow-empty", "-qm", "test: ready", cwd=project)
             self.call("git", "hook", "run", "pre-push", "--", "fixture", "remote", cwd=project)
             self.assertTrue((project / "calls").read_text().endswith("fixture remote\nverify\n"))
+
+    def stock_hooks_fixture(self) -> tuple[list[Path], list[bytes], list[int]]:
+        previous_umask = os.umask(0o022)
+        try:
+            self.setup_consumer(clone=True)
+        finally:
+            os.umask(previous_umask)
+        legacy = self.home / "legacy-migration"
+        self.call("git", "init", "-q", str(legacy))
+        names = ("pre-commit", "commit-msg", "pre-push")
+        (legacy / "lefthook.yml").write_text(
+            "".join(f"{name}:\n  jobs:\n    - run: echo ok\n" for name in names)
+        )
+        self.call("lefthook", "install", cwd=legacy)
+        paths = [self.hook.with_name(name) for name in names]
+        for path in paths:
+            shutil.copy2(legacy / ".git/hooks" / path.name, path)
+        self.assertFalse(stat.S_IMODE(self.hook.parent.stat().st_mode) & 0o022)
+        modes = [stat.S_IMODE(path.stat().st_mode) for path in paths]
+        self.assertTrue(all(not mode & 0o022 for mode in modes))
+        return paths, [path.read_bytes() for path in paths], modes
+
+    def restore_stock_hooks(
+        self, paths: list[Path], originals: list[bytes], modes: list[int]
+    ) -> None:
+        hooks = paths[0].parent
+        for path, data, mode in zip(paths, originals, modes, strict=True):
+            if path.exists() or path.is_symlink():
+                path.unlink()
+            path.write_bytes(data)
+            path.chmod(mode)
+        for backup in hooks.glob("devbase-previous-*"):
+            shutil.rmtree(backup)
+        for temporary in hooks.glob(".devbase-hook-*"):
+            temporary.unlink()
+        lock = hooks.parent / "devbase-setup.lock"
+        if lock.exists():
+            lock.rmdir()
+
+    def assert_hook_backup(
+        self,
+        backup: Path,
+        paths: list[Path],
+        originals: list[bytes],
+        modes: list[int],
+    ) -> None:
+        for path, data, mode in zip(paths, originals, modes, strict=True):
+            saved = backup / path.name
+            self.assertTrue(saved.is_file(), saved)
+            self.assertFalse(saved.is_symlink())
+            self.assertEqual(saved.read_bytes(), data)
+            self.assertEqual(stat.S_IMODE(saved.stat().st_mode), mode)
+
+    def crash_migration(
+        self, point: str, index: int, marker: Path
+    ) -> subprocess.CompletedProcess[str]:
+        code = """
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from scripts import devbase_hooks as hooks
+
+project = Path(sys.argv[2])
+point = sys.argv[3]
+target_index = int(sys.argv[4])
+marker = Path(sys.argv[5])
+managed = {"pre-commit", "commit-msg", "pre-push"}
+real_replace = os.replace
+calls = 0
+
+def replacing(source, destination):
+    global calls
+    if Path(destination).name in managed:
+        calls += 1
+        with marker.open("a", encoding="utf-8") as stream:
+            stream.write(Path(destination).name + "\\n")
+        if calls == target_index:
+            if point == "before":
+                os._exit(79)
+            real_replace(source, destination)
+            os._exit(79)
+    return real_replace(source, destination)
+
+os.replace = replacing
+hooks.run("install", project, Path(sys.argv[1]), "main", "")
+"""
+        marker.unlink(missing_ok=True)
+        env = os.environ.copy()
+        env.update(
+            DEVBASE_HOOK_MIGRATION="approve",
+            DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+        )
+        return subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                code,
+                str(ROOT),
+                str(self.project),
+                point,
+                str(index),
+                str(marker),
+            ],
+            cwd=self.project,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_interrupted_migration_preserves_active_hooks_and_retries(self) -> None:
+        self.require_native_migration_home()
+        paths, originals, modes = self.stock_hooks_fixture()
+        hooks = self.hook.parent
+        lock = self.project / ".git/devbase-setup.lock"
+        marker = self.home / "migration-switches"
+        seen = set()
+        for point in ("before", "after"):
+            for index in (1, 2, 3):
+                with self.subTest(point=point, index=index):
+                    self.restore_stock_hooks(paths, originals, modes)
+                    result = self.crash_migration(point, index, marker)
+                    self.assertEqual(result.returncode, 79, result.stdout + result.stderr)
+                    calls = marker.read_text().splitlines()
+                    self.assertEqual(len(calls), index)
+                    seen.add(calls[-1])
+                    switched = set(calls[:-1])
+                    if point == "after":
+                        switched.add(calls[-1])
+                    self.assertTrue(lock.is_dir())
+                    for path, old_data in zip(paths, originals, strict=True):
+                        self.assertTrue(path.is_file(), path)
+                        self.assertFalse(path.is_symlink())
+                        self.assertTrue(os.access(path, os.X_OK), path)
+                        expected = (
+                            devbase_hooks._wrapper(path.name) if path.name in switched else old_data
+                        )
+                        self.assertEqual(path.read_bytes(), expected)
+                    backups = list(hooks.glob("devbase-previous-*"))
+                    self.assertEqual(len(backups), 1)
+                    self.assert_hook_backup(backups[0], paths, originals, modes)
+                    snapshot = [(p.read_bytes(), p.stat().st_mode) for p in paths]
+                    with (
+                        patch.dict(
+                            os.environ,
+                            DEVBASE_HOOK_MIGRATION="approve",
+                            DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+                        ),
+                        self.assertRaisesRegex(ValueError, "Review concurrent hook installation"),
+                    ):
+                        self.install()
+                    self.assertEqual(snapshot, [(p.read_bytes(), p.stat().st_mode) for p in paths])
+                    self.assertEqual(backups, list(hooks.glob("devbase-previous-*")))
+                    lock.rmdir()
+                    with patch.dict(
+                        os.environ,
+                        DEVBASE_HOOK_MIGRATION="approve",
+                        DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+                    ):
+                        self.install()
+                    for path in paths:
+                        self.assertFalse(path.is_symlink())
+                        self.assertEqual(path.read_bytes(), devbase_hooks._wrapper(path.name))
+                        self.assertTrue(os.access(path, os.X_OK))
+                    self.assert_hook_backup(backups[0], paths, originals, modes)
+                    with patch.dict(
+                        os.environ, DEVBASE_HOOK_MIGRATION="", DEVBASE_HOOK_MAINTENANCE=""
+                    ):
+                        self.install()
+                    for path in paths:
+                        self.assertEqual(path.read_bytes(), devbase_hooks._wrapper(path.name))
+        self.assertEqual(seen, {"pre-commit", "commit-msg", "pre-push"})
+
+    def test_started_migration_exception_retains_lock_until_owner_review(self) -> None:
+        self.require_native_migration_home()
+        paths, originals, modes = self.stock_hooks_fixture()
+        hooks = self.hook.parent
+        lock = self.project / ".git/devbase-setup.lock"
+        real_replace = os.replace
+        calls = 0
+
+        def fail_second(source, destination):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError(errno.EIO, "simulated input/output error")
+            return real_replace(source, destination)
+
+        with (
+            patch.object(devbase_hooks.os, "replace", side_effect=fail_second),
+            patch.dict(
+                os.environ,
+                DEVBASE_HOOK_MIGRATION="approve",
+                DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+            ),
+            self.assertRaisesRegex(ValueError, "setup lock is retained") as error,
+        ):
+            self.install()
+        self.assertEqual(calls, 2)
+        self.assertIn(str(lock), str(error.exception))
+        self.assertIn("verify that no hook installer", str(error.exception))
+        self.assertTrue(lock.is_dir())
+        self.assertEqual(
+            [path.read_bytes() for path in paths],
+            [devbase_hooks._wrapper("pre-commit"), originals[1], originals[2]],
+        )
+        self.assertTrue(all(os.access(path, os.X_OK) for path in paths))
+        self.assertFalse(list(hooks.glob(".devbase-hook-*")))
+        backups = list(hooks.glob("devbase-previous-*"))
+        self.assertEqual(len(backups), 1)
+        self.assert_hook_backup(backups[0], paths, originals, modes)
+        snapshot = [(path.read_bytes(), path.stat().st_mode) for path in paths]
+        with (
+            patch.dict(
+                os.environ,
+                DEVBASE_HOOK_MIGRATION="approve",
+                DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+            ),
+            self.assertRaisesRegex(ValueError, "Review concurrent hook installation"),
+        ):
+            self.install()
+        self.assertEqual(snapshot, [(path.read_bytes(), path.stat().st_mode) for path in paths])
+        self.assertEqual(backups, list(hooks.glob("devbase-previous-*")))
+        self.assertTrue(lock.is_dir())
+        lock.rmdir()
+        with patch.dict(
+            os.environ,
+            DEVBASE_HOOK_MIGRATION="approve",
+            DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+        ):
+            self.install()
+        self.assertFalse(lock.exists())
+        self.assert_hook_backup(backups[0], paths, originals, modes)
+        for path in paths:
+            self.assertEqual(path.read_bytes(), devbase_hooks._wrapper(path.name))
+            self.assertTrue(os.access(path, os.X_OK))
+
+    def test_migration_refuses_unverified_trusted_stock_binary_path(self) -> None:
+        paths, _, modes = self.stock_hooks_fixture()
+        hooks = self.hook.parent
+        lock = self.project / ".git/devbase-setup.lock"
+        commit_msg = paths[1]
+        original = commit_msg.read_bytes()
+        binaries = re.findall(
+            rb"/[a-zA-Z0-9_./+-]+/installs/(?:aqua-evilmartians-)?lefthook/"
+            rb"2\.3\.3/lefthook_2\.3\.3_Linux_x86_64",
+            original,
+        )
+        self.assertEqual(len(binaries), 2)
+        self.assertEqual(binaries[0], binaries[1])
+        custom = b"/owner-custom/installs/lefthook/2.3.3/lefthook_2.3.3_Linux_x86_64"
+        changed = original.replace(binaries[0], custom)
+        self.assertNotEqual(changed, original)
+        commit_msg.write_bytes(changed)
+        commit_msg.chmod(modes[1])
+        self.assertTrue(devbase_hooks._stock_data(commit_msg, changed))
+        snapshot = [(path.read_bytes(), path.stat().st_mode) for path in paths]
+        with (
+            patch.dict(
+                os.environ,
+                DEVBASE_HOOK_MIGRATION="approve",
+                DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+            ),
+            self.assertRaisesRegex(
+                ValueError, "does not reference the verified pinned Lefthook 2.3.3 binary path"
+            ) as error,
+        ):
+            self.install()
+        self.assertIn(str(commit_msg), str(error.exception))
+        self.assertEqual(snapshot, [(path.read_bytes(), path.stat().st_mode) for path in paths])
+        self.assertFalse(list(hooks.glob("devbase-previous-*")))
+        self.assertFalse(lock.exists())
+
+    def test_filesystem_magic_allowlist_is_deterministic(self) -> None:
+        hooks = self.hook.parent
+        for magic in devbase_hooks.LOCAL_HOOK_FILESYSTEMS:
+            with (
+                self.subTest(allowed_magic=hex(magic)),
+                patch.object(devbase_hooks, "_filesystem_magic", return_value=magic),
+            ):
+                devbase_hooks._require_supported_hooks_filesystem(hooks)
+        for magic in (0x6969, 0xFF534D42, 0x65735546, 0x794C7630, 0x12345678):
+            with (
+                self.subTest(refused_magic=hex(magic)),
+                patch.object(devbase_hooks, "_filesystem_magic", return_value=magic),
+                self.assertRaisesRegex(
+                    ValueError, re.escape(f"unverified filesystem for {hooks}: f_type {magic:#x}")
+                ),
+            ):
+                devbase_hooks._require_supported_hooks_filesystem(hooks)
+
+    def test_native_migration_base_rejects_overlay_and_noexec_tmpfs(self) -> None:
+        overlay = self.home / "overlay"
+        noexec = self.home / "noexec-tmpfs"
+        fallback = self.home / "fallback"
+        for path in (overlay, noexec, fallback):
+            path.mkdir()
+        noexec_root = noexec.resolve()
+
+        def magic(path: Path) -> int:
+            if path == overlay:
+                return 0x794C7630
+            if path in (noexec, fallback):
+                return 0x01021994
+            return 0x12345678
+
+        def access(path: Path, mode: int) -> bool:
+            candidate = Path(path)
+            if mode == os.X_OK and candidate.name == "probe":
+                return not candidate.resolve().is_relative_to(noexec_root)
+            return True
+
+        self.assertIsNone(
+            _select_native_migration_base([overlay, noexec], magic_for=magic, access=access)
+        )
+        self.assertEqual(
+            _select_native_migration_base(
+                [overlay, noexec, fallback], magic_for=magic, access=access
+            ),
+            fallback,
+        )
+
+    def test_replacement_uses_an_available_supported_filesystem(self) -> None:
+        self.require_native_migration_home()
+        hooks = self.home / "replacement-hooks"
+        hooks.mkdir()
+        hooks.chmod(0o755)
+        devbase_hooks._require_supported_hooks_filesystem(hooks)
+        hook = hooks / "pre-commit"
+        hook.write_bytes(b"#!/bin/sh\nexit 0\n")
+        hook.chmod(0o755)
+        data, mode, identity = devbase_hooks._read_owned_hook_file(hook, executable=True)
+        expected = b"#!/bin/sh\nexit 1\n"
+        devbase_hooks._atomic_replace_hook(hook, expected, data, mode, identity)
+        self.assertEqual(hook.read_bytes(), expected)
+        self.assertTrue(stat.S_IMODE(hook.stat().st_mode) & stat.S_IXUSR)
+
+    def test_migration_refuses_without_confirmation_ownership_lock_or_platform(self) -> None:
+        paths, originals, modes = self.stock_hooks_fixture()
+        hooks = self.hook.parent
+        lock = self.project / ".git/devbase-setup.lock"
+
+        def assert_unchanged() -> None:
+            for path, data, mode in zip(paths, originals, modes, strict=True):
+                self.assertFalse(path.is_symlink())
+                self.assertEqual(path.read_bytes(), data)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+            self.assertFalse(list(hooks.glob("devbase-previous-*")))
+            self.assertFalse(lock.exists())
+
+        with (
+            patch.dict(os.environ, DEVBASE_HOOK_MIGRATION="approve", DEVBASE_HOOK_MAINTENANCE=""),
+            self.assertRaisesRegex(ValueError, "confirmed maintenance window"),
+        ):
+            self.install()
+        assert_unchanged()
+        with (
+            patch.dict(
+                os.environ,
+                DEVBASE_HOOK_MIGRATION="approve",
+                DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+            ),
+            patch.object(devbase_hooks, "_filesystem_magic", return_value=0xEF53),
+        ):
+            lock.mkdir()
+            with self.assertRaisesRegex(ValueError, "Review concurrent hook installation"):
+                self.install()
+            lock.rmdir()
+            assert_unchanged()
+            hooks_mode = stat.S_IMODE(hooks.stat().st_mode)
+            for mask in (0o020, 0o002):
+                with self.subTest(directory_mask=oct(mask)):
+                    hooks.chmod(hooks_mode | mask)
+                    try:
+                        with self.assertRaisesRegex(ValueError, "Unsafe Git hooks directory"):
+                            self.install()
+                        self.assertFalse(lock.exists())
+                        self.assertFalse(list(hooks.glob("devbase-previous-*")))
+                    finally:
+                        hooks.chmod(hooks_mode)
+            commit_msg = paths[1]
+            for mask in (0o020, 0o002):
+                with self.subTest(file_mask=oct(mask)):
+                    commit_msg.chmod(modes[1] | mask)
+                    try:
+                        with self.assertRaisesRegex(ValueError, "group or other users can write"):
+                            self.install()
+                        self.assertFalse(lock.exists())
+                        self.assertEqual(commit_msg.read_bytes(), originals[1])
+                    finally:
+                        commit_msg.chmod(modes[1])
+            alias = commit_msg.with_name("commit-msg-alias")
+            os.link(commit_msg, alias)
+            try:
+                with self.assertRaisesRegex(ValueError, "exactly one hard link"):
+                    self.install()
+                self.assertFalse(lock.exists())
+                self.assertEqual(commit_msg.read_bytes(), originals[1])
+            finally:
+                alias.unlink()
+            for magic in (0x6969, 0xFF534D42, 0x65735546, 0x794C7630, 0x12345678):
+                with (
+                    self.subTest(filesystem_magic=hex(magic)),
+                    patch.object(devbase_hooks, "_filesystem_magic", return_value=magic),
+                    self.assertRaisesRegex(ValueError, "unverified filesystem"),
+                ):
+                    self.install()
+                assert_unchanged()
+            with (
+                patch.object(devbase_hooks.sys, "platform", "win32"),
+                self.assertRaisesRegex(ValueError, "requires tested Linux x86-64"),
+            ):
+                self.install()
+            assert_unchanged()
+            uname = type("Uname", (), {"machine": "aarch64"})()
+            with (
+                patch.object(devbase_hooks.sys, "platform", "linux"),
+                patch.object(devbase_hooks.os, "uname", return_value=uname),
+                self.assertRaisesRegex(ValueError, "requires tested Linux x86-64"),
+            ):
+                self.install()
+            assert_unchanged()
+
+    def test_missing_hook_publication_preserves_foreign_file(self) -> None:
+        commit_msg = self.hook.with_name("commit-msg")
+        if commit_msg.exists() or commit_msg.is_symlink():
+            commit_msg.unlink()
+        expected = devbase_hooks._wrapper("commit-msg")
+        real_link = os.link
+
+        def foreign_link(source, destination, *args, **kwargs):
+            foreign = Path(destination)
+            foreign.write_text("foreign first install\n")
+            foreign.chmod(0o755)
+            return real_link(source, destination, *args, **kwargs)
+
+        with (
+            patch.object(devbase_hooks.os, "link", side_effect=foreign_link),
+            self.assertRaisesRegex(ValueError, "Missing or conflicting"),
+        ):
+            devbase_hooks._check_file(commit_msg, expected, install=True, executable=True)
+        self.assertEqual(commit_msg.read_text(), "foreign first install\n")
+        self.assertEqual(stat.S_IMODE(commit_msg.stat().st_mode) & 0o111, 0o111)
+
+    def test_target_change_during_native_migration_preserves_foreign_file(self) -> None:
+        self.require_native_migration_home()
+        paths, originals, modes = self.stock_hooks_fixture()
+        hooks = self.hook.parent
+        commit_msg = paths[1]
+        real_backup = devbase_hooks._backup_stock_hook
+
+        def backup_then_change(backup, path, data, mode):
+            real_backup(backup, path, data, mode)
+            if path.name == "commit-msg":
+                path.write_text("foreign edit during migration\n")
+                path.chmod(0o755)
+
+        with (
+            patch.object(devbase_hooks, "_backup_stock_hook", side_effect=backup_then_change),
+            patch.dict(
+                os.environ,
+                DEVBASE_HOOK_MIGRATION="approve",
+                DEVBASE_HOOK_MAINTENANCE="all-git-stopped",
+            ),
+            self.assertRaisesRegex(ValueError, "Hook changed during migration"),
+        ):
+            self.install()
+        self.assertEqual(commit_msg.read_text(), "foreign edit during migration\n")
+        self.assertTrue(os.access(commit_msg, os.X_OK))
+        self.assertTrue((self.project / ".git/devbase-setup.lock").is_dir())
+        backups = list(hooks.glob("devbase-previous-*"))
+        self.assertEqual(len(backups), 1)
+        self.assert_hook_backup(backups[0], paths, originals, modes)
 
     def test_clone_dispatch_and_verify(self) -> None:
         runtime = self.setup_consumer(clone=True)

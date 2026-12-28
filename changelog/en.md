@@ -12,6 +12,14 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Active stock Git hook migration now verifies separate backups of each old wrapper's bytes and mode and atomically
+  replaces one tested Linux x86-64 path at a time after explicit maintenance-window confirmation, accepting only exact
+  stock bytes with the independently verified pinned Lefthook 2.3.3 binary path, owner-only write modes and a hooks
+  directory on verified local ext4-family or tmpfs storage. Interruption or a started failure retains the setup lock
+  and owner review steps while preflight refusal leaves no new lock, so every prior hook remains executable with exact
+  old or new bytes. Foreign files and backups are preserved, repeats require explicit owner lock removal, and DevBase
+  claims neither multi-file atomicity nor protection from arbitrary writers. See the
+  [update guide](../docs/en/how-to/update-base.md).
 - Shared hook inventory now anchors Git/Lefthook lookup to absolute paths of the initiating worktree, refuses
   ambient `LEFTHOOK_CONFIG`, mandatory-job `exclude_tags` suppression and duplicate actual Git directory/index
   neighbors, verifies staged snapshots through the private `_pre_commit` marker/index identity rather than copied

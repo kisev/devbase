@@ -959,6 +959,19 @@ The isolated local Git probe and regression tests are recorded in
 | `mise exec -- task pre-push` | 0 | 329.684 | 499 passed (unittest 315.100 s), 40 OpenSpec items |
 | `mise exec -- task full` | 0 | 328.611 | 499 passed (unittest 314.887 s), 40 OpenSpec items |
 
+## Active stock hook migration on 2026-12-28
+
+Measured on the working tree changes on top of `4d02e47` (not a commit), one strictly serial pass:
+`mise exec -- task pre-push` then `mise exec -- task full`. Both exited 0. Each ran 523 unittest tests
+with zero skipped (`394.851 s` and `400.787 s` of unittest time) and `openspec validate --all` with
+42 items. Targeted isolated-repository probes, real tmpfs/ext4 measurements and advisory verification are recorded in
+`openspec/changes/preserve-active-hook-migration/verification.md`.
+
+| Command | Exit | Seconds | Tests |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 410 | 523 passed, 0 skipped (unittest 394.851 s), 42 OpenSpec items |
+| `mise exec -- task full` | 0 | 416 | 523 passed, 0 skipped (unittest 400.787 s), 42 OpenSpec items |
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

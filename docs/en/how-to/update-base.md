@@ -145,16 +145,38 @@ x86-64 template with matching binary paths and hook name qualifies. Resolve cust
 wrappers and old remote checkouts with their owners. Use independent clones for incompatible worktrees. Never run
 the Lefthook installer over these hooks.
 
-After all owners approve, run the first command once. Run the second in every worktree:
+After all owners approve, stop all Git operations in every affected worktree and confirm with every owner that the
+maintenance window is in effect. This confirmation is required only when approval replaces active stock wrappers;
+preview and setup that only keeps or creates hooks do not require it. Run the first command once, then the second in
+every worktree:
 
 ```bash
-DEVBASE_HOOK_MIGRATION=approve task dev:setup
+DEVBASE_HOOK_MIGRATION=approve DEVBASE_HOOK_MAINTENANCE=all-git-stopped task dev:setup
 task --offline dev:hook-check
 ```
 
-Setup prints the private backup directory under Git hooks. Keep it until checks pass. To roll back,
-stop Git operations, review the current wrappers, restore the saved files with their modes and
-restore the matching project revision in every worktree. Preserve intervening edits separately.
+Before the first replacement Setup saves and verifies a separate copy of each old wrapper's bytes and mode under the
+printed private backup directory in Git hooks. Keep that directory and all later backups until checks pass. On tested
+Linux x86-64, replacement writes and verifies a complete wrapper in the same hooks directory and atomically replaces
+only one active path. It requires that the executable hook and hooks directory are owned by the current user and not
+writable by group or other users, a regular hook with one link, a hooks directory on verified local ext4-family or
+tmpfs storage, the existing setup lock and the confirmed window. A typical `umask 022` creates accepted `0755`
+modes; DevBase refuses broader modes without changing them. Only exact stock bytes containing the independently
+verified path of the trusted pinned Lefthook 2.3.3 binary are migratable; DevBase never executes the path from the
+candidate wrapper and preserves an unconfirmed or custom path with a refusal. Unknown, network, overlay or ambiguous
+filesystems, unsupported platforms and unsafe links refuse before backup or replacement. A refusal or interruption
+leaves each path with exact old or new bytes, but a multi-hook set is not atomic and may be mixed. DevBase does not
+protect against arbitrary writers that ignore the lock and maintenance window and preserves foreign files that
+appear concurrently. To roll back, stop Git operations, review the current wrappers, restore the saved files with
+their modes and restore the matching project revision in every worktree. Preserve intervening edits separately.
+
+The setup lock is a directory named `.git/devbase-setup.lock`. An interrupted process or any failure after backups or
+replacements began, including an ordinary I/O error, leaves it in place and names the lock path with owner review
+steps; repeat setup refuses while it exists. Preflight refusals before migration begins do not leave a new lock. Do
+not remove it by PID or age. Let every owner verify that no hook installer or Git operation is active, inspect hook
+paths and preserved backups, remove the empty lock explicitly, then repeat the approved setup. The repeat switches
+remaining stock wrappers, keeps exact new wrappers and preserves existing backups; DevBase does not automatically
+recover stale locks or a whole coordinated hook set.
 
 ## Update a migrated project
 

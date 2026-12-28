@@ -111,6 +111,20 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
 - Run setup again to recover a missing Task include, launcher or damaged runtime. The include checks the private
   `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` inventory before executing cached code.
   Use an absolute external cache root (default `~/.cache`). Links, unexpected files or changed bytes block execution.
+- Migrating active stock Lefthook wrappers requires preview and approval with
+  `DEVBASE_HOOK_MIGRATION=approve DEVBASE_HOOK_MAINTENANCE=all-git-stopped` after every owner has stopped all Git
+  operations in affected worktrees. DevBase verifies separate old-byte/mode backups and atomically replaces one
+  tested Linux x86-64 path at a time when the hook and hooks directory are owner-only writable, the hook has one link,
+  the hooks directory is on verified local ext4-family or tmpfs storage, the target identity still matches, the
+  trusted pinned Lefthook 2.3.3 binary path is independently verified and the setup lock and confirmed window hold.
+  Only exact stock bytes with that verified binary path qualify; DevBase never executes a path from the candidate
+  wrapper and refuses unconfirmed paths without changing modes or files. Ordinary setup without an active replacement
+  needs no confirmation. Interruption leaves each hook with old or new bytes, not a missing hook, but does not make a
+  multi-hook set atomic and does not protect against arbitrary writers. Keep backups. An interrupted process or any
+  failure after backups/replacements began leaves `.git/devbase-setup.lock` with owner review steps; preflight
+  refusal before migration starts leaves no new lock. An owner who verified no installer or Git operation is active
+  must remove the empty lock explicitly, never by PID or age. DevBase has no automatic whole-set or stale-lock
+  recovery.
 - Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run` first. Run setup after a ref change.
 - `task dev:check` writes nothing. Use `task --offline dev:check` with the locked runtime.
   Modified or missing managed files still fail closed. Drift, outdated content or provenance mismatch in pinned mode
