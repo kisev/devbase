@@ -5,8 +5,11 @@
 DevBase pins chosen tools in `core/tools.toml`. A consuming project pins its own project-owned `mise.toml` to the same
 versions with explicit backend identifiers where the registry is not implicit.
 
-`dev:check` compares pins with `core/tools.toml`, including qualified keys. It reports drift as a non-fatal warning
-without rewriting `mise.toml`.
+`dev:check` compares pins with `core/tools.toml`, including qualified keys. A comparable pin is a string or a table
+with one `version` string containing exactly three ASCII numeric components separated by dots. Mismatches print
+non-fatal `TOOL_DRIFT` with project and canonical versions; ranges, `latest`, incomplete versions and other ambiguous
+or non-comparable forms print `TOOL_AMBIGUOUS <tool>` without the pin value and are not treated as matches. Neither
+warning rewrites `mise.toml`.
 
 ## Example pins
 

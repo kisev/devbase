@@ -48,6 +48,18 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   explicit forms, and enforces `strict_tiers` for the selected `core.license-policy` mapping and separately scheduled
   generated task in `pre-push`/`full`, outside `fast`. Project wrappers and independent explicit tiers stay valid;
   violations are listed without rewriting gates.
+- License policy validation rejects the reserved `UNKNOWN` marker, including whitespace-padded forms, in project and
+  custom `--policy` table `allow` before scanning and names the field. Explicit per-package exceptions with reasons,
+  deny precedence, reviewed additional identifiers, schema version 1 and JSON v1 output stay unchanged. See the
+  [license policy reference](../docs/en/reference/license-policy.md).
+- Generated `go.fmt` checks now run `files=$(gofmt -l .) && test -z "$files"`, preserving `gofmt` exit status and
+  stderr. Unformatted files, Go syntax errors and a missing `gofmt` binary fail `fast` and `full`; Task returns its own
+  `201` status and shows the underlying `gofmt` status in the diagnostic. See the
+  [stack reference](../docs/en/reference/stacks.md).
+- `dev:check` compares string pins and table `version` pins with exactly three ASCII numeric components against
+  `core/tools.toml`. Mismatches report non-fatal `TOOL_DRIFT`; ranges, `latest`, incomplete versions and other
+  non-comparable forms report `TOOL_AMBIGUOUS` without echoing the pin value. Both warnings preserve the exit status
+  and never rewrite `mise.toml`. See the [drift guide](../docs/en/how-to/manage-drift.md).
 
 ## [0.2.0] - 2026-12-22
 

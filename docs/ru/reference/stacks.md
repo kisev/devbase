@@ -251,10 +251,13 @@ registry, MIT OR Apache-2.0, вместе с сохранённым пином t
 
 | Компонент | ID проверки | Команда | Уровни | Хук |
 | --- | --- | --- | --- | --- |
-| `go.fmt` | `gofmt` | `test -z "$(gofmt -l .)"` | `fast`, `full` | `go.fmt` на индексируемых `*.go` |
+| `go.fmt` | `gofmt` | `files=$(gofmt -l .) && test -z "$files"` | `fast`, `full` | `go.fmt` на индексируемых `*.go` |
 | `go.vet` | `vet` | `go vet ./...` | `fast`, `full` | нет |
 | `go.staticcheck` | `staticcheck` | `staticcheck ./...` | `fast`, `full` | нет |
 | `go.govulncheck` | `govulncheck` | `govulncheck ./...` | `full` | нет |
+
+Команда `go.fmt` сохраняет код выхода и stderr `gofmt`. Неформатированные файлы, синтаксические ошибки Go и отсутствие
+бинарника `gofmt` валят проверку, а не выдают пустой stdout за чистый результат.
 
 Toolchain Go закреплён как `go = "1.27.5"` (mise registry, BSD-3-Clause); `gofmt` и `go vet` поставляются с Go и не
 требуют отдельного пина. `staticcheck = "2026.2.2"` (mise registry, MIT) и

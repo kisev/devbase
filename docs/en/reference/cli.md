@@ -201,8 +201,12 @@ explicit sync; unknown or unsupported versions fail closed naming the manifest p
 An offline manifest-only check without the base checkout is rejected because it cannot detect base drift or recompute the
 fingerprint.
 
-`check` also validates `.devbase/gates.toml` and compares `mise.toml` pins with `core/tools.toml`. It reports tool version
-drift, including qualified keys, as a non-fatal warning that never rewrites `mise.toml`.
+`check` also validates `.devbase/gates.toml` and compares `mise.toml` pins with `core/tools.toml`, including qualified
+keys. A comparable pin is a string or a table with one `version` string containing exactly three ASCII numeric
+components separated by dots. A different comparable version prints non-fatal
+`TOOL_DRIFT <tool>: project <version> canonical <version>`. Ranges, `latest`, incomplete versions and other ambiguous or
+non-comparable forms print non-fatal `TOOL_AMBIGUOUS <tool>: project pin has no single exact version` without echoing
+the pin value and are not treated as matches. Both warnings preserve exit status and never rewrite `mise.toml`.
 
 ### `measure`
 
@@ -251,6 +255,9 @@ The license pack CLI evaluates dependency licenses offline. It uses:
 - the pack's canonical policy table, default `license-policy.toml` beside the pack script;
 - `--policy PATH` to select an alternate table;
 - project `[license.policy]` overrides and exceptions from `.devbase/config.toml`.
+
+Project and `--policy` table `allow` arrays reject the reserved `UNKNOWN` marker, including whitespace-padded forms,
+before scanning and name the invalid field. Custom tables keep `schema_version = 1`.
 
 It writes no project files and makes no network requests.
 

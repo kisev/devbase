@@ -181,7 +181,8 @@ including setup previews. Never update a consumer from the DevBase checkout.
   `copyright_year` with no separate SPDX identifier field required or validated. `core.license-policy` runs only in
   `pre-push` and `full` (not `fast`) with no commit hook, generated as `dev:check-core-license-policy`. Policy tiers,
   SPDX AND/OR/WITH semantics, explicit overrides/exceptions with reasons and OpenSpec deviations, fail-closed
-  `UNKNOWN`, and fail-closed Bun manifests stay intact; Trivy `0.77.0` is the only scanner.
+  `UNKNOWN` (the reserved marker is rejected in project and `--policy` allow arrays), and fail-closed Bun manifests stay
+  intact; Trivy `0.77.0` is the only scanner.
 - **Compatibility:** keep legacy policy unless migration is explicitly approved. For a reviewed MIT project,
   use the verified license pack's `licenses --prepare` before building. Expect a nonzero preview. Review
   private execution, original sources, notices, target coverage and generated pins before changing config.
@@ -189,7 +190,9 @@ including setup previews. Never update a consumer from the DevBase checkout.
   lock. Never infer non-conveyance from a dev dependency or turn missing evidence into a conflict or waiver.
 - **Tool admission:** every new or retained tool pin needs an explicit backend, a verified permissive/allow-tier
   license and recorded clean-install and binary start baseline evidence; unit tests alone do not prove readiness.
-  Non-permissive tools are rejected.
+  Non-permissive tools are rejected. `dev:check` reports non-fatal `TOOL_DRIFT` for mismatched exact string/table pins
+  with three ASCII numeric components and `TOOL_AMBIGUOUS` for non-comparable forms without echoing the value or
+  rewriting `mise.toml`.
 - **Hooks and safety:** remote lefthook jobs are deterministic, file-scoped, check selected components and skip
   unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and no
   generative LLM/OCR review runs in `pre-commit` or `pre-push`. No secrets belong in files, fixtures, examples, logs or
@@ -204,7 +207,8 @@ Before Task loads, CI sets `DEVBASE_SOURCE` to the verified checkout and `DEVBAS
 
 Settled optional packs are described in [Optional packs reference](references/optional-packs.md). They cover stack
 expansion (Python `uv`/pytest, TypeScript on Node LTS `26.15.1` + npm, Rust `nextest`/bans-sources `cargo-deny`, Go
-`gofmt`/`vet`/`staticcheck`/full-only `govulncheck`, and the Bun `NOASSERTION`/LGPL caveat), mandatory CI
+`gofmt` failure/stderr propagation, `vet`/`staticcheck`/full-only `govulncheck`, and the Bun `NOASSERTION`/LGPL caveat),
+mandatory CI
 `actionlint` + `zizmor` with managed workflows, setup and release policy, the optional `security` profile with
 full-only redacted gitleaks and offline Trivy, the offline standard-library bootstrap renderer and templates,
 VitePress `1.6.4` bilingual docs-site, Tauri 2 Rust GUI with no Electron and Rune as a future stack, and this

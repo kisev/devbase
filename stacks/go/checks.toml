@@ -6,7 +6,7 @@ id = "gofmt"
 component = "go.fmt"
 tool = "go"
 description = "Check Go formatting"
-command = 'test -z "$(gofmt -l .)"'
+command = 'files=$(gofmt -l .) && test -z "$files"'
 tiers = ["fast", "full"]
 
 [[checks]]

@@ -2097,6 +2097,11 @@ def load_license_policy(policy_path: str | Path) -> dict[str, frozenset[str]]:
                 f"invalid license policy table {path}: '{key}' must be an array of non-empty strings"
             )
         policy[key] = frozenset(item.strip() for item in raw_values)
+    if "UNKNOWN" in policy["allow"]:
+        raise DevbaseError(
+            f"invalid license policy table {path}: "
+            "'allow' must not contain the reserved marker UNKNOWN"
+        )
     return policy
 
 
@@ -2392,6 +2397,8 @@ def load_project_config(project: Path) -> dict[str, Any]:
         for policy_entry in entries:
             if not policy_entry.strip():
                 raise DevbaseError(f"license.policy.{name} entries must be non-empty strings")
+    if any(policy_entry.strip() == "UNKNOWN" for policy_entry in allow):
+        raise DevbaseError("license.policy.allow must not contain the reserved marker UNKNOWN")
     for index, exception in enumerate(exceptions):
         for field_name in ("package", "license", "reason"):
             if not exception[field_name].strip():

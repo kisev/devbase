@@ -214,7 +214,8 @@ approve an overwrite resolution.
   `UNKNOWN`.
 - SPDX AND/OR/WITH evaluation requires every `AND` branch allowed and one allowed `OR` branch. `WITH` exceptions need
   an exact match. Malformed expressions become `UNKNOWN`.
-- Project `[license.policy] allow`/`deny` and `[[license.policy.exceptions]]` override policy only explicitly.
+- Project `[license.policy] allow`/`deny` and `[[license.policy.exceptions]]` override policy only explicitly. The
+  reserved `UNKNOWN` marker is rejected in project and `--policy` allow arrays before scanning.
 - Exceptions require non-empty `package`, `license` and `reason`. Project `deny` wins. Every override or exception is a
   project deviation recorded in the project's OpenSpec change with reason and verification.
 - Trivy `0.77.0` is the only inventory scanner pin. Grant/Syft and ecosystem-specific license scanners are rejected.
@@ -292,6 +293,11 @@ existing staged `secret-scan` job in `core.lefthook` remains the only commit-lev
 
 Every new or retained tool pin uses an explicit backend identifier in `core/tools.toml` and mirrored `mise.toml`, with
 a verified permissive/allow-tier license. Examples include mise registry, aqua, npm, pipx and go backends.
+
+`dev:check` compares exact string or table `version` pins of three ASCII numeric components with `core/tools.toml`.
+Mismatches print non-fatal `TOOL_DRIFT`; non-comparable forms such as ranges, `latest`, incomplete versions and other
+ambiguous shapes print `TOOL_AMBIGUOUS <tool>` without the pin value. Neither warning changes the check exit status or
+rewrites `mise.toml`.
 
 Each selected pin must install cleanly in a clean environment and start its binary. Record exact commands, exit codes
 and durations in bilingual baseline pages before treating it as evidence. Unit tests alone do not prove toolchain

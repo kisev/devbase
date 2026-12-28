@@ -50,7 +50,7 @@ The `go` profile selects `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulnchec
 
 | Task | Command |
 | --- | --- |
-| `task dev:check-go-gofmt` | `test -z "$(gofmt -l .)"` |
+| `task dev:check-go-gofmt` | `files=$(gofmt -l .) && test -z "$files"` |
 | `task dev:check-go-vet` | `go vet ./...` |
 | `task dev:check-go-staticcheck` | `staticcheck ./...` |
 | `task dev:check-go-govulncheck` | `govulncheck ./...` |
@@ -69,7 +69,8 @@ not to this starter.
 ## Formatting, vet and staticcheck
 
 - Run `gofmt -l .` to check formatting and `gofmt -w .` to format local changes; the `go.fmt` hook runs `gofmt` on
-  staged `*.go` files only.
+  staged `*.go` files only. The generated `dev:check-go-gofmt` task preserves `gofmt` exit status and stderr, so syntax
+  errors and a missing `gofmt` binary fail `fast` and `full`.
 - Run `go vet ./...` and `staticcheck ./...` from the module root. The starter uses both tools' default checks without a
   DevBase-managed Go configuration file; add a project-owned `staticcheck.conf` or extra vet flags only when the project
   records that deviation in its OpenSpec change.

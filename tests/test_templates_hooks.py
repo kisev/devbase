@@ -229,7 +229,12 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         ),
     },
     "go": {
-        "gofmt": ("go.fmt", "go", 'test -z "$(gofmt -l .)"', ("fast", "full")),
+        "gofmt": (
+            "go.fmt",
+            "go",
+            'files=$(gofmt -l .) && test -z "$files"',
+            ("fast", "full"),
+        ),
         "vet": ("go.vet", "go", "go vet ./...", ("fast", "full")),
         "staticcheck": (
             "go.staticcheck",

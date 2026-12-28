@@ -1886,6 +1886,14 @@ def cmd_measure(project: Path, devbase_override: str | None = None, *, remote: b
 # Check
 
 
+def _exact_mise_version(value: object) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("version")
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+        return value
+    return None
+
+
 def _tool_drift_warnings(project: Path, source: Path) -> list[str]:
     project_mise = project / "mise.toml"
     canonical_tools = source / "core" / "tools.toml"
@@ -1905,12 +1913,12 @@ def _tool_drift_warnings(project: Path, source: Path) -> list[str]:
         if tool not in project_tools:
             continue
         canonical_version = canonical[tool]
-        project_version = project_tools[tool]
-        if (
-            isinstance(canonical_version, str)
-            and isinstance(project_version, str)
-            and project_version != canonical_version
-        ):
+        if not isinstance(canonical_version, str):
+            continue
+        project_version = _exact_mise_version(project_tools[tool])
+        if project_version is None:
+            warnings.append(f"TOOL_AMBIGUOUS {tool}: project pin has no single exact version")
+        elif project_version != canonical_version:
             warnings.append(
                 f"TOOL_DRIFT {tool}: project {project_version} canonical {canonical_version}"
             )

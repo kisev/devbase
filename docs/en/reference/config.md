@@ -184,7 +184,8 @@ Core `sync`/`check` do not validate policy shape or interpret policy tiers. The 
 overrides and exceptions with clear errors when the license check runs in `pre-push`/`full`, not during sync.
 
 - `allow` is an array of non-empty SPDX IDs or expressions added to the canonical allow tier for this project. Canonical
-  deny and unknown rules stay intact.
+  deny and unknown rules stay intact. The reserved `UNKNOWN` marker, including whitespace-padded forms, is rejected
+  before scanning in both project `allow` and a `--policy` table's `allow`.
 - `deny` is an array of non-empty SPDX IDs or expressions denied for this project. Project `deny` wins over allow and
   exceptions.
 - `exceptions` is an array of tables (`[[license.policy.exceptions]]`) with required non-empty `package`, `license` and
@@ -207,9 +208,11 @@ See [License policy reference](license-policy.md) for tiers, SPDX AND/OR/WITH ev
 - `paths.<tool>` sets per-tool path filters, for example `ruff` or `ty`. The component rule set is retained and
   required checks are not silently removed.
 
-`mise.toml` remains project-owned. Pin tool versions there. DevBase compares pins with `core/tools.toml`, including
-qualified keys such as `"aqua:owenlamont/ryl"` and `"npm:markdownlint-cli2"`. It reports drift as a non-fatal warning
-without rewriting the file.
+`mise.toml` remains project-owned. Pin tool versions there. DevBase compares comparable string or table `version` pins
+containing exactly three ASCII numeric components with `core/tools.toml`, including qualified keys such as
+`"aqua:owenlamont/ryl"` and `"npm:markdownlint-cli2"`. Mismatches report non-fatal `TOOL_DRIFT`; ranges, `latest`,
+incomplete versions and other ambiguous or non-comparable forms report `TOOL_AMBIGUOUS` without the pin value and are
+not treated as matches. Neither warning rewrites the file.
 
 Unselected components produce no artifacts, runtime tasks or hook jobs.
 

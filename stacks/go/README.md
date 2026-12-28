@@ -21,7 +21,7 @@ project's own defaults without a DevBase-managed Go configuration file.
 
 | Check id | Component | Tool | Command | Tiers |
 | --- | --- | --- | --- | --- |
-| `gofmt` | `go.fmt` | `go` | `test -z "$(gofmt -l .)"` | `fast`, `full` |
+| `gofmt` | `go.fmt` | `go` | `files=$(gofmt -l .) && test -z "$files"` | `fast`, `full` |
 | `vet` | `go.vet` | `go` | `go vet ./...` | `fast`, `full` |
 | `staticcheck` | `go.staticcheck` | `staticcheck` | `staticcheck ./...` | `fast`, `full` |
 | `govulncheck` | `go.govulncheck` | `govulncheck` | `govulncheck ./...` | `full` |
@@ -49,7 +49,7 @@ extra dependency.
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `go.fmt.yml`: runs `test -z "$(gofmt -l {staged_files})"` on staged `*.go` files only.
+- `go.fmt.yml`: runs `files=$(gofmt -l {staged_files}) && test -z "$files"` on staged `*.go` files only.
 - `go.vet`, `go.staticcheck` and `go.govulncheck` have no hook snippet; vet, lint and vulnerability scanning stay out
   of `pre-commit`.
 

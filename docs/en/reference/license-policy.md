@@ -196,18 +196,20 @@ reason = "Approved legal exception for internal compatibility; review 2026-12-19
 ```
 
 - `[license.policy] allow` adds reviewed SPDX IDs or expressions to the project allow list while canonical deny and
-  unknown rules remain intact.
+  unknown rules remain intact. The reserved `UNKNOWN` marker, including whitespace-padded forms, is rejected before
+  scanning in both project `allow` and a `--policy` table's `allow`; use a package-specific exception with a reason for
+  unknown metadata.
 - `[license.policy] deny` adds project-specific denials; project deny wins over allow and exceptions.
 - `[[license.policy.exceptions]]` entries require non-empty `package`, `license` and `reason`. `package` is the
   inventory identity `ecosystem:name@version` (for example `npm:example-package@1.2.3`, `pypi:requests@2.32.3`,
   `cargo:serde@1.0.0`); a wildcard matches only when explicitly written with `*`, `?` or `[...]`. `license` matches the
   exact SPDX ID/expression or `UNKNOWN` (so an explicit `UNKNOWN` exception can cover missing/unlisted/malformed
   metadata); `reason` is required and reported with the exception finding.
-- Invalid overrides (missing/blank fields, non-string entries, invalid config) are rejected by the license pack's
-  validation with clear errors when the check runs in `pre-push`/`full`, not during sync; core `sync`/`check` do not
-  validate `[license.policy]` shape or tiers. The invalid-policy result is fail-closed. Policy overrides and exceptions
-  are project deviations and must be recorded in the project's OpenSpec change as described in
-  [Governance](../explanation/governance.md).
+- Invalid overrides (missing/blank fields, non-string entries, reserved `UNKNOWN` in `allow`, invalid config) are
+  rejected by the license pack's validation with clear errors when the check runs in `pre-push`/`full`, not during
+  sync; core `sync`/`check` do not validate `[license.policy]` shape or tiers. The invalid-policy result is fail-closed.
+  Policy overrides and exceptions are project deviations and must be recorded in the project's OpenSpec change as
+  described in [Governance](../explanation/governance.md).
 
 A missing, unlisted or malformed license is reported as `UNKNOWN` with the package identity and expression; resolve it
 by changing or upgrading the dependency to emit valid metadata, or by adding an explicit reviewed exception with a

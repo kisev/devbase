@@ -72,7 +72,8 @@ Node LTS `26.15.1` + npm with `package-lock.json`.
 
 `go` is `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`.
 
-- `go.fmt` runs `test -z "$(gofmt -l .)"` with a hook.
+- `go.fmt` runs `files=$(gofmt -l .) && test -z "$files"` in `fast`/`full` with a hook, so unformatted files, `gofmt`
+  syntax errors and a missing binary fail with stderr preserved.
 - `go.vet` runs `go vet ./...`.
 - `go.govulncheck` runs `govulncheck ./...` in `full` only with no pre-push entry and no hook.
 - Offline use needs a pre-populated module cache and a local vulnerability database via `-db` or mirror.

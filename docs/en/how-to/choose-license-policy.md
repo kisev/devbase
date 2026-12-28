@@ -156,7 +156,8 @@ Keep overrides in `.devbase/config.toml`. The license pack reads `[license.polic
 canonical policy table. Record overrides as deviations in the project's OpenSpec change.
 
 Project `deny` wins over allow and exceptions. Exceptions require a package identity, exact license (or `UNKNOWN`) and
-a non-empty reason.
+a non-empty reason. The reserved `UNKNOWN` marker cannot be enabled through project `allow` or a `--policy` table
+`allow`; it is rejected before scanning, so use a package-specific exception with a reason.
 
 The pack validates `[license.policy]` overrides and exceptions with clear errors when the check runs in
 `pre-push`/`full`. Core `sync` and `check` do not validate policy shape. Malformed entries are reported when the check
@@ -178,7 +179,9 @@ reason = "Approved legal exception for internal compatibility; review 2026-12-19
 ```
 
 - `Unicode-3.0` is already allowed. The example assumes a separate project review of `Unicode-DFS-2016`.
-- `allow` accepts reviewed SPDX IDs or expressions while canonical deny and unknown rules remain in force.
+- `allow` accepts reviewed SPDX IDs or expressions while canonical deny and unknown rules remain in force. The
+  reserved `UNKNOWN` marker, including whitespace-padded forms, is rejected before scanning in project and `--policy`
+  table `allow`.
 - `deny` adds stricter project denials. A project denial applies before allow and exceptions.
 - `[[license.policy.exceptions]]` matches `package` (`ecosystem:name@version` or an explicitly written wildcard such as
   `pypi:legacy-*`) and exact `license` token (`GPL-3.0-only`, an SPDX expression, or `UNKNOWN`).

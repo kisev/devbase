@@ -23,7 +23,7 @@ GO_CHECKS = {
     "go.gofmt": (
         "go.fmt",
         "go",
-        'test -z "$(gofmt -l .)"',
+        'files=$(gofmt -l .) && test -z "$files"',
         ("fast", "full"),
         "dev:check-go-gofmt",
     ),
@@ -491,6 +491,145 @@ class GoStackTests(unittest.TestCase):
                 self.assertNotEqual(not_full.returncode, 0, self.combined(not_full))
                 self.assertIn(key, self.combined(not_full))
                 self.assertIn("missing from full tier", self.combined(not_full))
+
+    def test_gofmt_failure_cases_through_native_task_and_tiers(self) -> None:
+        task_path = shutil.which("task")
+        self.assertIsNotNone(task_path, "task must be installed")
+        assert task_path is not None
+        task_bin = Path(task_path).resolve().parent
+
+        source = self.make_source()
+        config = self.make_config(
+            source,
+            profiles=["core"],
+            components=["go.fmt"],
+            exclude_components=["core.lefthook", "core.license-policy"],
+        )
+        project = self.make_project(config, name="gofmt-consumer")
+        checks = {check.key: check for check in DEVBASE.load_profile_checks(source, None, config)}
+        self.assertEqual(set(checks), {"core.sync-check", "go.gofmt"})
+        gofmt_body = DEVBASE.render_profile_check_tasks([checks["go.gofmt"]], "")
+        native_taskfile = f"version: '3'\ntasks:\n{gofmt_body}\n"
+        (project / "taskfile.yml").write_text(
+            native_taskfile
+            + "\n"
+            + "  dev:check-core-sync-check:\n"
+            + '    desc: "Synthetic consumer tier placeholder"\n'
+            + '    dir: "{{.ROOT_DIR}}"\n'
+            + "    cmds:\n"
+            + '      - ":"\n',
+            encoding="utf-8",
+        )
+        (project / ".devbase" / "gates.toml").write_text(
+            "\n".join(
+                (
+                    'required = ["dev:check-core-sync-check", "dev:check-go-gofmt"]',
+                    'fast = ["dev:check-core-sync-check", "dev:check-go-gofmt"]',
+                    'pre-push = ["dev:check-core-sync-check", "dev:check-go-gofmt"]',
+                    'full = ["dev:check-core-sync-check", "dev:check-go-gofmt"]',
+                    "",
+                    "[profile_checks]",
+                    '"core.sync-check" = "dev:check-core-sync-check"',
+                    '"go.gofmt" = "dev:check-go-gofmt"',
+                    "",
+                )
+            ),
+            encoding="utf-8",
+        )
+
+        native_dir = self.base / "gofmt-native-task"
+        native_dir.mkdir()
+        fake_bin = self.base / "gofmt-fake-bin"
+        fake_bin.mkdir()
+        log = self.base / "gofmt-invocations.log"
+        isolated_home = self.base / "gofmt-home"
+        for relative in ("cache", "config", "data", "tmp"):
+            (isolated_home / relative).mkdir(parents=True)
+        env = {
+            "HOME": str(isolated_home),
+            "XDG_CACHE_HOME": str(isolated_home / "cache"),
+            "XDG_CONFIG_HOME": str(isolated_home / "config"),
+            "XDG_DATA_HOME": str(isolated_home / "data"),
+            "TMPDIR": str(isolated_home / "tmp"),
+            "PATH": f"{fake_bin}{os.pathsep}{task_bin}",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "LC_ALL": "C",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        cases = (
+            ("formatted", "", 0, ()),
+            ("unformatted", "main.go\n", 0, ("Failed to run task", "exit status 1")),
+            (
+                "syntax-error",
+                "main.go:1:1: expected 'package', found 'EOF'\n",
+                2,
+                ("main.go:1:1: expected 'package', found 'EOF'", "exit status 2"),
+            ),
+            ("missing-gofmt", "", 127, ("executable file not found", "exit status 127")),
+        )
+
+        for case_name, diagnostic, exit_code, failure_fragments in cases:
+            with self.subTest(case=case_name):
+                fake_gofmt = fake_bin / "gofmt"
+                if case_name == "missing-gofmt":
+                    fake_gofmt.unlink(missing_ok=True)
+                else:
+                    fake_gofmt.write_text(
+                        f"#!{sys.executable}\n"
+                        "import sys\n"
+                        "from pathlib import Path\n"
+                        f"Path({json.dumps(str(log))}).write_text("
+                        "' '.join(sys.argv[1:]), encoding='utf-8')\n"
+                        + (
+                            f"sys.stdout.write({json.dumps(diagnostic)})\n"
+                            if case_name == "unformatted"
+                            else ""
+                        )
+                        + (
+                            f"sys.stderr.write({json.dumps(diagnostic)})\n"
+                            if case_name == "syntax-error"
+                            else ""
+                        )
+                        + f"sys.exit({exit_code})\n",
+                        encoding="utf-8",
+                    )
+                    fake_gofmt.chmod(0o755)
+                for route in ("component", "fast", "full"):
+                    with self.subTest(case=case_name, route=route):
+                        log.unlink(missing_ok=True)
+                        if route == "component":
+                            result = subprocess.run(
+                                [
+                                    str(task_path),
+                                    "--offline",
+                                    "--taskfile",
+                                    "-",
+                                    "dev:check-go-gofmt",
+                                ],
+                                cwd=native_dir,
+                                env=env,
+                                input=native_taskfile,
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                        else:
+                            result = self.run_cli(route, project=project, env=env)
+                        if not failure_fragments:
+                            self.assertEqual(result.returncode, 0, self.combined(result))
+                        else:
+                            self.assertNotEqual(result.returncode, 0, self.combined(result))
+                            for fragment in failure_fragments:
+                                self.assertIn(fragment, result.stderr, self.combined(result))
+                            if diagnostic:
+                                self.assertNotIn(diagnostic.strip(), result.stdout)
+                        if case_name == "missing-gofmt":
+                            self.assertFalse(log.exists(), "fake gofmt ran despite missing tool")
+                        else:
+                            self.assertTrue(log.is_file(), "fake gofmt was not invoked")
+                            self.assertEqual(log.read_text(encoding="utf-8"), "-l .")
 
     def test_gofmt_hook_scope_and_govulncheck_absence_from_hooks_and_prepush(self) -> None:
         hook_path = REPO / "templates" / "hooks" / "go.fmt.yml"

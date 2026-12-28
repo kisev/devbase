@@ -174,6 +174,8 @@ TEMPLATES = {
     "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl": ("name: DevBase setup\n"),
     "core/tools.toml": (
         'schema_version = 1\n\n[tools]\ntask = "3.55.0"\nruff = "0.17.8"\nlefthook = "2.3.3"\n'
+        'node = "26.15.1"\nmise = "2026.12.11"\n"aqua:rhysd/actionlint" = "1.7.12"\n'
+        'shfmt = "3.15.0"\ntombi = "1.12.1"\ngo = "1.27.5"\n'
     ),
     "packs/licenses/license_policy.py": (
         "#!/usr/bin/env python3\nprint('license policy fixture')\n"
@@ -426,7 +428,7 @@ CHECK_FIXTURES = {
         'component = "go.fmt"\n'
         'tool = "go"\n'
         'description = "Check Go formatting"\n'
-        'command = "test -z \\"$(gofmt -l .)\\""\n'
+        'command = "files=$(gofmt -l .) && test -z \\"$files\\""\n'
         'tiers = ["fast", "full"]\n'
         "\n"
         "[[checks]]\n"
@@ -2192,7 +2194,7 @@ class DevbaseCoreTests(unittest.TestCase):
             '      - "oxfmt --check ."',
             '      - "tsc --noEmit"',
             '      - "vitest run"',
-            '      - "test -z \\"$(gofmt -l .)\\""',
+            '      - "files=$(gofmt -l .) && test -z \\"$files\\""',
             '      - "go vet ./..."',
             '      - "staticcheck ./..."',
             '      - "govulncheck ./..."',
@@ -2967,6 +2969,85 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("TOOL_DRIFT task: project 3.50.0 canonical 3.55.0", proc.stdout)
         self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
         self.assertNotIn("TOOL_DRIFT lefthook", proc.stdout)
+        self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
+
+    def test_tool_version_drift_accepts_exact_table_pins_without_rewriting_mise(self) -> None:
+        source = self.make_source()
+        project = self.make_project(self.make_config(source, profiles=["core", "python"]))
+        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        mise_text = (
+            "[tools]\n"
+            'task = { version = "3.50.0", postinstall = "echo fixture" }\n'
+            'ruff = { version = "0.17.8" }\n'
+            'lefthook = { version = "2.3.3" }\n'
+            'mise = { version = "2026.12.11" }\n'
+            '"aqua:rhysd/actionlint" = { version = "1.7.11" }\n'
+            'extra = { version = "1.0" }\n'
+        )
+        (project / "mise.toml").write_text(mise_text, encoding="utf-8")
+
+        proc = self.run_cli("check", project=project, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        self.assertIn("TOOL_DRIFT task: project 3.50.0 canonical 3.55.0", proc.stdout)
+        self.assertIn(
+            "TOOL_DRIFT aqua:rhysd/actionlint: project 1.7.11 canonical 1.7.12",
+            proc.stdout,
+        )
+        self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
+        self.assertNotIn("TOOL_DRIFT lefthook", proc.stdout)
+        self.assertNotIn("TOOL_DRIFT mise", proc.stdout)
+        self.assertNotIn("TOOL_AMBIGUOUS", proc.stdout)
+        self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
+
+    def test_ambiguous_tool_pins_warn_separately_without_echoing_values(self) -> None:
+        source = self.make_source()
+        project = self.make_project(self.make_config(source, profiles=["core", "python"]))
+        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        mise_text = (
+            "[tools]\n"
+            'task = { version = ">=3.50.0 <4" }\n'
+            'node = "latest"\n'
+            'ruff = ["0.17.8", "secret-ruff-value"]\n'
+            'lefthook = { postinstall = "secret-hook-value" }\n'
+            'mise = "2026.12"\n'
+            '"aqua:rhysd/actionlint" = { version = "latest" }\n'
+            'shfmt = ""\n'
+            'tombi = """3.15.\n0"""\n'
+            'go = "\uff11.27.5"\n'
+        )
+        (project / "mise.toml").write_text(mise_text, encoding="utf-8")
+
+        proc = self.run_cli("check", project=project, source=source)
+        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        for tool in (
+            "task",
+            "node",
+            "ruff",
+            "lefthook",
+            "mise",
+            "aqua:rhysd/actionlint",
+            "shfmt",
+            "tombi",
+            "go",
+        ):
+            self.assertIn(
+                f"TOOL_AMBIGUOUS {tool}: project pin has no single exact version", proc.stdout
+            )
+        self.assertNotIn("TOOL_DRIFT", proc.stdout)
+        for value in (
+            ">=3.50.0 <4",
+            "latest",
+            "3.50.0",
+            "3.55.0",
+            "0.17.8",
+            "2026.12",
+            "2026.12.11",
+            "secret-ruff-value",
+            "secret-hook-value",
+            "3.15.",
+            "\uff11.27.5",
+        ):
+            self.assertNotIn(value, proc.stdout)
         self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
 
     def test_taskfile_braces_preserved_and_sync_check_are_offline(self) -> None:

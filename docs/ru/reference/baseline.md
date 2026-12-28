@@ -1031,6 +1031,30 @@ pre-push, затем full после одобренных адаптаций т�
 | `mise exec -- task pre-push` | 0 | 456.719 | 541 passed, 0 skipped (unittest 440.171 s), 43 OpenSpec items |
 | `mise exec -- task full` | 0 | 473.004 | 541 passed, 0 skipped (unittest 456.342 s), 43 OpenSpec items |
 
+## Проверки лицензий, gofmt и дрейфа mise 2026-12-28
+
+Проверено рабочее дерево поверх `1c92e55` (не коммит) с объединёнными изменениями
+`reject-unknown-license-allow`, `propagate-gofmt-failures` и `report-table-mise-drift`. Стандартный локальный sync
+обновил только `.devbase/manifest.json`, повторный sync сообщил `No changes`. Первый `mise exec -- task fast`
+завершился кодом 201, потому что markdownlint нашёл длинные строки в новых OpenSpec-изменениях, а ruff — литеральную
+полноширинную цифру в тесте #8. Строки перенесены, цифра в тесте экранирована без изменения значения, тест #8
+перезапущен, после чего `mise exec -- task fast` завершился кодом 0 за 12 s. `mise exec -- openspec validate --all`
+завершился кодом 0 с 46 элементами.
+
+Два тяжёлых гейта выполнялись последовательно на одном стабильном дереве без правок между ними:
+
+| Команда | Код | Секунды | Unittest-тесты | Секунды unittest | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 469 | 547 passed, 0 skipped | 452.783 | 46 passed, 0 failed |
+| `mise exec -- task full` | 0 | 466 | 547 passed, 0 skipped | 450.950 | 46 passed, 0 failed |
+
+Оба гейта выполнили все обязательные задачи в компактном порядке: `devbase-check`, `lefthook-validate`, обе
+CI-проверки, все docs- и Python-проверки, `dev:check-core-license-policy`, `test` и `openspec-validate`. Все
+завершились с кодом 0. Целевые тесты #6 прошли 9 тестов за 4.260 s; связанные тесты документации, шаблонов и skill
+прошли 14 тестов за 2.126 s; тест неоднозначных пинов #8 прошёл 1 тест за 0.275 s после исправления экранирования.
+Временные Git-коммиты, теги и worktrees возникали только внутри одноразовых тестовых фикстур; во время этих гейтов
+в DevBase не было коммита, тега, push, установки хуков или архивации.
+
 ## Следующий шаг
 
 Пилот подключения `vibe` остаётся отдельным OpenSpec-изменением в `vibe`, допускаемым readiness gate во

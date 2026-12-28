@@ -84,7 +84,10 @@ reason = "Reviewed exception"
 ```
 
 Project `deny` wins over exceptions; project `allow` extends the canonical
-allow tier. The pack implements SPDX AND/OR/WITH expression evaluation,
+allow tier. The reserved `UNKNOWN` marker, including whitespace-padded forms,
+is rejected before scanning in project and custom `--policy` table `allow`
+arrays; use a package-specific exception with a reason for unknown metadata.
+The pack implements SPDX AND/OR/WITH expression evaluation,
 package identity reconciliation (`ecosystem:name@version`) and exception
 reason reporting.
 

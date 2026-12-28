@@ -72,7 +72,10 @@ Project-owned `.github/workflows/ci.yml` is never written by sync.
 
 ### Warnings and config validation
 
-Tool version drift against `core/tools.toml` is a non-fatal warning and does not rewrite `mise.toml`.
+`dev:check` compares comparable string or table `version` pins of exactly three ASCII numeric components with
+`core/tools.toml`. Mismatches report non-fatal `TOOL_DRIFT`; ranges, `latest`, incomplete versions and other ambiguous
+or non-comparable forms report `TOOL_AMBIGUOUS` without echoing the pin value and are not treated as matches. Neither
+warning changes the exit status or rewrites `mise.toml`.
 
 Missing or non-scalar `[license] copyright_holder`/`copyright_year` paths are needed by generic `@@CONFIG:<path>@@`
 placeholders while `core.license` renders `LICENSE.tmpl`. Such missing or non-scalar paths fail `sync`/`check` before
@@ -82,8 +85,9 @@ Core does not validate the `[license]` schema, non-empty or single-line holder t
 `spdx` is ignored.
 
 `[license.policy]` validation is owned by `packs/licenses/license_policy.py`. It fails with clear errors when the
-license check runs in `pre-push`/`full`, not during sync. Core `sync`/`check` do not validate policy shape, and invalid
-policy remains fail-closed.
+license check runs in `pre-push`/`full`, not during sync. The reserved `UNKNOWN` marker in project or `--policy` table
+`allow` fails before scanning and names the field. Core `sync`/`check` do not validate policy shape, and invalid policy
+remains fail-closed.
 
 ## License file migration and conflicts
 

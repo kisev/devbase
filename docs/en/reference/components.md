@@ -43,7 +43,7 @@ and components are defined by the engine and the profile check/template files un
 | `ci.actionlint` | `ci` | none | `ci.actionlint` -> `dev:check-ci-actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`, `fast`/`full`) | `actionlint` on staged `.github/workflows/*.{yml,yaml}` |
 | `ci.zizmor` | `ci` | none | `ci.zizmor` -> `dev:check-ci-zizmor` (`zizmor --offline --format plain --no-progress --color never .github/workflows`, `fast`/`full`) | `zizmor-workflows`/`zizmor-actions` on staged workflow/action YAML |
 | `ci.github` | `ci` | managed `.github/workflows/devbase-{fast,pre-push,full,security,docs-site}.yml` and `.github/actions/devbase-setup/action.yml` | none (artifact-only `github-actions` category) | none |
-| `go.fmt` | `go` | none | `go.gofmt` -> `dev:check-go-gofmt` (`test -z "$(gofmt -l .)"`, `fast`/`full`) | `gofmt` on staged `*.go` files |
+| `go.fmt` | `go` | none | `go.gofmt` -> `dev:check-go-gofmt` (`files=$(gofmt -l .) && test -z "$files"`, `fast`/`full`) | `gofmt` on staged `*.go` files |
 | `go.vet` | `go` | none | `go.vet` -> `dev:check-go-vet` (`go vet ./...`, `fast`/`full`) | none (vet stays in tiers) |
 | `go.staticcheck` | `go` | none | `go.staticcheck` -> `dev:check-go-staticcheck` (`staticcheck ./...`, `fast`/`full`) | none (lint stays in tiers) |
 | `go.govulncheck` | `go` | none | `go.govulncheck` -> `dev:check-go-govulncheck` (`govulncheck ./...`, `full` only) | none (full-only, no hook) |

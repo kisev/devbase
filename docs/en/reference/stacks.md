@@ -245,10 +245,13 @@ The `go` profile contains `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulnche
 
 | Component | Check id | Command | Tiers | Hook |
 | --- | --- | --- | --- | --- |
-| `go.fmt` | `gofmt` | `test -z "$(gofmt -l .)"` | `fast`, `full` | `go.fmt` on staged `*.go` files |
+| `go.fmt` | `gofmt` | `files=$(gofmt -l .) && test -z "$files"` | `fast`, `full` | `go.fmt` on staged `*.go` files |
 | `go.vet` | `vet` | `go vet ./...` | `fast`, `full` | none |
 | `go.staticcheck` | `staticcheck` | `staticcheck ./...` | `fast`, `full` | none |
 | `go.govulncheck` | `govulncheck` | `govulncheck ./...` | `full` | none |
+
+The `go.fmt` command preserves `gofmt`'s exit status and stderr. Unformatted files, Go syntax errors and a missing
+`gofmt` binary all fail the check instead of reporting empty stdout as clean.
 
 The Go toolchain is pinned as `go = "1.27.5"` (mise registry, BSD-3-Clause); `gofmt` and `go vet` ship with Go and need
 no separate pin. `staticcheck = "2026.2.2"` (mise registry, MIT) and

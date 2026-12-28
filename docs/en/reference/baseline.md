@@ -993,6 +993,29 @@ Advisory verification and the synthetic probe/simulation record are in
 | `mise exec -- task pre-push` | 0 | 456.719 | 541 passed, 0 skipped (unittest 440.171 s), 43 OpenSpec items |
 | `mise exec -- task full` | 0 | 473.004 | 541 passed, 0 skipped (unittest 456.342 s), 43 OpenSpec items |
 
+## License, gofmt and mise drift checks on 2026-12-28
+
+Verified the working tree on top of `1c92e55` (not a commit) with the combined `reject-unknown-license-allow`,
+`propagate-gofmt-failures` and `report-table-mise-drift` changes. Standard local sync refreshed only
+`.devbase/manifest.json` and a second sync reported `No changes`. The first `mise exec -- task fast` exited 201 because
+markdownlint found long lines in the new OpenSpec changes and ruff flagged a literal full-width digit in the #8 test.
+The changes were wrapped, the test digit was escaped without changing its value, the #8 test was rerun, and
+`mise exec -- task fast` then exited 0 in 12 s. `mise exec -- openspec validate --all` exited 0 with 46 items.
+
+The two heavy gates ran serially on the same stable tree with no edits between them:
+
+| Command | Exit | Seconds | Unittest tests | Unittest seconds | OpenSpec |
+| --- | --- | --- | --- | --- | --- |
+| `mise exec -- task pre-push` | 0 | 469 | 547 passed, 0 skipped | 452.783 | 46 passed, 0 failed |
+| `mise exec -- task full` | 0 | 466 | 547 passed, 0 skipped | 450.950 | 46 passed, 0 failed |
+
+Both gates ran every required task in compact order: `devbase-check`, `lefthook-validate`, both CI checks, all docs
+and Python checks, `dev:check-core-license-policy`, `test` and `openspec-validate`. All exited 0. Targeted #6 pack
+tests passed 9 tests in 4.260 s; related documentation, template and skill tests passed 14 tests in 2.126 s; the #8
+ambiguous-pin test passed 1 test in 0.275 s after the escape fix. Temporary Git commits, tags and worktrees occurred
+only inside disposable test fixtures; no DevBase commit, tag, push, hook installation or archive occurred during these
+gates.
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

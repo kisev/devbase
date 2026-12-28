@@ -39,7 +39,7 @@
 | `typescript.oxfmt` | `typescript` | `.oxfmtrc.json` | `typescript.oxfmt-format` -> `dev:check-typescript-oxfmt-format` (`oxfmt --check .`, `fast`/`full`) | нет |
 | `typescript.tsc` | `typescript` | нет | `typescript.tsc` -> `dev:check-typescript-tsc` (`tsc --noEmit`, `fast`/`full`) | нет |
 | `typescript.vitest` | `typescript` | нет | `typescript.vitest` -> `dev:check-typescript-vitest` (`vitest run`, `pre-push`/`full`) | нет (тесты не в хуках) |
-| `go.fmt` | `go` | нет | `go.gofmt` -> `dev:check-go-gofmt` (`test -z "$(gofmt -l .)"`, `fast`/`full`) | `gofmt` на индексируемых `*.go` |
+| `go.fmt` | `go` | нет | `go.gofmt` -> `dev:check-go-gofmt` (`files=$(gofmt -l .) && test -z "$files"`, `fast`/`full`) | `gofmt` на индексируемых `*.go` |
 | `go.vet` | `go` | нет | `go.vet` -> `dev:check-go-vet` (`go vet ./...`, `fast`/`full`) | нет (vet в уровнях) |
 | `go.staticcheck` | `go` | нет | `go.staticcheck` -> `dev:check-go-staticcheck` (`staticcheck ./...`, `fast`/`full`) | нет (lint в уровнях) |
 | `go.govulncheck` | `go` | нет | `go.govulncheck` -> `dev:check-go-govulncheck` (`govulncheck ./...`, только `full`) | нет (только `full`, без хука) |

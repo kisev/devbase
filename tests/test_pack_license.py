@@ -2812,6 +2812,133 @@ snapshots:
         self.assertNotEqual(missing_config.returncode, 0)
         self.assertIn("config not found", self.combined(missing_config))
 
+    def test_reserved_unknown_marker_rejected_before_scanning_in_both_modes(self) -> None:
+        project = self.project("unknown-allow")
+        self.npm_lock(project, **{"demo-lib": "1.0.0"})
+        sentinel = self.base / "trivy-called"
+        bin_dir = self.make_fake_tool("trivy", f'echo called > "{sentinel}"\nexit 1\n')
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        config_path = project / ".devbase" / "config.toml"
+        compatibility = '\n[license.compatibility]\ntargets = ["linux-x64"]\n'
+        modes = (
+            ((), ""),
+            (("--format", "json"), ""),
+            ((), compatibility),
+            (("--format", "json"), compatibility),
+            (("--prepare",), ""),
+        )
+        for allow in (["UNKNOWN"], [" UNKNOWN "], ["\tUNKNOWN\n"]):
+            for extra, suffix in modes:
+                config_path.write_text(
+                    f"[license.policy]\nallow = {json.dumps(allow)}\ndeny = []" + suffix,
+                    encoding="utf-8",
+                )
+                proc = self.run_license_check(project, extra_env=env, extra=extra)
+                self.assertNotEqual(proc.returncode, 0, allow)
+                self.assertIn("license.policy.allow", proc.stderr)
+                self.assertIn("UNKNOWN", proc.stderr)
+                self.assertEqual(proc.stdout, "")
+        self.assertFalse(sentinel.exists())
+        config_path.write_text(
+            '[license.policy]\nallow = ["UNKNOWN-1.0"]\ndeny = []\n',
+            encoding="utf-8",
+        )
+        loaded = DEVBASE.load_project_config(project)
+        self.assertEqual(loaded["license"]["policy"]["allow"], ["UNKNOWN-1.0"])
+
+    def test_reserved_unknown_marker_rejected_in_policy_table_allow(self) -> None:
+        project = self.project("unknown-policy-allow")
+        self.npm_lock(project, **{"demo-lib": "1.0.0"})
+        sentinel = self.base / "trivy-called-policy"
+        bin_dir = self.make_fake_tool("trivy", f'echo called > "{sentinel}"\nexit 1\n')
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        custom_policy = self.base / "reserved-allow.toml"
+        for allow in (["UNKNOWN"], [" UNKNOWN "], ["\tUNKNOWN\n"]):
+            custom_policy.write_text(
+                "schema_version = 1\n"
+                f"allow = {json.dumps(allow)}\n"
+                "deny_strong = []\n"
+                "deny_weak = []\n",
+                encoding="utf-8",
+            )
+            proc = self.run_license_check(
+                project,
+                extra_env=env,
+                extra=("--policy", str(custom_policy), "--format", "json"),
+            )
+            self.assertNotEqual(proc.returncode, 0, allow)
+            self.assertIn("'allow'", proc.stderr)
+            self.assertIn("UNKNOWN", proc.stderr)
+            self.assertEqual(proc.stdout, "")
+        self.assertFalse(sentinel.exists())
+        custom_policy.write_text(
+            'schema_version = 1\nallow = ["Custom-1.0"]\ndeny_strong = []\ndeny_weak = []\n',
+            encoding="utf-8",
+        )
+        policy = DEVBASE.load_license_policy(custom_policy)
+        self.assertEqual(policy["allow"], frozenset({"Custom-1.0"}))
+
+    def test_unknown_decisions_exceptions_and_precedence_are_preserved(self) -> None:
+        def demo(expression: str) -> DEVBASE.LicensePackage:
+            return DEVBASE.LicensePackage("npm", "demo", "1.0.0", (expression,))
+
+        missing = DEVBASE.LicensePackage("npm", "demo", "1.0.0", ())
+        for expression in (
+            "UNKNOWN",
+            "MIT AND UNKNOWN",
+            "MIT AND (",
+            "Unlisted-1.0",
+            "Apache-2.0 WITH Unknown-exception",
+        ):
+            result = DEVBASE.evaluate_license_package(demo(expression), self.policy, self.config)
+            self.assertEqual(result.decision, "UNKNOWN", expression)
+        missing_result = DEVBASE.evaluate_license_package(missing, self.policy, self.config)
+        self.assertEqual(
+            (missing_result.decision, missing_result.tier, missing_result.license_expression),
+            ("UNKNOWN", "unknown", "UNKNOWN"),
+        )
+        for expression in ("MIT OR UNKNOWN", "UNKNOWN OR MIT"):
+            result = DEVBASE.evaluate_license_package(demo(expression), self.policy, self.config)
+            self.assertEqual((result.decision, result.tier), ("ALLOWED", "allow"), expression)
+
+        exception = {
+            "package": "npm:demo@1.0.0",
+            "license": "UNKNOWN",
+            "reason": "Reviewed missing metadata",
+        }
+        exception_config = self.make_config(exceptions=[exception])
+        for package in (
+            missing,
+            demo("UNKNOWN"),
+            demo("MIT AND UNKNOWN"),
+            demo("MIT AND ("),
+        ):
+            result = DEVBASE.evaluate_license_package(package, self.policy, exception_config)
+            self.assertEqual(result.decision, "EXCEPTION")
+            self.assertEqual(result.tier, "exception")
+            self.assertEqual(result.detail, "Reviewed missing metadata")
+        self.assertEqual(
+            DEVBASE.evaluate_license_package(
+                demo("Unlisted-1.0"), self.policy, exception_config
+            ).decision,
+            "UNKNOWN",
+        )
+        other = DEVBASE.LicensePackage("npm", "other", "1.0.0", ())
+        self.assertEqual(
+            DEVBASE.evaluate_license_package(other, self.policy, exception_config).decision,
+            "UNKNOWN",
+        )
+        deny_config = self.make_config(deny=["UNKNOWN"], exceptions=[exception])
+        denied = DEVBASE.evaluate_license_package(missing, self.policy, deny_config)
+        self.assertEqual((denied.decision, denied.tier), ("DENIED", "project-deny"))
+
+        allow_config = self.make_config(allow=["Unicode-DFS-2016"])
+        project = self.project("additional-allow", config=allow_config)
+        loaded = DEVBASE.load_project_config(project)
+        self.assertEqual(loaded["license"]["policy"]["allow"], ["Unicode-DFS-2016"])
+        allowed = DEVBASE.evaluate_license_package(demo("Unicode-DFS-2016"), self.policy, loaded)
+        self.assertEqual((allowed.decision, allowed.tier), ("ALLOWED", "allow"))
+
     def test_synced_runtime_runs_standalone_policy_without_project_copy(self) -> None:
         project = self.project("runtime-license")
         config_path = project / ".devbase" / "config.toml"
