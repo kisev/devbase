@@ -251,6 +251,9 @@ class SkillPackageTests(unittest.TestCase):
             template = (common / f"{name}.tmpl").read_text(encoding="utf-8")
             entry = template.split("\ntasks:", 1)[0]
             expected = "\n".join(line for line in entry.splitlines() if not line.startswith("#"))
+            expected = expected.replace(
+                "@@DEVBASE_TASKFILE_SHA256@@", "<sha256-of-reviewed-remote-taskfile>"
+            )
             self.assertIn(expected.strip(), blocks)
         text = " ".join(foundation.split())
         for needle in (

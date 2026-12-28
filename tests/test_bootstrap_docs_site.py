@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests.remote_target import target_args
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "bootstrap.py"
 TEMPLATE = REPO / "templates" / "bootstrap" / "docs-site"
@@ -23,6 +26,7 @@ CORE_AGENT = REPO / "templates" / "agents" / "core.md"
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
 SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -482,6 +486,8 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             bad_source = Path(tmp) / "bad-source"
             (bad_source / "scripts").mkdir(parents=True)
             shutil.copy2(SCRIPT, bad_source / "scripts" / "bootstrap.py")
+            (bad_source / "remote").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / "remote" / "taskfile.yml", bad_source / "remote" / "taskfile.yml")
             shutil.copytree(
                 REPO / "templates" / "bootstrap" / "_common",
                 bad_source / "templates" / "bootstrap" / "_common",
@@ -1083,7 +1089,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             readme = (project / "README.md").read_text(encoding="utf-8")
             setup = readme.split("## Setup", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
             setup_lines = [line.strip() for line in setup.splitlines() if line.strip()]
-            self.assertEqual(setup_lines[0], "task dev:setup")
+            self.assertEqual(setup_lines[0], "task dev:setup -- --target-commit <full-sha>")
             self.assertEqual(setup_lines[1], "task dev:check")
             self.assertNotIn("task dev:sync", setup_lines)
             self.assertIn("npm ci", setup_lines)
@@ -1109,6 +1115,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             self.assertIn(".github/workflows/docs.yml", before_sync)
             self.assertNotIn(".github/workflows/devbase-docs-site.yml", before_sync)
             git(project, "init", "-q")
+            source_commit = git(source, "rev-parse", "HEAD")
+            source_digest = hashlib.sha256(
+                (source / "remote/taskfile.yml").read_bytes()
+            ).hexdigest()
             sync = run_command(
                 [
                     sys.executable,
@@ -1121,6 +1131,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    "--expected-commit",
+                    source_commit,
+                    "--expected-include-sha256",
+                    source_digest,
                 ],
                 project,
                 env,
@@ -1158,6 +1172,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1174,6 +1189,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1203,6 +1219,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1261,6 +1278,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1279,6 +1297,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1295,6 +1314,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,

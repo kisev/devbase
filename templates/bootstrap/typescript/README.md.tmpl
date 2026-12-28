@@ -12,7 +12,7 @@ The root Taskfile and lefthook configuration reference DevBase remotely from Git
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 npm install
 ```
 

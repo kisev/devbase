@@ -93,6 +93,10 @@ including setup previews. Never update a consumer from the DevBase checkout.
    Compare the complete wrapper to the pinned Linux template rendered without extra roots in scratch
    space. Project roots add binary lookups. Never install over live hooks to identify a variant.
    Follow the [rehearsal guide](https://github.com/kisev/devbase/blob/main/docs/en/how-to/update-base.md).
+   Pin one literal YAML anchor digest in root `vars.DEVBASE_TASKFILE_SHA256` and reuse it as
+   `checksum: *alias`; pass the reviewed full `--target-commit` to dry-run, apply and fresh setup for
+   moving refs. Restore existing manifests without applying a newer target (old 0.2.0 CLI restore stays
+   compatible); transition only through reviewed new sync then locked check, never rely on old cached loaders.
    Perform steps 3–5 in the disposable project first.
 3. **Review and sync.** Serialize Task calls. Compare `task dev:sync -- --dry-run` with the intended
    component changes. Preserve project jobs and local edits. After approval run `task dev:sync`,

@@ -78,7 +78,7 @@ python3 scripts/bootstrap.py render python \
 
 ```bash
 cd ../example-python
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:check
 task fast
@@ -162,7 +162,7 @@ Bun необязателен и устанавливается только по
 
 ```bash
 cd ../example-tauri
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 npm ci
 task dev:check
 task fast

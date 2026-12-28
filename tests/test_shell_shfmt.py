@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = (sys.executable, "-I", "-B", str(ROOT / "scripts/devbase.py"), "check-shfmt")
@@ -35,6 +36,12 @@ class ShfmtTests(unittest.TestCase):
         path.write_text(text)
 
     def call(self, *args: str, fails: bool = False) -> str:
+        if (
+            any(part in ("setup", "sync") for part in args)
+            and "--remote" in args
+            and "--expected-commit" not in args
+        ):
+            args = (*args, *target_args(Path(__file__).resolve().parents[1]))
         proc = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, text=True)
         output = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode != 0, fails, f"{args}: {output}")

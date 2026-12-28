@@ -972,6 +972,27 @@ with zero skipped (`394.851 s` and `400.787 s` of unittest time) and `openspec v
 | `mise exec -- task pre-push` | 0 | 410 | 523 passed, 0 skipped (unittest 394.851 s), 42 OpenSpec items |
 | `mise exec -- task full` | 0 | 416 | 523 passed, 0 skipped (unittest 400.787 s), 42 OpenSpec items |
 
+## Verify update source on 2026-12-28
+
+Measured on the stable working tree on top of `130e52f` (not a commit), with one strictly serial pre-push then full
+sequence after the reviewed test fixture adaptations. The first `mise exec -- task pre-push` attempt exited 201 after
+541 unittest tests (380.429 s): 74 failures and 1 error because directly affected tests still called the engine with
+`sync --remote` or `setup --remote` without the verified target arguments and a few docs/template assertions expected
+the old examples. The cause was limited to those test/documentation inputs; `remote/taskfile.yml` did not change.
+The adapted tree then passed both gates. The successful pre-push run exited 0 in 456.719 s with 541 passed tests
+(440.171 s unittest) and 0 skipped; `openspec validate --all` passed 43 items. The subsequent full run exited 0 in
+473.004 s with 541 passed tests (456.342 s unittest) and 0 skipped, 43 OpenSpec items. The reviewed
+`remote/taskfile.yml` SHA-256 is
+`c4648e45fad86457df38d04c22c207519fe1ecd5b414cb307b2541f3fb7ef111`; local sync reported `No changes`.
+Advisory verification and the synthetic probe/simulation record are in
+`openspec/changes/verify-update-source/verification.md`.
+
+| Command | Exit | Seconds | Tests |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` (first attempt) | 201 | 395.361 | 541 tests, 74 failures, 1 error (unittest 380.429 s) |
+| `mise exec -- task pre-push` | 0 | 456.719 | 541 passed, 0 skipped (unittest 440.171 s), 43 OpenSpec items |
+| `mise exec -- task full` | 0 | 473.004 | 541 passed, 0 skipped (unittest 456.342 s), 43 OpenSpec items |
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

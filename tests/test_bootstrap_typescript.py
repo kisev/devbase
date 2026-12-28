@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
@@ -158,6 +159,7 @@ CONVENTIONAL_TYPES = (
 )
 SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -846,6 +848,8 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
         command = [sys.executable, str(DEVBASE_SCRIPT), *args, "--project", str(project)]
         if "--devbase" not in args:
             command.extend(["--devbase", str(REPO), "--remote"])
+        if args and args[0] in ("setup", "sync") and "--expected-commit" not in args:
+            command.extend(target_args(REPO))
         env = offline_env()
         env["XDG_CACHE_HOME"] = str(project.parent / "cache")
         return run_command(command, project, env)

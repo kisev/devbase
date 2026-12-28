@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
@@ -145,6 +146,7 @@ BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
 FULL_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -902,6 +904,7 @@ class RustFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1017,6 +1020,7 @@ class RustFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1035,6 +1039,7 @@ class RustFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1053,6 +1058,7 @@ class RustFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                     "--dry-run",
                 ],
                 project,
@@ -1089,6 +1095,7 @@ class RustFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,

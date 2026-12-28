@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 PACK_COMMAND = (
     'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
@@ -2973,7 +2975,7 @@ class DocumentationContentTest(unittest.TestCase):
         )
         install_lines = [line.strip() for line in docs_install_block.splitlines() if line.strip()]
         self.assertLess(
-            install_lines.index("task dev:setup"),
+            install_lines.index("task dev:setup -- --target-commit <full-sha>"),
             install_lines.index("task dev:sync"),
             "fresh docs-site render must run task dev:setup before task dev:sync",
         )
@@ -4767,7 +4769,10 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertIn("task dev:setup", tutorial)
         self.assertNotIn('source = "../devbase"', self.config_toml)
         # Exercise the documented CI override without rewriting the native include.
-        self.taskfile_yml = self.taskfile_doc_yml
+        digest = hashlib.sha256((ROOT / "remote/taskfile.yml").read_bytes()).hexdigest()
+        self.taskfile_yml = self.taskfile_doc_yml.replace(
+            "<sha256-of-reviewed-remote-taskfile>", digest
+        )
 
         (self.project / ".devbase").mkdir()
         (self.project / "src").mkdir()
@@ -4892,6 +4897,8 @@ class DocumentedExampleTest(unittest.TestCase):
             str(self.devbases),
             "--remote",
         ]
+        if args and args[0] in ("setup", "sync") and "--expected-commit" not in args:
+            command.extend(target_args(self.devbases))
         return self.run_command(command, expect=expect)
 
     def run_project_cli(self, *args, expect=0):
@@ -5556,6 +5563,7 @@ class DocumentedExampleTest(unittest.TestCase):
                 "--devbase",
                 str(ROOT),
                 "--remote",
+                *target_args(ROOT),
             ],
             cwd=single,
             env=self.env,

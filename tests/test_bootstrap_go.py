@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.py"
@@ -25,6 +26,7 @@ FULL_COMMIT_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -820,6 +822,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                     "--dry-run",
                 ],
                 project,
@@ -846,6 +849,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                 ],
                 project,
                 env,
@@ -930,6 +934,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                 ],
                 project,
                 env,
@@ -948,6 +953,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                     "--dry-run",
                 ],
                 project,
@@ -984,6 +990,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                 ],
                 project,
                 env,
@@ -1002,6 +1009,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(ROOT),
                     "--remote",
+                    *target_args(ROOT),
                 ],
                 project,
                 env,

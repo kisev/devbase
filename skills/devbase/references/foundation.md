@@ -76,10 +76,13 @@ Merge this into root `taskfile.yml`, preserving project tasks:
 ```yaml
 version: '3'
 
+vars:
+  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "<sha256-of-reviewed-remote-taskfile>"
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
+    checksum: *devbase_include_sha256
 ```
 
 Keep project jobs alongside the guard in root `lefthook.yml`:
@@ -125,7 +128,11 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
   refusal before migration starts leaves no new lock. An owner who verified no installer or Git operation is active
   must remove the empty lock explicitly, never by PID or age. DevBase has no automatic whole-set or stale-lock
   recovery.
-- Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run` first. Run setup after a ref change.
+- Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run --target-commit <full SHA>` first and
+  apply the same explicit target commit; fresh `task dev:setup -- --target-commit <full SHA>` also needs an exact
+  target. Keep one reviewed YAML anchor for `DEVBASE_TASKFILE_SHA256` and native `checksum: *alias`.
+  Existing-manifest setup restores only the manifest commit (old 0.2.0 CLI compatible); report old cached loaders as
+  requiring review and cache warm-up.
 - `task dev:check` writes nothing. Use `task --offline dev:check` with the locked runtime.
   Modified or missing managed files still fail closed. Drift, outdated content or provenance mismatch in pinned mode
   reports `STALE_BASE` or outdated provenance non-zero. An offline manifest-only check is rejected because it cannot

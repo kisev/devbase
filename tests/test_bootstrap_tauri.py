@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
@@ -239,6 +240,7 @@ BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
 FULL_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -1181,7 +1183,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             quick_lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            self.assertEqual(quick_lines[0], "task dev:setup")
+            self.assertEqual(quick_lines[0], "task dev:setup -- --target-commit <full-sha>")
             self.assertNotIn("task dev:sync", quick_lines)
             self.assertIn("npm ci", quick_lines)
             self.assertIn("npm run tauri -- dev", quick_lines)
@@ -1267,7 +1269,7 @@ class TauriFixtureTests(unittest.TestCase):
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            self.assertEqual(lines[0], "task dev:setup")
+            self.assertEqual(lines[0], "task dev:setup -- --target-commit <full-sha>")
             self.assertEqual(lines[1], "npm ci")
             subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
             self.assertNotIn("DEVBASE_SOURCE", readme)
@@ -1284,6 +1286,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1337,6 +1340,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1512,6 +1516,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1530,6 +1535,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,
@@ -1548,6 +1554,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                     "--dry-run",
                 ],
                 project,
@@ -1584,6 +1591,7 @@ class TauriFixtureTests(unittest.TestCase):
                     "--devbase",
                     str(source),
                     "--remote",
+                    *target_args(source),
                 ],
                 project,
                 env,

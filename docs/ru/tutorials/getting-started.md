@@ -217,10 +217,13 @@ Ref по умолчанию — `main`; теги релиза становятс
 ```yaml
 version: '3'
 
+vars:
+  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "<sha256-of-reviewed-remote-taskfile>"
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
+    checksum: *devbase_include_sha256
 
 tasks:
   test:
@@ -267,7 +270,7 @@ pre-commit:
 В корне Git-проекта выполните:
 
 ```bash
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 task --offline dev:check
 task --offline dev:gates
 task --offline fast

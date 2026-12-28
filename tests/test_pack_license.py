@@ -19,6 +19,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.remote_target import target_args
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "packs" / "licenses" / "license_policy.py"
 
@@ -2854,6 +2856,7 @@ snapshots:
                 "--project",
                 str(project),
                 "--remote",
+                *target_args(REPO_ROOT),
             ],
             cwd=str(project),
             env=env,

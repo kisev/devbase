@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
@@ -1032,6 +1033,7 @@ class BaseSourceSetupGitFixtureTests(unittest.TestCase):
                 "--devbase",
                 str(source),
                 "--remote",
+                *target_args(source),
             ],
             cwd=project,
             env=offline_env({"XDG_CACHE_HOME": str(self.base / "local-cache")}),

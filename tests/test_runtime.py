@@ -73,7 +73,11 @@ class RuntimeTests(fixtures.GitConsumerFixture):
                 "sync",
                 "--remote",
                 "--devbase",
-                self.base,
+                str(self.base),
+                "--expected-commit",
+                self.main,
+                "--expected-include-sha256",
+                hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest(),
                 cwd=project,
             )
 

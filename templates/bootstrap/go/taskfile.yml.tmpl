@@ -2,10 +2,13 @@
 # from GitHub by default. CI sets DEVBASE_TASKFILE to the verified local include.
 version: '3'
 
+vars:
+  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "@@DEVBASE_TASKFILE_SHA256@@"
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
+    checksum: *devbase_include_sha256
 
 tasks:
   hooks:

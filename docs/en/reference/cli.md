@@ -56,8 +56,10 @@ Selected `ci.actionlint`/`ci.zizmor` components add generated `dev:check-ci-acti
 
 ### `setup`
 
-On first adoption setup acquires the selected ref and initializes missing config and gates.
-With a thin manifest it restores the exact commit and verifies `runtime_sha256` without changing project files.
+On first adoption setup requires a reviewed full `--target-commit` (or a verified local/raw-SHA input),
+fetches exactly that commit and initializes missing config and gates. With a manifest it restores the exact
+manifest commit without applying a newer target and verifies provenance without changing project files; old
+0.2.0 CLI restore remains compatible without new flags.
 Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
 Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
 Offline hook-check verifies the bytes and executable status of every required Git wrapper.
@@ -128,7 +130,7 @@ pre-push guarantee for them. Previously skipped simple unconditional `commands` 
 new failures or extra work on empty pushes where such commands exist.
 The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
 
-### `sync [--dry-run] [--resolve overwrite]`
+### `sync [--dry-run] [--resolve overwrite] [--target-commit SHA]`
 
 `sync` resolves the effective component selection. It rejects destination collisions, for example `node` with
 `typescript` on `.oxlintrc.json`/`.oxfmtrc.json`, fail-closed before writes. The error names the destination and both
@@ -153,6 +155,13 @@ Resolve a destination collision by selecting one profile or excluding the confli
 
 If a managed file was edited locally, sync refuses to overwrite it and names the conflict. `--resolve overwrite`
 explicitly replaces it without touching project-owned files.
+
+For a moving ref, pass a full lowercase `--target-commit SHA` matching the reviewed root include
+checksum; apply fetches that exact commit and verifies the include digest before launching the new
+engine. Without the flag, an existing manifest sync uses its locked manifest commit. Missing or
+mismatched target/digest, a declared variable without native Task checksum, or missing/mismatched
+raw-SHA Lefthook ref fails non-zero before candidate execution and without project writes. Old
+cached loaders without target binding are refused for remote writes.
 
 An explicit `task dev:sync`, including the remote task that acquires the selected ref, is the reviewed update flow for
 changed base content. It writes the updated managed files plus new `base_source`/`base_fingerprint`/`base_revision`

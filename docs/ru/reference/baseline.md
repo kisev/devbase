@@ -1010,6 +1010,27 @@ tmpfs/ext4 и рекомендательная проверка записаны
 | `mise exec -- task pre-push` | 0 | 410 | 523 passed, 0 skipped (unittest 394.851 s), 42 OpenSpec items |
 | `mise exec -- task full` | 0 | 416 | 523 passed, 0 skipped (unittest 400.787 s), 42 OpenSpec items |
 
+## Проверка источника обновления 2026-12-28
+
+Измерено на стабильном рабочем дереве поверх `130e52f` (не в коммите), одним строго последовательным прогоном
+pre-push, затем full после одобренных адаптаций тестовых фикстур. Первая попытка `mise exec -- task pre-push`
+завершилась кодом 201 после 541 unittest-теста (380.429 s): 74 failures и 1 error, потому что непосредственно
+затронутые тесты ещё вызывали движок с `sync --remote` или `setup --remote` без проверенных аргументов цели, а
+несколько docs/template-проверок ожидали прежние примеры. Причина ограничивалась этими тестовыми и документационными
+входами; `remote/taskfile.yml` не менялся. После адаптации дерево прошло оба гейта. Успешный pre-push завершился с
+кодом 0 за 456.719 s: 541 тест прошёл (440.171 s unittest), 0 пропусков; `openspec validate --all` прошёл 43
+элемента. Последующий full завершился с кодом 0 за 473.004 s: 541 тест прошёл (456.342 s unittest), 0 пропусков,
+43 элемента OpenSpec. Проверенная SHA-256 `remote/taskfile.yml` —
+`c4648e45fad86457df38d04c22c207519fe1ecd5b414cb307b2541f3fb7ef111`; локальный sync сообщил `No changes`.
+Рекомендательная проверка и запись синтетических проб/симуляций находятся в
+`openspec/changes/verify-update-source/verification.md`.
+
+| Команда | Код | Секунды | Тесты |
+| --- | --- | --- | --- |
+| `mise exec -- task pre-push` (первая попытка) | 201 | 395.361 | 541 тест, 74 failures, 1 error (unittest 380.429 s) |
+| `mise exec -- task pre-push` | 0 | 456.719 | 541 passed, 0 skipped (unittest 440.171 s), 43 OpenSpec items |
+| `mise exec -- task full` | 0 | 473.004 | 541 passed, 0 skipped (unittest 456.342 s), 43 OpenSpec items |
+
 ## Следующий шаг
 
 Пилот подключения `vibe` остаётся отдельным OpenSpec-изменением в `vibe`, допускаемым readiness gate во

@@ -245,7 +245,10 @@ CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
 Дождитесь завершения остальных процессов и повторите каждую упавшую команду. Блокировка внутри
 задачи DevBase сработала бы слишком поздно.
 
-Необязательное поле `checksum` рядом с `flatten: true` закрепляет SHA-256 только для `remote/taskfile.yml`.
+Поле `checksum` рядом с `flatten: true` закрепляет SHA-256 только для `remote/taskfile.yml`; задайте один
+YAML anchor в `vars.DEVBASE_TASKFILE_SHA256` и используйте `checksum: *alias` (Task 3.55.0 не шаблонизирует
+`checksum`). Для движущегося ref применение требует явный `--target-commit`; raw SHA требует тот же SHA в `ref`
+Lefthook.
 При `ref=main` остальные файлы репозитория продолжают обновляться. Если файл изменился, Task отклонит
 include ещё до запуска `dev:check` или `dev:sync`. Проверьте содержимое файла в выбранном коммите,
 вычислите `sha256sum remote/taskfile.yml` для этих же байтов и явно обновите контрольную сумму в проекте.

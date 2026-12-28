@@ -77,7 +77,7 @@ wrappers:
 
 ```bash
 cd ../example-python
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:check
 task fast
@@ -160,7 +160,7 @@ Tauri commands:
 
 ```bash
 cd ../example-tauri
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 npm ci
 task dev:check
 task fast

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -196,6 +197,29 @@ class PythonStackTests(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         if command == "sync" and "--remote" not in extra:
             extra = (*extra, "--remote")
+        if (
+            command in ("sync", "setup")
+            and "--remote" in extra
+            and "--expected-commit" not in extra
+        ):
+            source = None
+            if "--devbase" in extra:
+                source = Path(extra[extra.index("--devbase") + 1])
+            else:
+                cfg = project / ".devbase/config.toml"
+                if cfg.is_file():
+                    import tomllib
+
+                    source = Path(
+                        tomllib.loads(cfg.read_text(encoding="utf-8"))["devbase"]["source"]
+                    )
+            if source is None:
+                source = REPO
+            commit = subprocess.check_output(
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+            ).strip()
+            digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
+            extra = (*extra, "--expected-commit", commit, "--expected-include-sha256", digest)
         return run_command(
             [sys.executable, str(SCRIPT), command, "--project", str(project), *extra],
             cwd=project,

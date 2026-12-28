@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import target_args
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.py"
@@ -168,6 +169,7 @@ CONVENTIONAL_TYPES = (
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
+    "@@DEVBASE_TASKFILE_SHA256@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -803,6 +805,8 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
         ]
         if "--devbase" not in extra:
             args.extend(["--devbase", str(ROOT), "--remote"])
+        if command in ("setup", "sync") and "--expected-commit" not in extra:
+            args.extend(target_args(ROOT))
         env = offline_env()
         env["XDG_CACHE_HOME"] = str(project.parent / "cache")
         return run_command(args, project, env)

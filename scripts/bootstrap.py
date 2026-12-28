@@ -9,6 +9,7 @@ directory. Existing project files are never overwritten unless --force is used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import sys
@@ -47,7 +48,11 @@ def available_templates(repo_root: Path = REPO_ROOT) -> list[str]:
 
 
 def _validate_values(
-    project: str, holder: str, year: str, devbase_source: str | None
+    project: str,
+    holder: str,
+    year: str,
+    devbase_source: str | None,
+    repo_root: Path = REPO_ROOT,
 ) -> dict[str, str]:
     raw_values = [
         ("project", project),
@@ -77,6 +82,10 @@ def _validate_values(
     }
     if devbase_source is not None:
         values["@@DEVBASE_SOURCE@@"] = devbase_source
+    include = repo_root / "remote" / "taskfile.yml"
+    if include.is_symlink() or not include.is_file():
+        raise BootstrapError("missing or unsafe remote/taskfile.yml for bootstrap include digest")
+    values["@@DEVBASE_TASKFILE_SHA256@@"] = hashlib.sha256(include.read_bytes()).hexdigest()
     return values
 
 
@@ -333,7 +342,7 @@ def render_project(
     if template not in templates:
         available = ", ".join(templates) if templates else "(none)"
         raise BootstrapError(f"unknown template {template!r}; available templates: {available}")
-    values = _validate_values(project, holder, year, devbase_source)
+    values = _validate_values(project, holder, year, devbase_source, repo_root)
     templates_root = repo_root / "templates" / "bootstrap"
     common_dir = templates_root / "_common"
     common_files = _collect_tree(common_dir)

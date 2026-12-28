@@ -52,7 +52,7 @@ offline:
 
 ```bash
 cd ../example-docs
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:sync
 npm ci

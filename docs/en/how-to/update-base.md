@@ -22,11 +22,28 @@ In CI set `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and i
 
 Run `task dev:setup` after cloning or if the Task include, external runtime or Lefthook launcher is missing.
 Setup restores the exact manifest commit, even after `main` advances. It leaves tracked files untouched.
-If the commit is unavailable or conflicts with an explicit SHA, stop and check the reviewed manifest and refs.
-Do not substitute a newer checkout.
+Restore is not an update: use a verified local `DEVBASE_SOURCE`/`DEVBASE_TASKFILE` pair at the manifest commit,
+or the old 0.2.0 loader/CLI with its existing restore contract; the new loader verifies the manifest commit and
+matching include digest, does not pass new flags to the old CLI, and never applies a newer target. If the commit
+is unavailable or the verified include bytes differ from the manifest, stop and check the manifest and refs.
+Do not substitute a newer checkout. Transition an old project explicitly with a reviewed new `dev:sync --target-commit`
+(coordinated root checksum and cache warm-up), then verify with locked `task --offline dev:check`.
+
+Fresh adoption on a moving ref requires an explicit full target commit and reviewed include checksum:
+`task dev:setup -- --target-commit <full SHA>`. The loader fetches exactly that commit; preview and apply never
+resolve a moving ref again. A pre-verified local pair or raw SHA with matching Lefthook ref remains available.
 
 The project and Task include can execute code before `runtime_sha256` is checked. Review the include and its
-checksum before accepting changes. Serialize Task 3.55.0 loads that share a cache.
+checksum before accepting changes. Pin the reviewed SHA-256 of `remote/taskfile.yml` with one YAML anchor used by
+native Task `checksum` and `DEVBASE_TASKFILE_SHA256`; an unbacked variable or template in `checksum` is rejected.
+Task 3.55.0 does not template `checksum`, so use `checksum: *alias` with a literal anchor. Remote apply and fresh
+setup require verified include bytes; old cached loaders are refused with migration guidance rather than protected.
+Serialize Task 3.55.0 loads that share a cache.
+The root Taskfile is trusted project input: Task verifies native `includes.devbase.checksum` against the actual loaded
+include before its commands run. The entrypoint additionally requires that the same `includes.devbase` declares
+`flatten: true` and a canonical `taskfile` matching Task's `.TASKFILE` (literal or the documented `DEVBASE_TASKFILE`
+default substitution); unrelated project includes remain allowed, ambiguous ones refuse before candidate execution.
+The loader cannot establish trust inside already executing untrusted root code.
 Keep `XDG_CACHE_HOME` outside the project. Its default is `~/.cache`. DevBase verifies every file under
 `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` before running cached code.
 Unexpected files, links or modified bytes block execution. Use setup to recover a damaged entry.
@@ -183,6 +200,17 @@ recover stale locks or a whole coordinated hook set.
 1. **Choose the DevBase ref in the remote includes.**
 
    - The default ref is `main`. Only `task dev:sync` updates the locked runtime.
+   - For a moving ref, review the target commit and include bytes, update the root anchor `checksum`, then run
+     `task dev:sync -- --dry-run --target-commit <full SHA>` and apply with the same
+     `task dev:sync -- --target-commit <full SHA>`. Apply fetches exactly that commit, never re-resolves the moved
+     ref; an empty commit with identical include bytes still requires the explicit target commit. A verified
+     temporary `DEVBASE_TASKFILE`/`DEVBASE_SOURCE` pair and raw SHA URLs with checksum and matching Lefthook `ref`
+     remain usable without a persistent checkout; raw SHA mode refuses a mismatched or missing Lefthook ref.
+   - Without `--target-commit`, an existing manifest sync uses its locked manifest commit. Locked offline
+     `dev:check` keeps working after upstream `main` advances while the reviewed include/checksum stays unchanged.
+     Pinned CI `dev:sync --devbase <checkout>` is a separate exact-commit no-op mode and never writes project files.
+   - Migration from an old cached loader requires reviewing the new include bytes, updating the anchor checksum and
+     warming the Task cache before running setup/check/sync. Old loader bytes cannot enforce the new origin binding.
    - Release tags become the normal released form after a release.
    - A full commit SHA is optional.
    - Remote `task dev:sync` fetches the selected ref into a temporary directory or tool cache and passes
@@ -206,9 +234,10 @@ recover stale locks or a whole coordinated hook set.
    - An offline manifest-only check without a base checkout is rejected.
    - Tool version differences are non-fatal warnings. A different diagnostic `base_revision` alone is not stale.
 
-3. **Review the planned changes.** Run `task dev:sync -- --dry-run` to review planned creates, updates and removals.
+3. **Review the planned changes.** Run `task dev:sync -- --dry-run --target-commit <full SHA>` to review planned
+   creates, updates and removals for a moving ref; without a target an existing manifest uses its locked commit.
 
-4. **Run `task dev:sync`.**
+4. **Run `task dev:sync -- --target-commit <full SHA>`** with the same reviewed target.
 
    - It obtains the selected base, materializes changes and records `schema_version = 3` in one reviewable manifest
      diff: `base_source` (`url = "https://github.com/kisev/devbase.git"` and the resolved full commit),
@@ -222,8 +251,9 @@ recover stale locks or a whole coordinated hook set.
      token into a URL+commit keyed cache/temp directory and passes `--devbase <checkout>` to `dev:check`/`dev:sync`.
    - Managed `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are never hand-edited.
      Project-owned `.github/workflows/ci.yml` is never written.
-   - Remote setup tasks acquire the selected ref explicitly. The engine operates on a supplied checkout and does not
-     fetch `base_source` itself. Hooks run offline against local config with tool-managed remote include caches.
+   - Remote setup tasks fetch an explicitly verified target commit (or restore the exact manifest commit), not a
+     moving ref. The engine operates on a supplied checkout and does not fetch `base_source` itself. Hooks run offline
+     against local config with tool-managed remote include caches.
 
 5. **Verify and commit.**
 

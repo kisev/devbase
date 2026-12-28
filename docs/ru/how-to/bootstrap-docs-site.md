@@ -53,7 +53,7 @@ Bun не используется по умолчанию. Он остаётся
 
 ```bash
 cd ../example-docs
-task dev:setup
+task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:sync
 npm ci

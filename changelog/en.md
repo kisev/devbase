@@ -12,6 +12,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
+- Remote updates now bind one reviewed root include digest and exact target commit before launching candidate
+  code or writing files. Moving refs require an explicit target commit, raw SHA mode requires matching Lefthook ref,
+  old cached loaders are refused with migration guidance, and locked checks/setup restore/pinned CI no-op behavior
+  stay separate. See the [update guide](../docs/en/how-to/update-base.md).
 - Active stock Git hook migration now verifies separate backups of each old wrapper's bytes and mode and atomically
   replaces one tested Linux x86-64 path at a time after explicit maintenance-window confirmation, accepting only exact
   stock bytes with the independently verified pinned Lefthook 2.3.3 binary path, owner-only write modes and a hooks

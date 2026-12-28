@@ -1,6 +1,5 @@
 """Pair a cold native Git include with a warm, offline hook on Linux."""
 
-import hashlib
 import json
 import shutil
 import sys
@@ -18,11 +17,6 @@ class IsolatedRuntime(fixtures.GitConsumerFixture):
     def setUp(self):
         super().setUp()
         self.assertEqual(self.include(), self.main)
-        taskfile = self.project / "taskfile.yml"
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        taskfile.write_text(
-            taskfile.read_text().replace("flatten: true", f"flatten: true\n    checksum: {digest}")
-        )
         self.helper = self.base / "scripts/task_isolated.py"
         self.manifest = self.project / ".devbase/manifest.json"
         cache = Path(self.env["XDG_CACHE_HOME"])

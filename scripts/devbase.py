@@ -1275,6 +1275,34 @@ def resolve_source_commit(source: Path, ref: str | None = None) -> str:
     return commit
 
 
+def verify_expected_source(
+    source: Path,
+    expected_commit: str | None,
+    expected_include_sha256: str | None,
+    *,
+    required: bool,
+) -> None:
+    if expected_commit is None and expected_include_sha256 is None:
+        if required:
+            raise DevbaseError(
+                "Remote apply requires a verified target commit and include digest; "
+                "review the include checksum and pass --target-commit or use a verified local input"
+            )
+        return
+    if not expected_commit or not FULL_COMMIT_RE.fullmatch(expected_commit):
+        raise DevbaseError("Invalid verified target commit")
+    if not expected_include_sha256 or not re.fullmatch(r"[0-9a-f]{64}", expected_include_sha256):
+        raise DevbaseError("Invalid verified include digest")
+    include = source / "remote/taskfile.yml"
+    if include.is_symlink() or not include.is_file():
+        raise DevbaseError("Missing or unsafe DevBase include in target checkout")
+    actual_digest = hashlib.sha256(include.read_bytes()).hexdigest()
+    if actual_digest != expected_include_sha256:
+        raise DevbaseError("DevBase target include digest mismatch; review the include checksum")
+    if resolve_source_commit(source) != expected_commit:
+        raise DevbaseError("DevBase source commit does not match the verified target")
+
+
 def git_revision(source: Path) -> str:
     try:
         proc = subprocess.run(
@@ -1316,9 +1344,15 @@ def cmd_sync(
     resolve: str | None,
     *,
     remote: bool = False,
+    expected_commit: str | None = None,
+    expected_include_sha256: str | None = None,
 ) -> int:
     config = load_config(project / CONFIG_REL)
     source = resolve_source(project, config, devbase_override)
+    if remote and source != project:
+        verify_expected_source(source, expected_commit, expected_include_sha256, required=True)
+    elif expected_commit is not None or expected_include_sha256 is not None:
+        verify_expected_source(source, expected_commit, expected_include_sha256, required=False)
     config = validate_config(config, source)
     profiles = canonical_profiles(config, source)
     components = effective_components(config, source)
@@ -2117,8 +2151,37 @@ def _default_gates(checks: list[ProfileCheck]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = False) -> int:
+def cmd_setup(
+    project: Path,
+    devbase_override: str | None,
+    *,
+    remote: bool = False,
+    expected_commit: str | None = None,
+    expected_include_sha256: str | None = None,
+) -> int:
     manifest = load_manifest(project)
+    if devbase_override is not None and remote:
+        source = Path(devbase_override).expanduser().resolve()
+        if not source.is_dir():
+            raise DevbaseError(f"DevBase source not found: {source}")
+        if expected_commit is not None or expected_include_sha256 is not None:
+            verify_expected_source(source, expected_commit, expected_include_sha256, required=True)
+        elif manifest is not None:
+            include = source / "remote/taskfile.yml"
+            if include.is_symlink() or not include.is_file():
+                raise DevbaseError("Missing or unsafe DevBase include in restore checkout")
+            if resolve_source_commit(source) != manifest["base_source"]["commit"]:
+                raise DevbaseError("DevBase setup restore must use the exact manifest commit")
+        else:
+            verify_expected_source(source, None, None, required=True)
+    elif expected_commit is not None or expected_include_sha256 is not None:
+        config_for_source = load_config(project / CONFIG_REL)
+        verify_expected_source(
+            resolve_source(project, config_for_source, devbase_override),
+            expected_commit,
+            expected_include_sha256,
+            required=False,
+        )
     if manifest:
         if cmd_check(project, devbase_override):
             return 1
@@ -2145,7 +2208,15 @@ def cmd_setup(project: Path, devbase_override: str | None, *, remote: bool = Fal
         checks = load_profile_checks(source, canonical_profiles(config, source), config)
         gates_path.write_text(_default_gates(checks), encoding="utf-8")
         print(f"CREATE {GATES_REL}")
-    return cmd_sync(project, devbase_override, dry_run=False, resolve=None, remote=remote)
+    return cmd_sync(
+        project,
+        devbase_override,
+        dry_run=False,
+        resolve=None,
+        remote=remote,
+        expected_commit=expected_commit,
+        expected_include_sha256=expected_include_sha256,
+    )
 
 
 def cmd_tier(project: Path, devbase_override: str | None, tier: str) -> int:
@@ -2271,6 +2342,12 @@ def _add_common_options(parser: argparse.ArgumentParser, suppress: bool = False)
         default=False if not suppress else argparse.SUPPRESS,
         help="Use temporary/remote base semantics (not pinned CI and floating-ref checks)",
     )
+    for name in ("--expected-commit", "--expected-include-sha256"):
+        parser.add_argument(
+            name,
+            default=argparse.SUPPRESS if suppress else None,
+            help=argparse.SUPPRESS,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2336,7 +2413,15 @@ def main(argv: list[str] | None = None) -> int:
             _project_path(project, path)
         remote = bool(getattr(args, "remote", False))
         if args.command == "sync":
-            return cmd_sync(project, devbase, bool(args.dry_run), args.resolve, remote=remote)
+            return cmd_sync(
+                project,
+                devbase,
+                bool(args.dry_run),
+                args.resolve,
+                remote=remote,
+                expected_commit=getattr(args, "expected_commit", None),
+                expected_include_sha256=getattr(args, "expected_include_sha256", None),
+            )
         if args.command == "check":
             return cmd_check(project, devbase, remote=remote)
         if args.command == "gates":
@@ -2344,7 +2429,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "measure":
             return cmd_measure(project, devbase, remote=remote)
         if args.command == "setup":
-            result = cmd_setup(project, devbase, remote=remote)
+            result = cmd_setup(
+                project,
+                devbase,
+                remote=remote,
+                expected_commit=getattr(args, "expected_commit", None),
+                expected_include_sha256=getattr(args, "expected_include_sha256", None),
+            )
             if result or args.ref is None:
                 return result
             return _dispatch(project, devbase, "install", args.ref, None, remote)

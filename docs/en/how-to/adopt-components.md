@@ -241,11 +241,14 @@ Run Task processes sharing a Git include cache one at a time. In Task 3.55.0, co
 fail with missing cache files or `not a git repository` even for `task --list-all`. Wait for other
 processes to finish, then rerun each failed command. A lock inside a DevBase task would start too late.
 
-An optional `checksum` next to `flatten: true` pins the SHA-256 digest of `remote/taskfile.yml`
-alone. With `ref=main`, the rest of the repository still floats. If the file changes, Task rejects
-the include before `dev:check` or `dev:sync` can run. Review the file at the intended commit,
-calculate `sha256sum remote/taskfile.yml` on those exact bytes and update the project's checksum
-explicitly. Never copy an unexpected digest from an error without review.
+A `checksum` next to `flatten: true` pins the SHA-256 digest of `remote/taskfile.yml` alone.
+Define it once as a YAML anchor in root `vars.DEVBASE_TASKFILE_SHA256` and use `checksum: *alias`;
+Task 3.55.0 does not template `checksum`. With `ref=main`, the rest of the repository still floats;
+apply therefore needs the explicit reviewed `--target-commit` (or a verified local/raw-SHA input).
+If the file changes, Task rejects the include before `dev:check` or `dev:sync` can run. Review the
+file at the intended commit, calculate `sha256sum remote/taskfile.yml` on those exact bytes and
+update the project's anchor explicitly. Never copy an unexpected digest from an error without review.
+Raw SHA mode also requires that same full SHA in the root Lefthook `ref`.
 
 ### Parallel Task calls on Linux
 

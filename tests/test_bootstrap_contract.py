@@ -150,6 +150,8 @@ def load_bootstrap_module():
 def make_minimal_source(root: Path) -> None:
     (root / "scripts").mkdir(parents=True)
     shutil.copy2(SCRIPT, root / "scripts" / "bootstrap.py")
+    (root / "remote").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO / "remote" / "taskfile.yml", root / "remote" / "taskfile.yml")
     common = root / "templates" / "bootstrap" / "_common"
     (common / ".devbase").mkdir(parents=True)
     (common / ".devbase" / "config.toml.tmpl").write_text(
@@ -208,6 +210,8 @@ def make_actual_common_source(
 ) -> None:
     (root / "scripts").mkdir(parents=True)
     shutil.copy2(SCRIPT, root / "scripts" / "bootstrap.py")
+    (root / "remote").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO / "remote" / "taskfile.yml", root / "remote" / "taskfile.yml")
     shutil.copytree(COMMON, root / "templates" / "bootstrap" / "_common")
     (root / "templates" / "agents").mkdir(parents=True)
     shutil.copy2(CORE_AGENT, root / "templates" / "agents" / "core.md")
@@ -785,6 +789,12 @@ class CommonSkeletonContractTests(unittest.TestCase):
             )
             self.assertEqual(git.returncode, 0, combined(git))
 
+        source_commit = run_command(["git", "rev-parse", "HEAD"], source, git_env).stdout.strip()
+        source_digest = (
+            __import__("hashlib")
+            .sha256((source / "remote" / "taskfile.yml").read_bytes())
+            .hexdigest()
+        )
         for template in load_bootstrap_module().available_templates():
             with self.subTest(template=template), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -812,6 +822,10 @@ class CommonSkeletonContractTests(unittest.TestCase):
                         "--devbase",
                         str(source),
                         "--remote",
+                        "--expected-commit",
+                        source_commit,
+                        "--expected-include-sha256",
+                        source_digest,
                     ],
                     project,
                     env,
@@ -1182,6 +1196,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 token,
                 {
                     "@@PROJECT_NAME@@",
+                    "@@DEVBASE_TASKFILE_SHA256@@",
                     "@@COPYRIGHT_HOLDER@@",
                     "@@COPYRIGHT_YEAR@@",
                 },
@@ -1325,6 +1340,7 @@ class BootstrapSafetyScanTests(unittest.TestCase):
     def test_only_supported_placeholders_are_used_by_common_and_core_agent(self) -> None:
         allowed = {
             "@@PROJECT_NAME@@",
+            "@@DEVBASE_TASKFILE_SHA256@@",
             "@@COPYRIGHT_HOLDER@@",
             "@@COPYRIGHT_YEAR@@",
         }

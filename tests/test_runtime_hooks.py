@@ -1,6 +1,7 @@
 """Exercise the native Lefthook 2.3.3 cache and the installed Git entrypoint."""
 
 import errno
+import hashlib
 import json
 import os
 import re
@@ -187,10 +188,15 @@ class RuntimeHooks(unittest.TestCase):
         self.call("git", "init", "-qb", "main", cwd=upstream)
         self.call("git", "add", ".", cwd=upstream)
         self.call("git", "commit", "-qm", "test: create source", cwd=upstream)
+        self.upstream_commit = self.call("git", "rev-parse", "HEAD", cwd=upstream).strip()
+        digest = hashlib.sha256((upstream / "remote/taskfile.yml").read_bytes()).hexdigest()
         (self.project / "taskfile.yml").write_text(
-            "version: '3'\nincludes:\n  devbase:\n"
+            "version: '3'\nvars:\n"
+            f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{digest}"\n'
+            "includes:\n  devbase:\n"
             "    taskfile: https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\n"
             "    flatten: true\n"
+            "    checksum: *devbase_include_sha256\n"
         )
         self.entry.write_text(ENTRY + "    - name: project\n      run: echo project >> calls\n")
         state = self.project / ".devbase"
@@ -241,7 +247,16 @@ class RuntimeHooks(unittest.TestCase):
             GIT_CONFIG_VALUE_0=devbase_hooks.URL,
         ):
             try:
-                return self.call("task", "-y", "dev:setup", fail=fail, cwd=cwd)
+                return self.call(
+                    "task",
+                    "-y",
+                    "dev:setup",
+                    "--",
+                    "--target-commit",
+                    self.upstream_commit,
+                    fail=fail,
+                    cwd=cwd,
+                )
             finally:
                 self.trace.write_text("")
 
