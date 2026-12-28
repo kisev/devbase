@@ -13,6 +13,35 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Hook expectations and safe runtime recovery on 2026-12-28
+
+The `verify-hook-expectations` and `recover-runtime-safely` changes passed independent review. The
+previously passing `mise exec -- task fast` (7.24 s) and `mise exec -- task dev:check` (0.16 s) were
+retained; no production source changed after those checks.
+
+The first repeated pre-push attempt failed in `test_installed_hook_and_tree` because the 13 GiB
+`/tmp` tmpfs was full and Git could not write the disposable clone. No assertion failed. Without
+deleting shared temporary data, both gates were rerun serially with
+`TMPDIR=/home/kisev/.cache/devbase-pre-push-tmp`:
+
+| Command | Exit | Tests | Unittest seconds |
+| --- | --- | --- | --- |
+| `task pre-push` | 0 | 611 | 273.641 |
+| `task full` | 0 | 611 | 270.122 |
+
+Wall-clock durations were not retained. Advisory verification found no issues:
+
+| Change | Tasks | Requirements | Scenarios | Design |
+| --- | --- | --- | --- | --- |
+| `verify-hook-expectations` | 3/3 | 2/2 | 16/16 | Consistent |
+| `recover-runtime-safely` | 3/3 | 1/1 | 8/8 | Consistent |
+
+For №12, the test-only oracle in `tests/hook_expectations.py` is covered by real hook, lifecycle,
+index-variant, negative-control and output-compatibility tests in `tests/test_hook_expectations.py`.
+For №14, `scripts/devbase.py` cache locking/publication is covered by isolated recovery tests and
+setup/concurrency integration tests in `tests/test_isolated_runtime.py` and `tests/test_runtime.py`.
+No production runtime change was made for №12. Final bilingual-document checks passed afterward.
+
 ## Read-only diagnostics before Task on 2026-12-28
 
 Verified the `diagnose-before-task` change over `324f2c5` before its local commit. The entry is a standalone

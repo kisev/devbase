@@ -19,6 +19,17 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   OS isolation. See the [diagnose guide](../docs/en/how-to/diagnose.md) and
   [diagnostics reference](../docs/en/reference/diagnostics.md).
 
+### Changed
+
+- Runtime setup reuses valid cached records unchanged and serializes same-key publishers with a ten-second bounded lock.
+  It strictly inventories records, repairs missing expected files/directories, and preserves unknown or unsafe damaged
+  records without automatic cleanup. Replacing an
+  existing damaged record requires Linux `renameat2(RENAME_EXCHANGE)`; without atomic exchange it fails before
+  changing that record, while a missing key is published by same-filesystem rename. Readers do not take the publisher
+  lock: the remote Task wrapper checks the full runtime digest immediately before engine launch, including during a
+  controlled exchange. Failed post-exchange verification never exchanges damaged bytes back. See the
+  [base update guide](../docs/en/how-to/update-base.md) for interruption, retry and filesystem limits.
+
 ### Fixed
 
 - Remote updates now bind one reviewed root include digest and exact target commit before launching candidate

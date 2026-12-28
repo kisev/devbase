@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import shutil
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,16 +33,51 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         self.run_tool("task", "dev:setup")
         self.run_tool("task", "--offline", "dev:check")
         policy = root / "packs/licenses/license-policy.toml"
+        policy_bytes = policy.read_bytes()
+        policy_target = self.base / "packs/licenses/license-policy.toml"
+        policy_target_bytes = policy_target.read_bytes()
         policy.unlink()
-        policy.symlink_to(self.base / "packs/licenses/license-policy.toml")
+        policy.symlink_to(policy_target)
+        manifest = self.project / devbase.MANIFEST_REL
+        manifest_before_refusal = manifest.read_bytes()
         self.run_tool(
             "task", "--offline", "dev:check-core-license-policy", fail=True, error="task dev:setup"
         )
+        self.run_tool(
+            "task",
+            "dev:setup",
+            fail=True,
+            error="refusing to replace DevBase runtime with unknown or unsafe content",
+        )
+        self.assertTrue(policy.is_symlink())
+        self.assertEqual(policy.resolve(), policy_target.resolve())
+        self.assertEqual(policy_target.read_bytes(), policy_target_bytes)
+        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
+        self.assertFalse(marker.exists())
+
+        # The fixture acts as the cache owner: remove the known-path symlink explicitly, then retry.
+        policy.unlink()
         self.run_tool("task", "dev:setup")
         self.assertFalse(policy.is_symlink())
+        self.assertTrue(stat.S_ISREG(policy.lstat().st_mode))
+        self.assertEqual(policy.read_bytes(), policy_bytes)
+        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
+        self.assertFalse(marker.exists())
         extra = root / "unexpected.py"
         extra.symlink_to(engine)
+        extra_target_bytes = engine.read_bytes()
         self.run_tool("task", "--offline", "dev:gates", fail=True, error="task dev:setup")
+        self.run_tool(
+            "task",
+            "dev:setup",
+            fail=True,
+            error="refusing to replace DevBase runtime with unknown or unsafe content",
+        )
+        self.assertTrue(extra.is_symlink())
+        self.assertEqual(extra.resolve(), engine.resolve())
+        self.assertEqual(engine.read_bytes(), extra_target_bytes)
+        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
+        self.assertFalse(marker.exists())
         shutil.rmtree(root)
         self.run_tool("task", "--offline", "dev:check", fail=True, error="task dev:setup")
         self.env["GIT_ALLOW_PROTOCOL"] = ""
@@ -83,7 +120,14 @@ class RuntimeTests(fixtures.GitConsumerFixture):
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(publish, projects))
-        self.assertEqual(list(root.parent.iterdir()), [root])
+        lock = root.parent / f".{root.name}.lock"
+        lock_info = lock.lstat()
+        self.assertTrue(stat.S_ISREG(lock_info.st_mode))
+        self.assertEqual(lock_info.st_nlink, 1)
+        if hasattr(os, "getuid"):
+            self.assertEqual(lock_info.st_uid, os.getuid())
+        self.assertFalse(lock_info.st_mode & 0o077)
+        self.assertEqual({path.name for path in root.parent.iterdir()}, {root.name, lock.name})
         self.run_tool("task", "--offline", "dev:check")
 
     def test_migration_protects_modified_legacy_files_even_with_force(self):

@@ -8,21 +8,35 @@ from __future__ import annotations
 
 import argparse
 import copy
+import ctypes
+import errno
 import hashlib
 import json
 import os
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - used on Windows
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - used on POSIX
+    msvcrt = None
 
 CORE_PROFILE = "core"
 TIERS = ("fast", "pre-push", "full")
@@ -38,6 +52,7 @@ UV_LICENSE = "stacks/docs/uv/LICENSE-MIT"
 UV_CHECK = "scripts/tombi_uv.py"
 UV_SHA256 = "a37fe9fb7987cc0ade5abbaa77e1cf619b66fbb93a6c8754280c869e117e58c5"
 UV_LICENSE_SHA256 = "1cc45f0d9906624c92d834f7890c75f1f6fc6e5216743a8a26cb089dd0ca72b3"
+RUNTIME_LOCK_TIMEOUT_SECONDS = 10.0
 
 
 class DevbaseError(Exception):
@@ -1051,9 +1066,15 @@ def _fingerprint(source: Path, inputs: list[str]) -> str:
     digest = hashlib.sha256()
     for name in inputs:
         path = source / name
-        if path.resolve() != path or not path.is_file():
-            raise DevbaseError(f"missing or unsafe source artifact: {name}")
-        digest.update(f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+        try:
+            if path.resolve() != path or not path.is_file():
+                raise DevbaseError(f"missing or unsafe source artifact: {name}")
+            content = path.read_bytes()
+        except DevbaseError:
+            raise
+        except (OSError, RuntimeError) as exc:
+            raise DevbaseError(f"cannot read fingerprint input {path}: {exc}") from exc
+        digest.update(f"{name}\0{hashlib.sha256(content).hexdigest()}\n".encode())
     return digest.hexdigest()
 
 
@@ -1070,25 +1091,196 @@ def _runtime_digest(commit: str, fingerprint: str) -> str:
     return hashlib.sha256(f"{commit}\0{fingerprint}".encode()).hexdigest()
 
 
+def _runtime_inventory(
+    root: Path,
+) -> tuple[os.stat_result, dict[str, os.stat_result], set[str], set[str]] | None:
+    """Enumerate a runtime without suppressing path, stat, or directory-read errors."""
+    try:
+        root_info = root.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise DevbaseError(f"cannot inspect runtime cache entry {root}: {exc}") from exc
+
+    files: dict[str, os.stat_result] = {}
+    directories: set[str] = set()
+    unsupported: set[str] = set()
+    if not stat.S_ISDIR(root_info.st_mode):
+        unsupported.add(".")
+        return root_info, files, directories, unsupported
+
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                children = list(entries)
+        except OSError as exc:
+            raise DevbaseError(
+                f"cannot enumerate runtime cache directory {directory}: {exc}"
+            ) from exc
+        for entry in children:
+            path = Path(entry.path)
+            relative = path.relative_to(root).as_posix()
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise DevbaseError(f"cannot inspect runtime cache entry {path}: {exc}") from exc
+            if stat.S_ISDIR(info.st_mode):
+                directories.add(relative)
+                pending.append(path)
+            elif stat.S_ISREG(info.st_mode):
+                files[relative] = info
+            else:
+                unsupported.add(relative)
+    return root_info, files, directories, unsupported
+
+
+def _runtime_expected_dirs(inputs: list[str]) -> set[str]:
+    directories: set[str] = set()
+    for name in inputs:
+        parts = name.split("/")[:-1]
+        directories.update("/".join(parts[:index]) for index in range(1, len(parts) + 1))
+    return directories
+
+
 def _cache_matches(root: Path, inputs: list[str], fingerprint: str) -> bool:
+    inventory = _runtime_inventory(root)
+    if inventory is None:
+        return False
+    info, files, directories, unsupported = inventory
     if (
-        not root.is_dir()
-        or root.is_symlink()
-        or root.stat().st_mode & 0o077
-        or root.stat().st_uid != os.getuid()
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_mode & 0o077
+        or info.st_uid != os.getuid()
+        or unsupported
+        or any(entry.st_nlink != 1 for entry in files.values())
+        or set(files) != set(inputs)
+        or directories != _runtime_expected_dirs(inputs)
     ):
         return False
-    files = []
-    for path in root.rglob("*"):
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
-            return False
-        if path.is_dir() and not any(path.iterdir()):
-            return False
-        if path.is_file():
-            if path.stat().st_nlink != 1:
-                return False
-            files.append(path.relative_to(root).as_posix())
-    return sorted(files) == inputs and _fingerprint(root, inputs) == fingerprint
+    try:
+        actual = _fingerprint(root, inputs)
+    except DevbaseError as exc:
+        raise DevbaseError(f"cannot fingerprint runtime cache entry {root}: {exc}") from exc
+    except OSError as exc:
+        raise DevbaseError(f"cannot fingerprint runtime cache entry {root}: {exc}") from exc
+    return actual == fingerprint
+
+
+def _runtime_record_known(root: Path, inputs: list[str]) -> bool:
+    """Return whether an invalid entry contains only the expected ordinary files."""
+    inventory = _runtime_inventory(root)
+    if inventory is None:
+        return False
+    info, files, directories, unsupported = inventory
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+        or unsupported
+        or any(entry.st_nlink != 1 for entry in files.values())
+    ):
+        return False
+    # A missing known file is repairable. Unexpected files/directories and
+    # links are not: their ownership cannot be inferred by the cache.
+    return set(files) <= set(inputs) and directories <= _runtime_expected_dirs(inputs)
+
+
+@contextmanager
+def _runtime_key_lock(parent: Path, digest: str):
+    """Serialize cooperating publishers without age-based stale-lock removal."""
+    lock_path = parent / f".{digest}.lock"
+    flags = os.O_CREAT | os.O_RDWR
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(lock_path, flags, 0o600)
+    except OSError as exc:
+        raise DevbaseError(f"cannot lock DevBase runtime cache key: {exc}") from exc
+    locked = False
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+            or info.st_nlink != 1
+        ):
+            raise DevbaseError(f"unsafe runtime lock: {lock_path}")
+        deadline = time.monotonic() + RUNTIME_LOCK_TIMEOUT_SECONDS
+        if fcntl is not None:
+            while True:
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except BlockingIOError as exc:
+                    if time.monotonic() >= deadline:
+                        raise DevbaseError(
+                            f"timed out waiting for DevBase runtime lock: {lock_path}"
+                        ) from exc
+                    time.sleep(0.05)
+        elif msvcrt is not None:  # pragma: no cover - Windows
+            msvcrt_api: Any = msvcrt
+            if info.st_size == 0:
+                os.write(descriptor, b"\0")
+            while True:
+                try:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt_api.locking(descriptor, msvcrt_api.LK_NBLCK, 1)
+                    locked = True
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EDEADLK):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise DevbaseError(
+                            f"timed out waiting for DevBase runtime lock: {lock_path}"
+                        ) from exc
+                    time.sleep(0.05)
+        else:  # pragma: no cover - unsupported platform
+            raise DevbaseError("runtime cache locking is unsupported on this platform")
+        yield
+    finally:
+        try:
+            if locked:
+                if fcntl is not None:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                elif msvcrt is not None:  # pragma: no cover - Windows
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt_api: Any = msvcrt
+                    msvcrt_api.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
+        finally:
+            os.close(descriptor)
+
+
+def _exchange_runtime_paths(left: Path, right: Path) -> None:
+    """Atomically exchange two sibling directories, failing before mutation if unsupported."""
+    if sys.platform != "linux":
+        raise DevbaseError("atomic runtime recovery is unsupported on this platform")
+    try:
+        renameat2 = ctypes.CDLL(None, use_errno=True).renameat2
+    except (AttributeError, OSError) as exc:
+        raise DevbaseError("atomic runtime recovery is unavailable on this filesystem") from exc
+    renameat2.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    renameat2.restype = ctypes.c_int
+    result = renameat2(
+        -100,
+        os.fsencode(left),
+        -100,
+        os.fsencode(right),
+        2,  # RENAME_EXCHANGE
+    )
+    if result:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(right))
 
 
 def _publish_runtime(
@@ -1103,30 +1295,74 @@ def _publish_runtime(
         raise DevbaseError("unsafe DevBase cache path: use an external absolute XDG_CACHE_HOME")
     for directory in (cache, parent):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if directory.stat().st_mode & 0o077 or directory.stat().st_uid != os.getuid():
+        if (
+            directory.is_symlink()
+            or directory.resolve() != directory
+            or directory.stat().st_mode & 0o077
+            or directory.stat().st_uid != os.getuid()
+        ):
             raise DevbaseError(f"expected a private DevBase cache: {directory}")
     fingerprint = manifest["base_fingerprint"]
-    if _cache_matches(target, inputs, fingerprint):
-        return
-    if target.exists() and not restore:
-        raise DevbaseError("invalid DevBase runtime: run task dev:setup")
-    with tempfile.TemporaryDirectory(dir=parent) as tmp:
-        staging = Path(tmp) / "runtime"
-        staging.mkdir(mode=0o700)
-        for name in inputs:
-            path = staging / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source / name, path)
-        if not _cache_matches(staging, inputs, fingerprint):
-            raise DevbaseError("runtime changed during setup")
-        if restore and target.exists() and not _cache_matches(target, inputs, fingerprint):
-            target.rename(Path(tmp) / "invalid")
+    with _runtime_key_lock(parent, manifest["runtime_sha256"]):
+        if _cache_matches(target, inputs, fingerprint):
+            return
         try:
-            staging.rename(target)
-        except OSError:
-            # Another project may have published the same immutable entry concurrently.
+            target.lstat()
+            target_exists = True
+        except FileNotFoundError:
+            target_exists = False
+        except OSError as exc:
+            raise DevbaseError(f"cannot inspect runtime cache entry {target}: {exc}") from exc
+        if target_exists and not restore:
+            raise DevbaseError("invalid DevBase runtime: run task dev:setup")
+        if target_exists:
+            try:
+                known_record = _runtime_record_known(target, inputs)
+            except DevbaseError as exc:
+                raise DevbaseError(
+                    f"cannot safely inventory damaged runtime {target}: {exc}"
+                ) from exc
+            if not known_record:
+                raise DevbaseError(
+                    f"refusing to replace DevBase runtime with unknown or unsafe content: {target}"
+                )
+        with tempfile.TemporaryDirectory(
+            dir=parent, prefix=f".{manifest['runtime_sha256']}."
+        ) as tmp:
+            staging = Path(tmp) / "runtime"
+            staging.mkdir(mode=0o700)
+            for name in inputs:
+                path = staging / name
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                shutil.copyfile(source / name, path)
+            if not _cache_matches(staging, inputs, fingerprint):
+                raise DevbaseError("runtime changed during setup")
+            if target_exists:
+                try:
+                    _exchange_runtime_paths(staging, target)
+                except OSError:
+                    # A test hook or interrupted caller may report an error after the
+                    # exchange. Success is safe only when the target is fully verified.
+                    if _cache_matches(target, inputs, fingerprint):
+                        return
+                    raise
+                except DevbaseError:
+                    if _cache_matches(target, inputs, fingerprint):
+                        return
+                    raise
+                if not _cache_matches(target, inputs, fingerprint):
+                    raise DevbaseError(
+                        f"published DevBase runtime failed verification and was left in place: {target}"
+                    )
+            else:
+                try:
+                    staging.rename(target)
+                except OSError:
+                    if _cache_matches(target, inputs, fingerprint):
+                        return
+                    raise
             if not _cache_matches(target, inputs, fingerprint):
-                raise
+                raise DevbaseError("runtime changed during setup")
 
 
 def _manifest_entry(artifact: Artifact, sha256: str) -> dict[str, str]:

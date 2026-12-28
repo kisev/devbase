@@ -52,7 +52,31 @@ default substitution); unrelated project includes remain allowed, ambiguous ones
 The loader cannot establish trust inside already executing untrusted root code.
 Keep `XDG_CACHE_HOME` outside the project. Its default is `~/.cache`. DevBase verifies every file under
 `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` before running cached code.
-Unexpected files, links or modified bytes block execution. Use setup to recover a damaged entry.
+Unexpected files, links or modified bytes block execution. A valid runtime is reused without mutation. Same-key
+publishers take a bounded lock (at most ten seconds); the kernel releases the lock when its process exits, and setup
+does not infer a stale lock from its age or PID. A timeout is a refusal: wait for the other cooperating operation or
+retry after checking whether it has finished.
+
+For a damaged cache record, setup first makes a strict inventory and stages and verifies a complete replacement on the
+same filesystem. Inventory/read/stat errors fail closed. A valid runtime must have exactly the expected ordinary files
+and directory structure, private ownership and permissions, no unsupported entries, and no multiply-linked files.
+Recovery accepts only subsets of the expected files and directories so missing known paths are repairable; extra
+files/directories, symlinks, hard links, other entry types and unsafe cache/key paths are not. Unknown or unsafe
+records stay at the original path, unchanged, for owner inspection. No cache cleanup or quarantine is performed
+automatically.
+
+Replacing an existing damaged record requires Linux `renameat2(RENAME_EXCHANGE)`. If the platform or filesystem does
+not support atomic exchange, setup fails closed before changing the damaged record; it does not fall back to a
+remove-then-rename sequence. A missing key can be published with one same-filesystem rename. Before launching the
+cached engine, the remote Task wrapper independently checks the complete runtime content digest immediately before
+execution; it does not take the publisher lock. Regression coverage runs that real wrapper while an exchange is
+controlled and confirms that corrupted marker code is not launched. A process stopped before exchange leaves the
+prior key in place; one stopped after exchange leaves the verified replacement at the key. Setup never exchanges the
+damaged prior record back, including when post-exchange validation fails; the replacement stays at the key for
+inspection/retry. A later setup retry can repair a known-only prior record or reuse the verified replacement.
+Abandoned sibling staging data is not cleaned automatically. These guarantees are for cooperating local processes and
+supported local filesystems, not arbitrary writers or network filesystems. See the
+[CLI reference](../reference/cli.md#setup).
 
 ## Rehearse before changing project pins
 

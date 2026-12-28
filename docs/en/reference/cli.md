@@ -69,6 +69,22 @@ On first adoption setup requires a reviewed full `--target-commit` (or a verifie
 fetches exactly that commit and initializes missing config and gates. With a manifest it restores the exact
 manifest commit without applying a newer target and verifies provenance without changing project files; old
 0.2.0 CLI restore remains compatible without new flags.
+For runtime cache recovery, setup reuses a valid record unchanged and serializes same-key publishers with a ten-second
+bounded lock. It strictly inventories the record and prepares and verifies a full replacement before publishing a
+damaged known-only record: missing expected files/directories are repairable, but inventory errors, extra entries,
+links and unsafe paths cause refusal without moving or deleting the record. A valid record must have the exact expected
+file and directory sets, private ownership and permissions, and no unsupported entries or multiply-linked files.
+Replacing an existing record requires Linux `renameat2(RENAME_EXCHANGE)`; if atomic exchange is unavailable,
+setup refuses before changing the damaged record. It never falls back to remove-then-rename or automatic
+cleanup/quarantine. For a missing key, publication uses a same-filesystem rename.
+
+Readers do not take the publisher lock. Immediately before launching the cached engine, the remote Task wrapper checks
+the complete content-derived runtime digest and refuses an invalid tree. The regression fixture exercises this actual
+guarded launch during a controlled exchange. After interruption before exchange, retry can repair the prior known-only
+record; after exchange, retry reuses the verified generation. The publisher never exchanges damaged bytes back,
+including after failed post-exchange verification. Abandoned sibling staging data is not cleaned automatically.
+Guarantees cover cooperating local processes and supported local filesystems, not arbitrary writers or network
+filesystems. See [Update the base content](../how-to/update-base.md) for recovery guidance.
 Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
 Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
 Offline hook-check verifies the bytes and executable status of every required Git wrapper.

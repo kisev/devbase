@@ -176,3 +176,8 @@ in `pre-push`/`full`. Generative LLM/OCR review is a separate review stage and M
 `pre-push` as a blocking hook. `task fast` is the inner-loop gate, `task pre-push` adds unit tests, OpenSpec validation
 and the license policy check, and `task full` is the complete merge gate. Use `task dev:measure` for tier timings; see
 [Measure gates](../how-to/measure-gates.md) and [CLI](cli.md).
+
+Hook lifecycle expectations are test-only: disposable-repository regressions use real `git hook run` dispatch and
+observe required IDs and exact commands out-of-band. They distinguish permitted skips from missing starts/finishes,
+duplicate or unknown executions, exec failures and nonzero command results without changing hook stdout or adding
+consumer jobs. These fixtures do not use the current checkout's Git index.
