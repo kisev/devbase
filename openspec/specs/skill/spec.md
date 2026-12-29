@@ -271,10 +271,10 @@ update `AGENTS.md`. The `docs.mdformat` full check and staged hook MUST exclude 
 
 ### Requirement: Skill is verified offline and evidenced in both baselines
 
-Implementation MUST add stdlib-only offline `tests/test_devbase_skill.py` and update shared docs/tooling tests. Both
-baseline pages MUST record exact commands, exit codes and durations for skill, docs tooling, sync/check/gates and
-required verification, plus the advisory verify result. `task fast`, `task pre-push`, `task full` and
-`openspec validate --all` MUST remain required; no commit or archive occurs without explicit operator approval.
+DevBase MUST maintain offline stdlib skill and docs tooling tests. Both baseline pages MUST record
+commands, exit codes and durations for actual runs and advisory verify results. Tests, task fast,
+task pre-push, task full and openspec validate --all remain required subject to self-hosted local
+coverage in gates after 0.3.0. Commit and archive require explicit approval.
 
 #### Scenario: Offline skill tests prove the contract
 
@@ -287,7 +287,15 @@ required verification, plus the advisory verify result. `task fast`, `task pre-p
 - **WHEN** the change is ready for archive review
 - **THEN** both `docs/en/reference/baseline.md` and `docs/ru/reference/baseline.md` have equivalent evidence for the
   skill tests, docs lint/format, `task dev:sync -- --dry-run`, `task dev:check`, gates, `task fast`, `task pre-push`,
-  `task full`, `task dev:measure`, full unit suite and `openspec validate --all`, with no failed command hidden
+  `task full`, full unit suite and `openspec validate --all`, with no failed command hidden
+- **AND** covered tiers are labelled with the covering run and have no invented exit code or duration
+- **AND** diagnostic measurement is reported when explicitly run or separately required
+
+#### Scenario: Measurement is not a routine second run
+
+- **WHEN** a contributor needs evidence for the DevBase skill on an unchanged verified candidate
+- **THEN** the contributor uses the existing command results without invoking dev:measure solely to time them
+- **AND** a separately required measurement, consumer verification or CI job remains required
 
 ### Requirement: Skill stays local to DevBase and optional
 

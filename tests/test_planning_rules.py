@@ -183,6 +183,15 @@ class PlanningFragmentsTest(unittest.TestCase):
         ):
             self.assertIn(needle, combined, f"planning fragments missing {needle!r}")
 
+    def test_apply_tracks_only_the_current_checklist(self):
+        config = read(ROOT / "openspec" / "config.yaml")
+        apply = config.split("  apply:", 1)[1].split("  archive:", 1)[0]
+        self.assertIn("active change", apply)
+        self.assertIn("sourcePath", apply)
+        self.assertNotIn("openspec/changes/", apply)
+        self.assertIn("task full", apply)
+        self.assertIn("equivalent prefix", apply)
+
     def test_config_archive_guidance_and_foundation_spec_cover_advisory_verify(self):
         config = read(ROOT / "openspec" / "config.yaml")
         for needle in (

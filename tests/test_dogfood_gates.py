@@ -33,6 +33,7 @@ class DogfoodGates(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.project = Path(tmp.name)
         self.calls = self.project / "calls"
+        self.dispatch = self.project / "dispatch"
         self.gates = self.project / devbase.GATES_REL
         self.gates.parent.mkdir()
         for path in ("taskfile.yml", devbase.GATES_REL, devbase.CONFIG_REL):
@@ -48,9 +49,11 @@ class DogfoodGates(unittest.TestCase):
             """#!/bin/sh
 set -eu
 test "$#" = 2 && test "$1" = --offline || exit 81
+test "$(pwd -P)" = "$EXPECTED_ROOT" || exit 83
 case "$2" in
   dev:fast|dev:pre-push|dev:full)
     test -z "${TIER_ENTERED:-}" || exit 82
+    echo "$2" >> dispatch
     export TIER_ENTERED=1
     exec "$REAL_TASK" "$@";;
   *) echo "$2" >> calls
@@ -62,10 +65,12 @@ esac
 
     def invoke(self, name, *, fail="", error=False):
         self.calls.write_text("")
+        self.dispatch.write_text("")
         env = dict(
             os.environ,
             PATH=str(self.project) + os.pathsep + os.environ["PATH"],
             REAL_TASK=self.task,
+            EXPECTED_ROOT=str(self.project.resolve()),
             DEVBASE_TASKFILE=str(ROOT / "remote/taskfile.yml"),
             DEVBASE_SOURCE=str(ROOT),
             FAIL_LEAF=fail,
@@ -84,15 +89,35 @@ esac
         return result
 
     def test_public_and_mapped_tiers(self):
+        traces = {}
         for tier in devbase.TIERS:
             for name in (tier, "dev:" + tier):
                 with self.subTest(name=name):
                     self.invoke(name)
                     self.assertEqual(
-                        self.calls.read_text().splitlines(), FAST if tier == "fast" else FULL
+                        self.dispatch.read_text().splitlines(),
+                        ["dev:" + tier] if name == tier else [],
                     )
-        self.invoke("full", fail=FULL[13], error=True)
-        self.assertEqual(self.calls.read_text().splitlines(), FULL[:14])
+                    traces[name] = self.calls.read_text().splitlines()
+                    self.assertEqual(traces[name], FAST if tier == "fast" else FULL)
+        self.assertEqual(traces["fast"], traces["full"][: len(FAST)])
+        self.assertEqual(traces["pre-push"], traces["full"])
+        self.assertEqual(traces["full"].count("test"), 1)
+
+    def test_public_wrapper_can_fail_after_identical_leaves(self):
+        taskfile = self.project / "taskfile.yml"
+        command = "      - task --offline dev:pre-push"
+        taskfile.write_text(taskfile.read_text().replace(command, command + "\n      - exit 23"))
+        for name in ("full", "dev:pre-push", "pre-push"):
+            with self.subTest(name=name):
+                self.invoke(name, error=name == "pre-push")
+                self.assertEqual(self.calls.read_text().splitlines(), FULL)
+
+    def test_shared_failure_stops_public_and_mapped_paths(self):
+        for name in ("full", "pre-push", "dev:full", "dev:pre-push"):
+            with self.subTest(name=name):
+                self.invoke(name, fail=FULL[13], error=True)
+                self.assertEqual(self.calls.read_text().splitlines(), FULL[:14])
 
     def test_diagnostics(self):
         gates = self.gates.read_text()

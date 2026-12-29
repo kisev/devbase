@@ -167,7 +167,24 @@ directly for diagnostics.
 
 `dev:measure` runs 16 tasks instead of 45. The last two tiers share a measurement.
 Each standalone gate still runs independently and stops at the first failure.
-Final verification still requires `task fast`, `task pre-push` and `task full`.
+
+### Local verification in DevBase
+
+Run focused tests while editing. For acceptance, run `task full` on the final candidate and inspect the
+test and OpenSpec results. Only in DevBase itself, this successful run can cover a local tier if its
+commands are an identical ordered prefix. Today `fast` uses the first 13 calls and `pre-push` uses all 16.
+Check the current mappings and actual wrappers every time. The recording tests exercise both public
+and mapped paths with offline arguments, the project working directory and failure controls.
+
+Compare arguments, environment, overrides and stop-on-error behavior. Exercise a changed wrapper or
+uncertain tier separately. A wrapper can fail after all its checks pass. That failure blocks acceptance.
+Require the same synced base, working tree including uncommitted inputs, relevant index, tool versions
+and environment. A failed, interrupted or stale full run, or a skipped required check, requires a fresh run.
+
+Record the candidate, commands, exits, durations, test counts and reasons for skips. For example, write
+`pre-push: covered by task full` without claiming a separate exit code or duration. Keep the actual evidence
+for review. Do not run `dev:measure` just to reproduce timings. Git hooks, separately required measurements,
+CI jobs and consumer checks still run as prescribed.
 
 ## Commit hooks and review
 

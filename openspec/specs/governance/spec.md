@@ -85,11 +85,11 @@ clean-install/binary-start evidence before pinning; non-permissive tools MUST be
 
 ### Requirement: Changes are verified against artifacts before archiving
 
-Before archiving or declaring a change ready, agents SHOULD run the advisory `openspec-verify-change` (`opsx verify`)
-implementation-vs-artifacts verification, fix CRITICAL findings and record the result. Verify MUST NOT replace or weaken
-tests, `task fast`/`pre-push`/`full`, `openspec validate --all`, become a required gate or CI step, or authorize commit
-or archive without an explicit operator command. DevBase MUST ship copyable guidance in `templates/planning-rules/` and
-agent/docs materials.
+Before readiness or archive, agents SHOULD run advisory openspec-verify-change (opsx verify), fix
+CRITICAL issues and record results. Verify MUST NOT replace tests, fast, pre-push, full or OpenSpec
+validation, add a gate or authorize commit or archive. DevBase MUST ship copyable guidance in
+templates/planning-rules/ and agent docs. The self-hosted local coverage rule in gates applies only
+to DevBase on supporting revisions after 0.3.0.
 
 #### Scenario: Advisory verify reports findings before archive
 
@@ -101,7 +101,7 @@ agent/docs materials.
 
 - **WHEN** the advisory verify report is clean or has only non-critical notes
 - **THEN** tests, `task fast`, `task pre-push`, `task full` and `openspec validate --all` still remain mandatory and
-  verify is not added as a required gate or CI step
+  the advisory review supplies no execution evidence for them
 
 #### Scenario: Verify skill availability is discoverable
 
@@ -119,6 +119,12 @@ agent/docs materials.
 
 - **WHEN** verify has been run and its findings are resolved
 - **THEN** the change is still not committed or archived without an explicit operator command
+
+#### Scenario: Existing change receives a correction
+
+- **WHEN** a correction is verified during iteration
+- **THEN** the author uses relevant focused checks and updates only the current change's verified task boxes
+- **AND** final acceptance still requires full evidence on the corrected candidate before closeout
 
 ### Requirement: Synced projects expose their base provenance
 

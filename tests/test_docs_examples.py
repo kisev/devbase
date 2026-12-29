@@ -3453,6 +3453,17 @@ class DocumentationContentTest(unittest.TestCase):
         ):
             self.assertIn(needle, core_readme, f"{needle!r} missing from core profile README")
 
+    def test_local_coverage_guidance_in_both_languages(self):
+        for locale, example in (
+            ("en", "pre-push: covered by task full"),
+            ("ru", "pre-push: покрыт запуском task full"),
+        ):
+            with self.subTest(locale=locale):
+                reference = ROOT / "docs" / locale / "reference"
+                gates = (reference / "gates.md").read_text(encoding="utf-8")
+                self.assertIn(example, gates)
+                self.assertIn("gates.md#", (reference / "skill.md").read_text(encoding="utf-8"))
+
     def test_baseline_evidence_reflects_foundation_and_optional_packs(self):
         en_baseline = read(EN / "reference" / "baseline.md")
         ru_baseline = read(RU / "reference" / "baseline.md")
@@ -5393,7 +5404,7 @@ class DocumentedExampleTest(unittest.TestCase):
         )
         subprocess.run(["git", "-C", str(source_copy), "add", "-A"], check=True)
         subprocess.run(
-            ["git", "-C", str(source_copy), "commit", "-qm", "fixture base"],
+            ["git", "-C", str(source_copy), "commit", "--no-gpg-sign", "-qm", "fixture base"],
             check=True,
         )
 

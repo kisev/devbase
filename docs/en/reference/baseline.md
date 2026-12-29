@@ -13,6 +13,40 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## Local verification coverage on 2026-12-29
+
+For `deduplicate-devbase-verification`, the working tree over `0a97c06` used synced base
+`35cb15f53a3560ded6795ca1a144ca3733bdc36de4a3d7cff8765c6a5e152349` with Task 3.55.0 and
+Python 3.15.3 through mise. The recording fixtures found 13/16/16 calls and one test task per long tier.
+The changed pre-push wrapper failed after all 16 calls. A probe without actionlint and zizmor reported
+`OK (skipped=1)` and was rejected as evidence. The same test with tools passed (0, 0.524 s).
+
+| Command through mise | Exit | Seconds |
+| --- | --- | --- |
+| `python3 -m unittest tests.test_dogfood_gates tests.test_compact_gates -v` (29) | 0 | 18.94 |
+| `python3 -m unittest tests.test_devbase_skill tests.test_docs_examples tests.test_planning_rules -v` (66) | 0 | 22.96 |
+| `task dev:sync -- --dry-run` (No changes) | 0 | 0.29 |
+| `task dev:check` | 0 | 0.29 |
+
+An earlier `task fast` stopped at Markdown lint (201, 8.24 s). The first 66-test run failed
+on inherited Git signing (1, 21.85 s). Fixed Markdown formatting and isolated the temporary fixture commit.
+The next `task fast` stopped at mdformat (201, 14.32 s). Normalized the two localized links.
+Without local sockets, the first `task full` failed in four loopback fixtures (201, 480.35 s).
+All four passed with loopback available (0, 5.12 s). That partial run did not count for acceptance.
+
+On the same working files and index, `GIT_CONFIG_GLOBAL=/dev/null mise exec -- task full`
+passed with loopback available (0, 478.58 s wall time). It ran the suite once, 617 tests in
+461.443 s with no skips, and validated 22 OpenSpec items. The run covered the first 13 calls of
+`fast` and all 16 of `pre-push`. No separate pre-push timing or exit code is claimed.
+The earlier pair ran 611 tests twice in 448.587 and 449.391 s, each with a yq skip.
+The saving comes from avoiding a duplicate invocation. Individual suites still take several minutes.
+The unchanged public test command does not request per-test durations.
+
+`task --offline dev:gates` passed (0, 0.29 s). The successful full run included YAML, TOML and
+Markdown lint and format checks. Tombi warned about missing cached schemas for offline use.
+Advisory Verify covered all 3 requirements and 12 scenarios. Independent review confirmed the
+implementation after clarification of the command list and the skipped-tool probe. No findings remain.
+
 ## Hook expectations and safe runtime recovery on 2026-12-28
 
 The `verify-hook-expectations` and `recover-runtime-safely` changes passed independent review. The

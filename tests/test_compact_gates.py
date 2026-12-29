@@ -321,6 +321,24 @@ class CompactGates(unittest.TestCase):
             self.assertEqual(db.cmd_check(self.project, str(BASE)), 1)
         self.assertIn("GATES: profile check 'python.uv-lock'", output.getvalue())
 
+    def test_moving_a_boundary_changes_only_the_requested_prefix(self):
+        def trace(tier):
+            with patch.object(db.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                self.assertEqual(db.cmd_tier(self.project, str(BASE), tier), 0)
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs["cwd"], self.project)
+                return [call.args[0] for call in run.call_args_list]
+
+        full = trace("full")
+        self.assertEqual(trace("pre-push"), full[:10])
+        self.gates.write_text(
+            self.compact.replace('pre-push = "docs:models:check"', 'pre-push = "test"')
+        )
+        self.assertEqual(trace("pre-push"), full[:8])
+        self.assertEqual(trace("fast"), full[:6])
+        self.assertEqual(trace("full"), full)
+
     def test_tier_stops_and_measure_continues(self):
         with patch.object(db.subprocess, "run") as run:
             run.return_value.returncode = 0

@@ -282,6 +282,22 @@ class SkillPackageTests(unittest.TestCase):
             self.assertIn("no_auto_install: true", content)
             self.assertIn("devbase-guard", content)
 
+    def test_coverage_is_local_and_requires_a_complete_run(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertIn("references/foundation.md#closeout", skill)
+        closeout = FOUNDATION_PATH.read_text(encoding="utf-8").split("### Closeout", 1)[1]
+        closeout = " ".join(closeout.split())
+        for rule in (
+            "Only in DevBase itself",
+            "identical ordered prefix",
+            "wrapper failure blocks acceptance",
+            "skipped required check",
+            "without a separate exit code or time",
+            "Git hooks and hosted CI jobs intact",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, closeout)
+
     def test_gates_planning_and_safety_needles(self) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()

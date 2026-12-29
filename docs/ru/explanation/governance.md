@@ -391,7 +391,8 @@ Skill — только рекомендации. Он не добавляет п
 
 ### Команды проверки
 
-DevBase проверяет себя через:
+Это самостоятельные команды. Перед повторным запуском уровня в самом DevBase сверьтесь с
+[правилом локальной проверки](../reference/gates.md#%D1%81%D0%B0%D0%BC-devbase).
 
 ```bash
 task dev:setup             # install the offline Git preflight

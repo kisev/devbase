@@ -177,6 +177,10 @@ baseline in Verify and review while the tree, synced revision and environment ma
 Rerun affected checks after changes, failures or gaps in evidence. Use `dev:measure` for
 diagnostics only. Keep the actual `full` result as merge evidence.
 
+For DevBase itself, apply the [local coverage rule](gates.md#local-verification-in-devbase).
+The list below shows the available commands. Run a shorter tier separately when its wrapper changes
+or equivalent execution is uncertain. Consumer and hosted checks keep their own requirements.
+
 `tests/test_devbase_skill.py` validates the skill package offline with the standard library: path, frontmatter,
 English content, references, content needles, operator boundaries, Conventional Commits 1.0.0 and multilingual
 changelog needles, stale-claim absence and docs tooling exclusion. `tests/test_docs_examples.py` checks the localized

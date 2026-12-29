@@ -10,6 +10,11 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Changed
+
+- DevBase contributors can use a successful local `task full` run to cover equivalent shorter tiers.
+  Project gates, hooks and CI jobs keep their existing behavior.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

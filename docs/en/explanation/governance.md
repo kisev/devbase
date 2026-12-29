@@ -381,7 +381,8 @@ YAML frontmatter. Markdownlint still validates Markdown and all required gates s
 
 ### Verification commands
 
-DevBase verifies itself with:
+These commands are independent entrypoints. For local acceptance in DevBase, use the
+[coverage rule](../reference/gates.md#local-verification-in-devbase) before repeating a tier.
 
 ```bash
 task dev:setup             # install the offline Git preflight

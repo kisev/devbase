@@ -362,6 +362,14 @@ rewrite history. Sync does not manage `CHANGELOG.md` or `changelog/`.
 
 Closeout requires `task fast`, `task pre-push`, `task full` and `openspec validate --all`.
 
+Only in DevBase itself, a successful final `task full` can cover a local tier with an identical ordered prefix.
+Compare actual commands, arguments, working directory, environment, overrides and failure behavior. Run changed
+wrappers and uncertain paths separately. A wrapper failure blocks acceptance. Match the synced base, working tree
+including uncommitted files, relevant index and tool versions. Repeat full after changed inputs, interruption,
+failure or a skipped required check. Record skips and reasons. List executed commands with exits, durations and
+test counts. Label a covered tier with the covering run, without a separate exit code or time. Keep consumer
+requirements, Git hooks and hosted CI jobs intact. Use `dev:measure` only for diagnostics or a separate requirement.
+
 Before archive, run the advisory `openspec-verify-change` (`opsx verify`) implementation-vs-artifacts check. Fix
 CRITICAL findings and record the result.
 

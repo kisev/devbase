@@ -65,7 +65,9 @@ operations:
     guidance:
       - Read the delta specs, design and tasks before editing.
       - Verify each task with its stated checks before marking it complete.
-      - Update openspec/changes/devbase-foundation/tasks.md only after checks pass.
+      - Update only the active change's checklist at the sourcePath and line returned by Apply after its checks pass.
+      - Run task full on final DevBase inputs. Count a local tier as covered only for a proven equivalent prefix.
+      - Exercise changed or uncertain paths separately. Report skips and never count a missing required check.
   archive:
     guidance:
       - Confirm openspec validate --all passes before and after syncing specs.

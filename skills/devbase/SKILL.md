@@ -71,6 +71,8 @@ exist, and never create artifacts that belong to another reviewed change.
    in Verify and subsequent reviews. Repeat affected checks for changed inputs, failures or missing evidence.
    Review alone requires no rerun. Reserve `dev:measure` for timing investigations. Its compact prefix
    observations include diagnostic work after `first_failure` and cannot certify a merge gate.
+   In DevBase itself, a successful final `task full` may cover a proven identical local prefix. Follow the
+   [local evidence rules](references/foundation.md#closeout). Keep consumer gates, hooks and CI unchanged.
 
 ## Update an existing consumer
 

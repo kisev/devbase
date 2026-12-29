@@ -268,8 +268,16 @@ Instructions for agents working in the DevBase repository.
   and `docs/ru/reference/stacks.md`), document remote includes, the `dev:setup` task and the no-local-checkout
   requirement consistently, and prove documented examples and fixtures with offline tests without network use or
   secrets. Offline stack fixtures never invoke `govulncheck` or depend on network tools.
-- Verify before marking tasks done: relevant unit tests, `task fast`, `task pre-push` and `task full` for merge-ready
-  work.
+- During iteration, run each active task's focused checks before marking its box. For DevBase itself, run
+  `task full` on final inputs. It can cover local `task fast` or `task pre-push` only when their actual commands
+  form an identical ordered prefix, including arguments, working directory, environment and failure behavior.
+  Check both public and mapped entrypoints. Exercise changed wrappers and any uncertain paths separately.
+  A wrapper failure blocks acceptance even after a successful full run.
+- Compare the working tree including uncommitted inputs, relevant index, synced base, tools and environment.
+  A failed, interrupted or stale run, or a skipped required check, gives no coverage. Rerun on final inputs.
+  Record actual commands, exit codes, durations, test counts, skips and reasons. Label covered tiers with the
+  covering run only. Never infer timings or status codes. See `docs/en/reference/gates.md`. This rule leaves
+  Git hooks, hosted CI and consuming projects unchanged.
 - Only `task dev:setup` installs DevBase hooks. `openspec validate --all` validates specs.
 - As an advisory pre-archive review, run `openspec-verify-change` (`opsx verify`) and fix CRITICAL findings. It
   complements and never replaces the required checks or explicit operator approval. Verify does not replace tests,
