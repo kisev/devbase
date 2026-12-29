@@ -58,8 +58,8 @@ npm run check              # oxlint, oxfmt --check, tsc --noEmit and Vitest
 Tauri 2 icons are generated from a project-owned square PNG, not committed as binaries in this template; see
 `src-tauri/icons/README.md` and run `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
 
-Review the resolved Cargo lock separately. Five MPL-2.0 crates in the tested Tauri 2 graph
-block the default license gate even though all npm dependencies pass.
+Review the resolved Cargo and npm inventories alongside the actual release contents.
+A license finding or a missing grant does not block the build.
 
 Code-signing and updater-signing material must stay outside the repository in environment variables or CI secrets:
 
@@ -113,7 +113,7 @@ setup action.
 | `task dev:check-typescript-vitest` | `vitest run` |
 | `task test` | `npm test` and `cargo nextest run` |
 | `task fast` | sync check, hooks, CI actionlint/zizmor, rustfmt, oxlint, oxfmt --check and tsc |
-| `task pre-push` / `task full` | fast plus clippy, nextest, cargo-deny, Vitest, tests and license policy |
+| `task pre-push` / `task full` | fast plus clippy, nextest, cargo-deny, Vitest, tests and an advisory license audit |
 
 `task full` remains the mandatory merge gate. `core.license-policy` runs only in `pre-push`/`full`, never in `fast`, and
 has no hook. Run `cargo fetch --locked` once when a `Cargo.lock` exists so offline metadata and
@@ -126,11 +126,10 @@ The `rust` profile selects `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `ru
 - Keep `cargo fmt --all -- --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.
 - Run tests with `cargo nextest run`; `.config/nextest.toml` stays project-owned.
 - `cargo-deny` is scoped to `cargo deny --offline check bans sources` and `deny.toml` configures `bans` and `sources`
-  only. It intentionally defines no `[licenses]` or advisory database rules: dependency license policy stays owned by
+  only. It defines no `[licenses]` or advisory database rules. The separate report from
   `core.license-policy` (`task dev:check-core-license-policy`,
-  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`),
-  remains authoritative and fail-closed on
-  denied or unknown licenses, and runs only in `pre-push`/`full` with no hook.
+  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`)
+  is advisory and runs only in `pre-push`/`full` with no hook.
 - No hook or check fetches network configuration; keep tests, hooks and fixtures deterministic and offline.
 
 ## License notes
@@ -148,8 +147,8 @@ Direct pinned dependencies use permissive licenses:
   is `NOASSERTION` and its distribution includes statically linked LGPL components, which conflicts with DevBase's
   permissive-only tool policy. No Electron dependency is included.
 
-`core.license-policy` remains the authoritative dependency license gate. Every new Rust, npm or Tauri plugin dependency
-must pass its allow/deny/unknown rules and be reviewed in the project's OpenSpec change.
+Review new Rust, npm and Tauri plugin dependencies in the project’s OpenSpec change.
+Bun lockfiles and package.json without a lockfile produce warnings about incomplete coverage.
 
 ## Commit convention
 

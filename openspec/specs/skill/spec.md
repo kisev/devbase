@@ -63,29 +63,29 @@ sync.
 
 ### Requirement: Skill describes the license pack and permissive-only rule
 
-The skill MUST describe the standalone `packs/licenses/` stdlib offline pack, generic core placeholders, artifact-only
-MIT `core.license` holder/year without `spdx`, and `core.license-policy` in `pre-push`/`full` with no hook. It MUST
-cover allow/deny tiers, SPDX AND/OR/WITH, explicit overrides/exceptions, offline prerequisites and Trivy `0.77.0`, Go
-`UNKNOWN`, Bun manifests fail-closed, and permissive-only tool admission with baseline evidence.
+The skill MUST distinguish optional MIT delivery from the actual project grant, the historical
+permissive-only policy from advisory reporting on supporting revisions after 0.3.0, and a
+successful task from complete analysis. It MUST describe offline tools, use and delivery evidence,
+unsupported inputs, retired settings and remaining local policy.
 
 #### Scenario: License policy guidance matches the pack contract
 
 - **WHEN** the skill package is validated for license guidance
-- **THEN** it mentions `packs/licenses/`, `license-policy.py`, `core.license`, `core.license-policy`,
-  `dev:check-core-license-policy`, `pre-push`, `full`, `UNKNOWN`, SPDX `AND`/`OR`/`WITH`, overrides/exceptions,
-  Trivy `0.77.0`, `bun.lock`/`bun.lockb` fail-closed, and permissive-only pins
+- **THEN** it covers core.license, core.license-policy, dev:check-core-license-policy, incomplete
+  coverage, dependency and tool usage, project evidence and the legacy migration
+- **AND** it never advises replacing a dependency, granting an exception or relicensing solely due to a warning
 
 #### Scenario: License check placement is not weakened
 
 - **WHEN** the skill describes the license policy gate
-- **THEN** it states the check is not in `fast` and has no commit hook, overrides require reasons and OpenSpec
-  deviations, and no second license scanner or non-permissive tool is allowed
+- **THEN** it keeps the selected report in pre-push and full, outside fast and commit hooks
+- **AND** it explains that even confirmed conflicts and scanner errors are advisory through release
 
 #### Scenario: Core license logic is not copied
 
 - **WHEN** the skill package is reviewed for foundation boundaries
 - **THEN** it describes core as license-agnostic with generic `@@CONFIG:<path>@@` placeholders and attributes
-  evaluators/policy/template to `packs/licenses/`
+  the report adapter and template to `packs/licenses/`
 
 ### Requirement: Skill describes gates, planning rules and offline safety
 

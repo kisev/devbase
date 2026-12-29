@@ -79,7 +79,7 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 - Опускает `source` для удалённого подключения. Локальная копия DevBase не требуется.
 - Записывает `[license] copyright_holder` и `copyright_year` без поля `spdx`. Поле `spdx` не требуется и не
   валидируется.
-- Оставляет `[license.policy] allow`/`deny` пустыми.
+- Не добавляет устаревшие списки или исключения политики.
 - Оставляет `[overrides]` универсальными.
 
 ### `.devbase/gates.toml`
@@ -126,6 +126,7 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 - `python = "3.15.3"`;
 - `gitleaks = "8.30.1"`;
 - `trivy = "0.77.0"`;
+- `"aqua:jqlang/jq" = "1.8.2"`;
 - `"aqua:rhysd/actionlint" = "1.7.12"`;
 - `"aqua:zizmorcore/zizmor" = "1.33.1"`.
 
@@ -300,8 +301,8 @@ Mise закрепляет Node и четыре npm-инструмента. Ша�
 Bun необязателен и устанавливается только пользователем, никогда не используется по умолчанию и не закреплён. GitHub
 сообщает `NOASSERTION` и статически слинкованные компоненты LGPL, что выходит за пределы правила permissive-only.
 
-Политика лицензий остаётся неизменной и fail-closed для Bun-манифестов (`bun.lock`, `bun.lockb`) и `package.json`
-без lockfile. Запустите `npm install`, чтобы создать и закоммитить `package-lock.json` до проверки политики лицензий.
+Аудит сообщает о неполном охвате для `bun.lock`, `bun.lockb` и `package.json` без lock-файла.
+Создайте `package-lock.json` командой `npm install` для инвентаризации npm.
 
 ### Rust
 
@@ -318,14 +319,14 @@ Bun необязателен и устанавливается только по
 `deny.toml` побайтно идентичен управляемому шаблону стека Rust. Он ограничен `[bans]` и `[sources]` без секций
 `[licenses]` или `[advisories]`.
 
-`cargo-deny` запускает `cargo deny --offline check bans sources`. `core.license-policy` остаётся авторитетным гейтом
-лицензий зависимостей и не дублируется и не ослабляется `cargo-deny`.
+`cargo-deny` запускает `cargo deny --offline check bans sources` и сохраняет блокирующие ошибки.
+Задача `core.license-policy` формирует отдельный справочный отчёт.
 
 Гейты сопоставляют `rust.rustfmt` в `fast`/`pre-push`/`full`. `rust.clippy`, `rust.nextest` и `rust.deny`
 сопоставляются в `pre-push`/`full`. `task test` запускает `cargo nextest run`.
 
 Mise закрепляет `rust = "1.100.1"`, `cargo-nextest = "0.9.154"` и `cargo-deny = "0.22.3"`. `cargo fetch --locked`
-наполняет локальный кэш для офлайн-метаданных и проверки лицензий.
+наполняет локальный кэш для офлайн-команд Cargo. Охват лицензий при этом может оставаться неполным.
 
 ### Go
 
@@ -386,7 +387,7 @@ Rune — только будущий стек, который стоит пер�
 `"npm:@tauri-apps/cli" = "2.13.1"`.
 
 `[license]` содержит только `copyright_holder` и `copyright_year`. Поле `spdx` не требуется и не валидируется.
-Allow/deny в `[license.policy]` остаются пустыми. Overrides настраивают пути `oxlint`/`oxfmt`.
+Переопределения настраивают пути `oxlint`/`oxfmt`. Прежние настройки политики отсутствуют.
 
 #### Frontend
 
@@ -417,7 +418,7 @@ Vitest.
 Bun необязателен и устанавливается только пользователем, никогда не используется по умолчанию и не закреплён. GitHub
 сообщает `NOASSERTION` и статически слинкованные компоненты LGPL, что выходит за пределы permissive-only правила
 инструментов. В шаблонном `mise.toml` нет ключа `bun`. `bun.lock`, `bun.lockb` и `package.json` без lockfile остаются
-неподдерживаемыми и fail-closed в `core.license-policy`.
+неподдерживаемыми. Аудит предупреждает об этом без блокировки выпуска.
 
 #### Rust-бэкенд и конфигурация
 
@@ -505,8 +506,8 @@ capabilities Tauri 2 с идентификатором `default`, окнами `
 
 Обе CI-проверки остаются в `fast`, `pre-push` и `full`.
 
-`core.license-policy` работает только в `pre-push` и `full`, никогда в `fast`. Он не имеет хука и остаётся
-авторитетным лицензионным гейтом
+`core.license-policy` запускается только в `pre-push` и `full`, вне `fast` и хуков коммита.
+Для справочного отчёта используется отдельный адаптер
 (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 
 `deny.toml` совпадает с управляемым шаблоном Rust и ограничен `[bans]` и `[sources]` без правил `[licenses]` или

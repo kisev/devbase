@@ -75,9 +75,10 @@ and runtime tasks. Full provisions a separate Trivy database when `security.vuln
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire
   the selected ref temporarily; the engine operates on a supplied checkout and hooks stay offline with tool-managed
   remote include caches.
-- The security workflow consumes the separate optional security pack's runtime tasks and does not duplicate or weaken
-  `core.license-policy` (`dev:check-core-license-policy`/`packs/licenses/`) or reference removed core secret/vulnerability
-  component names. The docs-site workflow owns no VitePress pin, Bun dependency or server runtime; VitePress template and
+- The security workflow runs the separate optional security pack’s checks. Security failures remain blocking.
+  The advisory `core.license-policy` task (`dev:check-core-license-policy` in `packs/licenses/`) reports missing
+  evidence, scanner errors and possible conflicts without blocking tests, CI or release.
+  The docs-site workflow owns no VitePress pin, Bun dependency or server runtime; VitePress template and
   pin remain with the separate docs-site change.
 - Release policy is manual: immutable full `major.minor.patch` tags only after a green `full` gate, moving `major.minor`
   on each patch release, `main` as latest, no `v` prefix, consumer SHA pinning allowed without weakening gates, and no

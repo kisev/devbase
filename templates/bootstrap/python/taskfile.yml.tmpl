@@ -44,7 +44,7 @@ tasks:
       - task --offline dev:check-python-uv-lock
 
   pre-push:
-    desc: Pre-push gate (fast checks, project tests and license policy)
+    desc: Pre-push gate (fast checks, project tests and advisory license audit)
     cmds:
       - task --offline fast
       - task --offline test

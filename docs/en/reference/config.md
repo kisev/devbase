@@ -34,10 +34,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 
@@ -149,15 +145,6 @@ Core has no license-specific validation or `spdx` logic. It renders generic `@@C
 [license]
 copyright_holder = "Example Organization"
 copyright_year = "2026"
-
-[license.policy]
-allow = []
-deny = []
-
-[[license.policy.exceptions]]
-package = "npm:example-package@1.2.3"
-license = "GPL-3.0-only"
-reason = "Approved legal exception for internal compatibility; review 2026-12-19"
 ```
 
 - `copyright_holder` is a scalar value substituted through the generic `@@CONFIG:license.copyright_holder@@`
@@ -175,31 +162,14 @@ reason = "Approved legal exception for internal compatibility; review 2026-12-19
 - When `core.license` is excluded, `LICENSE.tmpl` is not rendered and those fields may be omitted.
 - The table round-trips deterministically through config loading and dumping, preserving defaults and arrays.
 
-## `[license.policy]` keys
+## License inventory
 
-`[license.policy]` lives in `.devbase/config.toml` and is read by the separate license pack CLI
-(`packs/licenses/license_policy.py`), not by core logic.
+Use `[license.inventory]` in `.devbase/config.toml` to list additional coverage expectations.
+Keep `required_locks` as an array of project-relative lock paths, including nested workspaces.
+A missing inventory triggers a visible warning without stopping tests. Discovery still covers other locks.
 
-Core `sync`/`check` do not validate policy shape or interpret policy tiers. The standalone pack validates its own
-overrides and exceptions with clear errors when the license check runs in `pre-push`/`full`, not during sync.
-
-- `allow` is an array of non-empty SPDX IDs or expressions added to the canonical allow tier for this project. Canonical
-  deny and unknown rules stay intact. The reserved `UNKNOWN` marker, including whitespace-padded forms, is rejected
-  before scanning in both project `allow` and a `--policy` table's `allow`.
-- `deny` is an array of non-empty SPDX IDs or expressions denied for this project. Project `deny` wins over allow and
-  exceptions.
-- `exceptions` is an array of tables (`[[license.policy.exceptions]]`) with required non-empty `package`, `license` and
-  `reason` strings.
-  - `package` is the inventory identity `ecosystem:name@version`. A wildcard matches only when explicitly written.
-  - `license` is the exact SPDX ID/expression or `UNKNOWN`.
-  - Missing, blank or non-string fields are rejected by the pack's validation with clear errors when the license check
-    runs in `pre-push`/`full`, not during sync.
-  - Exceptions override canonical `deny-strong`, `deny-weak` and `unknown` for that package/license pair. They never
-    override a project `deny`.
-  - Record overrides as deviations in the project's OpenSpec change.
-
-See [License policy reference](license-policy.md) for tiers, SPDX AND/OR/WITH evaluation, offline metadata, the
-`packs/licenses/` pack boundary and the `licenses` CLI.
+The audit identifies legacy `[license.policy]` lists and exceptions and `[license.compatibility]` settings
+and ignores them. No policy table or package exception is needed. See [License audit](license-policy.md).
 
 ## `[overrides]` keys
 
@@ -284,9 +254,8 @@ The error names the destination and both components. Colliding examples:
 The collision is on `.oxlintrc.json`/`.oxfmtrc.json`. DevBase never silently overwrites, merges or shares the
 destination. Resolve it by selecting one profile or excluding the conflicting component with `exclude_components`.
 
-Core does not validate the `[license]` schema or `[license.policy]`. A `copyright_year` is not four-digit validated,
-and `spdx` is ignored. The standalone pack validates policy during the `pre-push`/`full` license check and fails closed
-there with clear errors.
+Core does not validate the `[license]` schema or require a four-digit year. It ignores `spdx`.
+The advisory audit reports gaps in the underlying evidence separately from template or sync errors.
 
 See [Components](components.md), [Stack profiles and preferred dependencies](stacks.md), [License policy](license-policy.md),
 [Gates](gates.md) and [CLI](cli.md).

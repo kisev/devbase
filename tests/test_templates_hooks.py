@@ -108,7 +108,7 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         ),
         "license-policy": (
             "core.license-policy",
-            "trivy",
+            "devbase-script",
             'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
             ("pre-push", "full"),
         ),

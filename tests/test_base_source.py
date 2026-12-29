@@ -39,9 +39,9 @@ tiers = ["fast", "full"]
 [[checks]]
 id = "license-policy"
 component = "core.license-policy"
-tool = "trivy"
-description = "Check dependency licenses against the DevBase license policy"
-command = "python3 .devbase/packs/licenses/license_policy.py licenses --project ."
+tool = "devbase-script"
+description = "Report license compatibility and coverage gaps offline"
+command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
 tiers = ["pre-push", "full"]
 """
 
@@ -68,8 +68,8 @@ SOURCE_TEXT_FILES = {
         "Copyright (c) @@CONFIG:license.copyright_year@@ "
         "@@CONFIG:license.copyright_holder@@\n"
     ),
+    "packs/licenses/matrixseqexpl.json.gz": "opaque test snapshot",
     "packs/licenses/license_policy.py": "#!/usr/bin/env python3\n# fixture license pack\n",
-    "packs/licenses/license-policy.toml": "schema_version = 1\n",
 }
 
 

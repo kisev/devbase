@@ -157,9 +157,11 @@ The workflow restores `.cache/trivy` with `actions/cache`, provisions the vulner
 explicit step with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` where `TRIVY_CACHE_DIR` is
 `${{ github.workspace }}/.cache/trivy`, verifies the cache is populated, and then runs the secret and offline
 vulnerability tasks. A cold cache, provisioning failure, scan finding or tool error fails closed; secret scanning keeps
-redacted non-printing output. The workflow does not duplicate, replace or weaken `core.license-policy`
-(`dev:check-core-license-policy` or `packs/licenses/`), which remains the authoritative license gate in `pre-push` and
-`full`; it also requires no actionlint/zizmor binaries because those checks stay in their own selected-component
+redacted non-printing output. The security workflow runs independently of `core.license-policy`
+(`dev:check-core-license-policy` from `packs/licenses/`). It does not duplicate that advisory report,
+which runs in `pre-push` and `full`. A license finding or coverage gap never blocks tests or publication.
+Keep the log visible. Security failures, runtime integrity errors and failing tests still block their jobs.
+The security workflow needs no actionlint/zizmor binaries because those checks stay in their own selected-component
 `fast`/`full` tasks. Local hooks and unit tests remain offline and never download the database.
 
 ## Docs-site workflow boundary

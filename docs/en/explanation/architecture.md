@@ -96,17 +96,9 @@ DevBase owns only declared managed destinations. These stay project-owned:
 Core has no license-specific logic. It renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml` and
 materializes declared artifacts from external packs.
 
-The license domain lives in the separate `packs/licenses/` pack:
-
-- the standalone standard-library CLI `license_policy.py`;
-- the canonical policy table `license-policy.toml`;
-- the `LICENSE.tmpl` template.
-
-The verified external runtime includes the selected license pack.
-
-`core.license` is a light artifact-only component using `[license] copyright_holder` and `copyright_year`. No `spdx`
-field is required or validated. Policy evaluation, tier tables and overrides belong to the pack. See
-[License policy reference](../reference/license-policy.md).
+The separate `packs/licenses/` pack supplies the standalone `license_policy.py` adapter and `LICENSE.tmpl`.
+The verified external runtime includes selected pack inputs. Core renders the template using
+`[license] copyright_holder` and `copyright_year`. No `spdx` field is required or validated.
 
 ## Default license and dependency policy
 
@@ -116,30 +108,18 @@ The `core` preset includes two non-mandatory license components.
 normal managed conflict protection. An existing project can exclude it to keep its own license, or explicitly resolve
 `CONFLICT LICENSE`.
 
-`core.license-policy` runs the offline dependency license check through the standalone pack CLI
-(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`). It checks against
-`packs/licenses/license-policy.toml` with `allow`, `deny-strong`, `deny-weak` and fail-closed `unknown` tiers.
+`core.license-policy` runs the offline advisory audit through the verified pack CLI
+(`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
+It runs in `pre-push` and `full`, outside `fast` and commit hooks. The task remains required when selected.
+Conflicts and incomplete scans appear in the report without vetoing tests, CI or release.
 
-The check runs only in `pre-push` and `full`, not `fast`. It provides no `pre-commit` hook, so commits and `fast` remain
-usable without Python or Rust dependency metadata. The pack reads `[license.policy]` allow, deny and exceptions from
-`.devbase/config.toml`.
-
-Inventory and metadata are offline:
-
-- Trivy `0.77.0` supplies Node `package-lock.json` inventory;
-- Python licenses come from `.venv` dist-info (`uv sync` prerequisite);
-- Rust licenses come from `cargo metadata --offline` or the local registry cache (`cargo fetch --locked` prerequisite).
-
-Missing metadata fails `pre-push`/`full` with an explicit prerequisite. It never reports a false green.
-`bun.lock` and `bun.lockb` remain unsupported and fail closed.
-
-The narrowed standard-library evaluator plus Trivy inventory is preferred over Grant/Syft or ecosystem-specific
-scanners. That keeps the tier, SPDX and override contract in one place and avoids toolchain sprawl. No new tool pin is
-added.
+Trivy `0.77.0` supplies inventory. jq `1.8.2` reads supported license pairs from OSADL data under
+the combined-work assumption. The adapter reports unknowns and scope limits. It does not evaluate
+SPDX expressions or rank licenses. See [License audit](../reference/license-policy.md).
 
 Stack profiles follow the same permissive and offline boundary. Node LTS `26.15.1` with npm is the pinned TypeScript
-default. Bun is optional and unpinned: GitHub reports `NOASSERTION` plus statically linked LGPL components, so Bun
-lockfiles fail closed. Rust `cargo-deny` is scoped to offline bans and sources only and never replaces
+default. Bun is optional and unpinned: GitHub reports `NOASSERTION` plus statically linked LGPL components.
+`bun.lock` and `bun.lockb` generate coverage warnings. Rust `cargo-deny` checks offline bans and sources separately from
 `core.license-policy`. Go `govulncheck` is `full`-only with its vulnerability database and network caveat. All pins have
 explicit backends and clean-install baseline evidence. See [Stack profiles and preferred dependencies](../reference/stacks.md)
 and [License policy reference](../reference/license-policy.md).
@@ -163,8 +143,8 @@ The vulnerability check needs a separately provisioned offline Trivy cache. Set 
 closed.
 
 Existing `gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins are reused with no new pin. Trivy `0.77.0` stays the single
-scanner pin. `packs/licenses/` and `core.license-policy` remain authoritative and unchanged; security commands never scan
-licenses or invoke the license pack.
+scanner pin. The advisory audit stays in `packs/licenses/` as `core.license-policy`. Security commands never scan
+licenses or invoke the license pack. Security failures remain blocking.
 
 CI workflow files and cache orchestration stay a `ci-pack` integration boundary. Stack-specific security checks belong
 to `stack-expansion`. The security profile adds no CI workflow to core. See
@@ -184,7 +164,7 @@ Tags may resolve to a full commit at sync time. Only the resolved commit is stor
 - template and script sources;
 - selected hook snippets;
 - selected `stacks/<profile>/checks.toml` contracts;
-- selected license pack sources and policy table under `packs/licenses/`;
+- selected license adapter and template inputs under `packs/licenses/`;
 - `core/tools.toml`.
 
 `base_revision` is diagnostic git HEAD metadata only.

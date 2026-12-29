@@ -29,9 +29,8 @@ python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" measure --project .
 Each tier entry reports `tier`, `duration_ms` and `tasks` with `task`, `duration_ms` and `exit_code`. Use the same
 measurement command before and after a change for before/after comparison. `fast` is the inner loop, `pre-push` adds
 scoped unit verification, fast static checks and the license policy check, and `full` is the complete mandatory merge
-gate. Moving a check to a heavier tier is allowed; dropping a required check is not. Measuring `pre-push`/`full` runs
-the license pack check, so its offline Python `.venv` (`uv sync`) and Rust cargo cache (`cargo fetch --locked`)
-prerequisites must be available; missing metadata fails closed rather than passing silently. The license policy check
-runs only in `pre-push`/`full` and has no commit hook.
+gate. Moving a check to a heavier tier is allowed. Preserve required checks. Measuring `pre-push` and `full`
+includes the selected license audit. Its exit code cannot establish inventory coverage. Read the report with
+`task --offline dev:check-core-license-policy` when needed. The task has no commit hook.
 
 See [Gates reference](../reference/gates.md) and [CLI reference](../reference/cli.md).

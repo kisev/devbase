@@ -30,27 +30,10 @@ Instructions for agents working in the DevBase repository.
   offline hooks on their usual caches. Keep manifest identifier arrays inline for lines up to 100 columns.
   Zizmor 1.33.1
   reports a full SHA-256 external `uses:` as unpinned. Keep the full revision and the finding visible.
-- License inventory preserves root and nested `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml`
-  paths. Reconcile every npm target including development and optional records. Exclude only proven local
-  identities. Optional `[license.inventory].required_locks` is a minimum set. Keep every discovered lock in
-  scope and require external evidence for each listed lock, even with populated siblings.
-  Reject conflicting uv source kinds. Distinguish invalid wheel records, absent pins and missing files.
-  Require complete reviewed texts and matching classifiers for ambiguous Python grants, backed
-  by installed RECORD paths, hashes and sizes or a verified wheel. Never infer OR from classifiers.
-  Only `BlueOak-1.0.0` is approved in its family. Distribute copies or portions with its text or a link.
-  Only `Unicode-3.0` is approved in its family. Preserve the copyright and permission notice in copies or
-  documentation. Normalize only the four reviewed slash pairs in the Cargo adapter.
-  Prepare each workspace separately, including installed metadata for alternate Python versions under the lock owner's
-  `.venv/<target>`. Alternatively, keep the primary environment and stage every wheel for a missing version
-  in that owner's `.venv/devbase-wheels/<sha256>.whl`. Verify all locked hashes and require consistent metadata.
-  Never pool environments or skip a lock to make a gate pass.
-  Reconcile pnpm v9 project identities against Trivy including development dependencies. Keep package-manager
-  documents separate and fail closed on missing licenses. Supplement only missing terms using bounded
-  owner-local archives verified against the document's SHA-512 before reading `<root>/package.json`.
-  Require one safe top-level directory and unique paths. Never search for nested manifests.
-  Show uv marker evidence without pruning versions.
-  Treat bundled license references separately from grants, limit legacy slash alternatives to Cargo, and require
-  same-environment setuptools RECORD proof before treating a test egg as a fixture.
+- The license audit is advisory on this revision. Preserve its selected task and the user's existing license.
+  Keep inventory separate from proof of distribution. Never infer compatibility from a lock, a severity category
+  or a successful process exit. Keep uncertainty, legacy warnings and gaps in required lock coverage visible.
+  Security checks, tests, Git hook requirements and runtime integrity remain independently enforced.
 - **OpenSpec is required**: every behavior change goes through `openspec/changes/<name>/` with delta specs, design
   (for shared behavior), tasks and `openspec validate --all` passing. Read `openspec/config.yaml` and the change
   artifacts before editing. Before archiving or declaring a change ready, agents SHOULD run the advisory
@@ -117,8 +100,8 @@ Instructions for agents working in the DevBase repository.
   destination collision (for example `node` plus `typescript` on `.oxlintrc.json`/`.oxfmtrc.json`) fails closed before
   writes naming destination and components; resolve with `exclude_components` or one profile. Prefer `uv`/`ruff`/`ty`/pytest
   for Python, one Oxc stack plus `tsc --noEmit` and Vitest for TypeScript, `clap`/cargo-nextest and cargo-deny for Rust,
-  and the Go standard library plus `flag` for Go. `rust.deny` never replaces `core.license-policy`, which remains the
-  authoritative license gate; `go.govulncheck` is `full`-only and needs the Go vulnerability database (offline mode
+  and the Go standard library plus `flag` for Go. `rust.deny` never replaces `core.license-policy`, which remains an
+  advisory report. `go.govulncheck` is `full`-only and needs the Go vulnerability database (offline mode
   requires a pre-populated module cache and local database via `-db` or mirror; an unreachable database is a failure).
   Full per-stack checks, tiers, hooks, pins, backends, licenses and guidance live in `docs/en/reference/stacks.md` and
   `docs/ru/reference/stacks.md`.
@@ -188,41 +171,37 @@ Instructions for agents working in the DevBase repository.
   database/cache (never a clean
   scan). `core/tools.toml` adds only `profile_tools.security = ["gitleaks", "trivy"]` reusing existing
   `gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins; no new pin or `mise.toml` change is added, and Trivy `0.77.0`
-  stays the single scanner pin. `packs/licenses/` and `core.license-policy` remain authoritative and unchanged; security
-  commands never run `--scanners license` or invoke the license pack and never replace/bypass the license gate. CI
+  stays the single scanner pin. `packs/licenses/` and `core.license-policy` provide advisory reporting; security
+  commands never run `--scanners license` or invoke the license pack and never replace the report. CI
   workflow integration (including the separate offline Trivy cache provisioning step) is a `ci-pack` boundary, not core
   or the security profile, and stack-specific security checks belong to `stack-expansion`. Security docs live in
   `docs/en/reference/security.md` and `docs/ru/reference/security.md`.
-- Explicit `[license.compatibility]` selects the pack's MIT assessment. Keep `licenses --prepare` read-only
-  and non-passing. Separate use from delivery evidence and preserve every inventory record, target and denial.
-  Review input pins and compare actual delivery files. Legacy projects keep tier behavior and JSON v1.
-- License scope is a separate optional pack under `packs/licenses/` (`license_policy.py` standalone stdlib CLI,
-  `license-policy.toml` canonical tier table, `LICENSE.tmpl`). Core has no license-specific logic and renders generic
-  `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`. `core.license` is a light artifact-only component using
-  `[license] copyright_holder` and `copyright_year` (no `spdx` field is required or validated). `core.license-policy`
-  runs only in `pre-push`/`full` (not `fast`, no `pre-commit` hook), generated as `dev:check-core-license-policy` with
-  `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`; the pack reads
-  `[license.policy] allow/deny/exceptions` from `.devbase/config.toml`. Policy tiers, SPDX AND/OR/WITH semantics,
-  overrides and
-  fail-closed `UNKNOWN`/GPL handling stay unchanged; offline prerequisites are Python `.venv` (`uv sync`), Rust cargo
-  metadata/cache (`cargo fetch --locked`) and Trivy `0.77.0` inventory for Node `package-lock.json`. Node LTS `26.15.1`
-  with npm and `package-lock.json` is the pinned TypeScript default; Bun is optional, user-installed and not pinned
-  (GitHub reports `NOASSERTION` plus statically linked LGPL components, outside the permissive allow-tier rule), and
-  `bun.lock`, `bun.lockb` and lockfile-less `package.json` stay unsupported fail-closed. Stack expansion is limited to
-  the documented Python/Rust components and TypeScript/Go profiles; unrelated expansion (bootstrap templates, docs-site,
-  skills and other optional capabilities) belongs to separate reviewed changes.
+- The optional pack in `packs/licenses/` keeps the standalone `license_policy.py` adapter and `LICENSE.tmpl`.
+  Core renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`. `core.license` uses
+  `[license] copyright_holder` and `copyright_year` for the optional MIT template. No spdx setting is required.
+  The selected `core.license-policy` task runs only in `pre-push` and `full` as `dev:check-core-license-policy`
+  with `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`.
+  Trivy 0.77.0 supplies the offline inventory. Pin `"aqua:jqlang/jq" = "1.8.2"` for lookups in the
+  bundled OSADL snapshot. Look up only exact single identifiers, project first. Treat AND, OR, WITH
+  and ambiguous inputs as unknown. Do not fetch data in a gate. Review the data and checksum together.
+  Preserve `[license.inventory].required_locks` as coverage expectations. Ignore retired policy and MIT settings
+  with a diagnostic. Report missing tools, unsupported expressions or manifests and possible conflicts without
+  blocking. Require offline fixtures and bilingual evidence for coverage and failure handling.
+- Node LTS `26.15.1` with npm and `package-lock.json` remains the TypeScript default. Bun stays optional
+  and user-installed. Report `bun.lock`, `bun.lockb` and lockfile-less `package.json` as incomplete coverage.
+  Pin admission remains a separate permissive-license review.
 - Do not weaken required gates. `full` remains the merge gate; no LLM/OCR review in `pre-commit` or `pre-push`.
   Compact `[tier_end]` gates expand inclusive prefixes of `required` and infer exact selected mappings only.
   Keep explicit arrays independent and run each task in a separate offline process.
   Every required check declared by a selected component in `stacks/<profile>/checks.toml` must map under
   `[profile_checks]` to a task that appears in `full`; validation checks only selected components' checks, and sync
   generates `dev:check-<profile>-<id>` tasks and per-component hook jobs only for selected components. The license
-  policy check is a `pre-push`/`full` selected-component check and has no staged `pre-commit` hook.
+  report is scheduled in `pre-push`/`full` and has no staged `pre-commit` hook.
 - Provenance is content-based: manifest `schema_version = 3` records the selected `components`, pinned `base_source`
   (`url = "https://github.com/kisev/devbase.git"` and exact full commit SHA; moving refs are never stored), plus
   `runtime_sha256` over the revision-bound runtime inventory, `check_keys`, `config_fingerprint` and
   `base_fingerprint` over the selected base inputs (template/script sources, selected hook snippets, selected
-  `stacks/<profile>/checks.toml`, selected license pack sources/policy, `core/tools.toml`) and diagnostic
+  `stacks/<profile>/checks.toml`, selected license pack inputs, `core/tools.toml`) and diagnostic
   `base_revision` git HEAD only. Legacy `schema_version = 1` and `schema_version = 2` manifests without
   `base_source` and schema 3 without runtime evidence require explicit local sync to upgrade.
   Unknown versions fail closed naming the manifest path and version.
@@ -243,14 +222,14 @@ Instructions for agents working in the DevBase repository.
   `docs/en/reference/baseline.md` and
   `docs/ru/reference/baseline.md` must record exact commands, exit codes and durations for the selected components
   (including `ty check .` for `python.ty` and clean-install/binary-start evidence for every new pin); unit tests alone
-  do not prove toolchain or component gates work. The license pack uses the existing Trivy `0.77.0` pin only;
-  Grant/Syft and ecosystem-specific scanners are rejected to avoid toolchain sprawl.
+  do not prove toolchain or component gates work. The license audit uses Trivy `0.77.0` and jq `1.8.2`.
+  Preserve source attribution and the CC BY 4.0 notice when updating the OSADL data.
 - Do not modify `vibe`, `gitlaw`, `skills` or other consuming repositories from here; DevBase is the template source.
   Their adoption and deviations belong in their own OpenSpec changes. `vibe` adoption is a separate change gated by
   the readiness gate in `docs/en/explanation/governance.md` and `docs/ru/explanation/governance.md`.
 - Keep `scripts/devbase.py` Python standard-library only; the engine operates offline on a supplied checkout (remote
   tasks acquire the selected ref explicitly), and hooks work offline against local config. The license pack CLI
-  `packs/licenses/license_policy.py` is likewise standard-library only and offline.
+  `packs/licenses/license_policy.py` stays offline and reports unavailable providers without installing them.
 - Documentation is localized under `docs/en/` and `docs/ru/` using the Diátaxis structure (`tutorials/`, `how-to/`,
   `reference/`, `explanation/`), with a language-switch link between every page and its counterpart. New locales use
   `docs/<locale>/` with the same structure. Keep runnable examples in sync between locales; OpenSpec artifacts, code,

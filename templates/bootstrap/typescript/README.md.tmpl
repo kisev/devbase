@@ -17,8 +17,8 @@ npm install
 ```
 
 The template pins exact permissive devDependency versions in `package.json` and the matching toolchain pins in
-`mise.toml`. `npm install` installs them and generates `package-lock.json`; commit that lockfile before running the
-license policy check. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
+`mise.toml`. `npm install` installs them and generates `package-lock.json`; commit the lockfile to
+record the resolved dependencies. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
 `task dev:setup` prepares the external runtime, installs offline hooks and creates the managed workflows and Oxc
 config files. On a clone it restores the locked revision. Use `task dev:sync` to apply reviewed updates.
 
@@ -54,17 +54,16 @@ documentation lives under `docs/`, and `AGENTS.md` contains the shared and TypeS
 - **Bun is optional and user-installed only.** DevBase does not pin Bun or include Bun lockfiles. The license audit
   reports `NOASSERTION` for Bun and statically linked LGPL components, which conflicts with DevBase's permissive-only
   tool policy. A developer may install Bun externally for personal experiments, but no template script, DevBase hook
-  or check depends on it. Bun manifests (`bun.lock`, `bun.lockb`) and lockfile-less `package.json` fail closed in
-  `core.license-policy`; the policy remains fail-closed, so use npm and generate `package-lock.json` with `npm install`
-  before the license policy check.
+  or check depends on it. Bun manifests (`bun.lock`, `bun.lockb`) and lockfile-less `package.json` result in
+  incomplete coverage warnings in `core.license-policy`. Generate `package-lock.json` with `npm install`.
 - Prefer the Node standard library first. Use built-in `node:util` `parseArgs` for simple command-line options, and add
   Commander only when subcommands, generated help or a larger CLI surface justify the dependency; record the choice and
   its permissive license review in the project's OpenSpec change.
 - Use the single Oxc and Vitest toolchain: `oxlint .`, `oxfmt .`/`oxfmt --check .`, `tsc --noEmit` and `vitest run` own
   lint, format, type check and tests. Do not add duplicate ESLint, Prettier or Jest stacks unless the project records
   an explicit deviation in its OpenSpec change.
-- Keep dependencies minimal and permissively licensed. `core.license-policy` remains the authoritative dependency
-  license gate; never weaken, duplicate or bypass it. The template ships no runtime dependencies.
+- Keep dependencies minimal and review the advisory `core.license-policy` report. Findings and scanner errors
+  do not block a release. The template ships no runtime dependencies.
 
 ## Commit convention
 

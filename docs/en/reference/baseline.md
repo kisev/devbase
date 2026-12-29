@@ -13,6 +13,21 @@ Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 After archiving, `openspec validate --all` reports `Totals: 15 passed, 0 failed (15 items)`.
 `full` remains the mandatory merge gate.
 
+## License audit tools on 2026-12-29
+
+The advisory audit uses the Trivy 0.77.0 inventory and a reviewed [OSADL snapshot](license-policy.md)
+dated 2026-10-22. DevBase pins `aqua:jqlang/jq` 1.8.2 for offline lookups. The [jq license
+notices](https://github.com/jqlang/jq/blob/jq-1.8.2/COPYING) identify MIT for the main code.
+On Linux x86-64, mise 2026.12.20 used an empty temporary home with private data, state,
+configuration and cache directories, `MISE_IGNORE_CONFIG=1` and `PATH=/usr/bin:/bin`.
+The initial registry trial without DNS failed (1, 0.04 s). The explicit backend worked with network
+access during installation. The installed binary needs no download during the audit.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `mise install aqua:jqlang/jq@1.8.2` | 0 | 5.93 |
+| `mise exec aqua:jqlang/jq@1.8.2 -- jq --version` (jq-1.8.2) | 0 | 0.01 |
+
 ## Local verification coverage on 2026-12-29
 
 For `deduplicate-devbase-verification`, the working tree over `0a97c06` used synced base

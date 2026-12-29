@@ -51,14 +51,15 @@ skills/devbase/references/optional-packs.md
   fail-closed, дрейф сообщает `STALE_BASE`; в удалённой семантике более новый commit upstream `main` сам по себе не
   валит проверку, закреплённый CI sync является чистым no-op, а движок работает с переданной копией и сам не
   загружает `base_source`.
-- Отдельный пакет `packs/licenses/` владеет офлайн CLI `license_policy.py` на стандартной библиотеке, канонической
-  `license-policy.toml` и `LICENSE.tmpl`; core остаётся лицензионно-агностичным с общими плейсхолдерами конфигурации.
-  `core.license` — MIT с держателем/годом без отдельного поля `spdx`, а `core.license-policy` запускает
-  `dev:check-core-license-policy` только в `pre-push` и `full` (не в `fast`) без commit-хука. Уровни политики,
-  семантика SPDX `AND`/`OR`/`WITH`, явные переопределения и исключения с причинами, fail-closed `UNKNOWN`, Trivy
-  `0.77.0`, офлайн-предусловия и fail-closed манифесты Bun (`bun.lock`, `bun.lockb`, `package.json` без lockfile)
-  остаются без изменений. Каждый явно обязательный lock-файл должен содержать внешние пакеты.
-  [Политика лицензий](license-policy.md) описывает проверку текстов лицензий Python и локальных архивов pnpm.
+- Пакет `packs/licenses/` поставляет необязательный шаблон MIT `LICENSE.tmpl` для `core.license` и адаптер
+  `license_policy.py` для `core.license-policy`. Ядро подставляет значения конфигурации в шаблоны.
+  Отдельно проверьте реальные условия проекта. Задача `dev:check-core-license-policy` остаётся только
+  в `pre-push` и `full`, вне `fast` и без commit-хука. На версиях со справочной проверкой после 0.3.0 даже
+  подтверждённые конфликты и ошибки сканера не блокируют выпуск. Успешная задача может сообщать о неполном охвате.
+  Сопоставьте инвентарь Trivy `0.77.0`, результаты поиска jq по OSADL и состав поставки. Отметьте неизвестные
+  условия, инструменты вне lock-файлов и неподдерживаемые входы (`bun.lock`, `bun.lockb`, `package.json` без lock-файла).
+  [Справочник аудита](license-policy.md) и [инструкция по переходу](../how-to/choose-license-policy.md)
+  описывают устаревшие настройки и отдельные проверки проектов.
 - Допуск инструментов только с permissive-лицензиями требует явных backend и доказательств базовой линии. `full` —
   обязательный гейт перед merge; `fast`, `pre-push` и `full` сопоставляют каждую проверку выбранного компонента через
   `[profile_checks]` в `full`, а гейты ослаблять нельзя. Удалённые задания lefthook детерминированы, ограничены файлами,
@@ -84,7 +85,7 @@ skills/devbase/references/optional-packs.md
   `typescript.oxfmt`, `typescript.tsc`, `typescript.vitest`) на Node LTS `26.15.1` с npm и `package-lock.json`, Rust
   (`rust.nextest`, `rust.deny` только с bans/sources) и Go (`go.fmt`, `go.vet`, `go.staticcheck`, `go.govulncheck`
   только в `full`). Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL);
-  манифесты Bun падают fail-closed.
+  для манифестов Bun выводится предупреждение о неполном охвате.
 - CI-пакет требует одновременно `ci.actionlint` и `ci.zizmor` в `fast`/`full`, материализует управляемые workflow и
   action `devbase-setup` только для выбранных компонентов, оставляет вызыватель проекту, закрепляет сторонние action
   на commit SHA, считает `ghalint` только необязательной рекомендацией и следует политике релизов: неизменяемые полные

@@ -55,7 +55,7 @@ tasks:
       - task --offline dev:check-typescript-tsc
 
   pre-push:
-    desc: Pre-push gate (fast/CI checks, Rust/TypeScript checks, tests and license policy)
+    desc: Pre-push gate (fast/CI checks, Rust/TypeScript checks, tests and advisory license audit)
     cmds:
       - task --offline fast
       - task --offline test
@@ -66,7 +66,7 @@ tasks:
       - task --offline dev:check-typescript-vitest
 
   full:
-    desc: Full merge gate (all required checks, tests and license policy)
+    desc: Full merge gate (all required checks, tests and advisory license audit)
     cmds:
       - task --offline fast
       - task --offline dev:check-core-license-policy

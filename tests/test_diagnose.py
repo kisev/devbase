@@ -178,11 +178,14 @@ class DiagnoseTests(unittest.TestCase):
         devbase = project / ".devbase"
         devbase.mkdir(exist_ok=True)
         component_text = ", ".join(json.dumps(item) for item in components)
+        excluded = ["core.lefthook"]
+        if "core.license-policy" not in components:
+            excluded.append("core.license-policy")
         (devbase / "config.toml").write_text(
             "[devbase]\n"
             'profiles = ["core"]\n'
             f"components = [{component_text}]\n"
-            'exclude_components = ["core.lefthook", "core.license-policy"]\n'
+            f"exclude_components = {json.dumps(excluded)}\n"
             'source = "."\n'
             "extensions = []\n",
             encoding="utf-8",
@@ -442,6 +445,8 @@ class DiagnoseTests(unittest.TestCase):
 
     def test_required_executables_follow_check_commands_not_tool_labels(self) -> None:
         cases = (
+            ("core.license-policy", ("task",), (), ("task",)),
+            ("security.vulnerabilities", ("task",), ("trivy",), ()),
             ("go.fmt", ("task", "go"), ("gofmt",), ()),
             (
                 "go.fmt",

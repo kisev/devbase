@@ -12,11 +12,10 @@
 - Run tests with `cargo nextest run` (`task dev:check-rust-nextest` / `task test`); tests and fixtures must work offline
   and never contain secrets or tokens. Keep `.config/nextest.toml` project-owned.
 - `cargo-deny` is scoped to `cargo deny --offline check bans sources` with `deny.toml` `[bans]`/`[sources]` only. Do not
-  add license rules or an advisory database lookup there: dependency license policy is owned by `core.license-policy`
-  (`task dev:check-core-license-policy`), remains authoritative and fail-closed on denied/unknown licenses, and must not
-  be weakened, duplicated or bypassed. Record intentional license overrides or exceptions in the project's OpenSpec
-  change.
-- Run `cargo fetch --locked` when needed for offline metadata and license policy reads, keep checks and hooks offline
+  add license rules or an advisory database lookup there. Review `core.license-policy`
+  (`task dev:check-core-license-policy`) separately. Findings and incomplete coverage are advisory.
+  Keep cargo-deny failures blocking.
+- Run `cargo fetch --locked` when needed for offline Cargo metadata, keep checks and hooks offline
   and deterministic, and preserve the `fast`, `pre-push` and `full` tiers with every selected check mapped under
   `[profile_checks]` and present in `full` (`full` is mandatory before merge).
 - Follow the inherited Conventional Commits 1.0.0 rule from the core rules for every commit (for example

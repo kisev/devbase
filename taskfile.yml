@@ -37,7 +37,7 @@ tasks:
       - task --offline dev:fast
 
   pre-push:
-    desc: Pre-push gate (fast checks, license policy, unit tests, OpenSpec validation)
+    desc: Pre-push gate (fast checks, advisory license report, unit tests, OpenSpec validation)
     cmds:
       - task --offline dev:pre-push
 

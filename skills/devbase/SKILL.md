@@ -22,7 +22,7 @@ Use this skill when you:
 
 - adopt or update DevBase in a repository and need the current selection, sync/check and provenance workflow;
 - choose additive profiles or attach/remove individual components in `.devbase/config.toml`;
-- validate gates, planning records, hooks, license policy, tools or optional-pack boundaries;
+- validate gates, planning records, hooks, license reporting, tools or optional-pack boundaries;
 - review changes in DevBase or a project generated or launched via DevBase.
 
 Read [Foundation reference](references/foundation.md) for current foundation contracts and
@@ -122,7 +122,7 @@ including setup previews. Never update a consumer from the DevBase checkout.
    clones test both partial staging directions, alternate indexes, project jobs, hook arguments, stdin
    and a failing push job with aligned HEAD. Check selected schema exclusions, per-lock license evidence
    and CI revision binding where applicable. Keep project coverage until parity is proven. Distinguish
-   upstream defects from missing evidence and real policy denials. Stop rollout on regressions.
+   upstream defects from advisory findings, missing evidence and independent project blockers.
    Review [staged inputs](https://github.com/kisev/devbase/blob/main/docs/en/reference/stacks.md).
    Only split destinations are replaced. Ignored links can be writable. Keep `TMPDIR` and logs
    outside the checkout. Explicit `stage_fixed` uses native Lefthook handling. A staged deletion
@@ -149,9 +149,6 @@ including setup previews. Never update a consumer from the DevBase checkout.
   preserve the original staged index for shared checks.
   Independent online Linux calls can opt into `scripts/task_isolated.py` with cold private caches.
   Use ordinary Task for setup and offline hooks. See the adoption guide before copying the optional launcher.
-- For licenses, prepare each uv, Cargo, npm and pnpm lock owner separately. Each explicitly required lock
-  must contribute external packages. See the foundation reference for cross-platform Python metadata and
-  offline pnpm archives.
 - Setup seeds missing `.devbase/gates.toml` from selected checks. Preserve existing mappings and project tasks.
   Task aliases provide `fast`, `pre-push` and `full` unless the project defines them. Use `dev:full` to run the
   mapped tier directly. Change `main` in both includes for tags. For a SHA use the raw GitHub URL for
@@ -162,7 +159,7 @@ including setup previews. Never update a consumer from the DevBase checkout.
   after a release, and a full commit SHA is optional. Task and lefthook caches are tool-managed and never committed.
 - **Config and selection:** `.devbase/config.toml` supports `profiles`, `components`, `exclude_components`,
   optional `source`, `extensions`, `[license] copyright_holder`/`copyright_year`,
-  `[license.policy] allow`/`deny`/exceptions and `[overrides]`. Remote adoption omits `source`; local self-hosted
+  optional `[license.inventory]` required_locks and `[overrides]`. Remote adoption omits `source`. Local self-hosted
   DevBase uses `source = "."`; `--devbase`/`DEVBASE_HOME`/`DEVBASE_SOURCE` are overrides, not required project
   configuration. Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`,
   `ci`, `security`); catalog metadata lives only in `scripts/devbase.py`, checks live in
@@ -177,19 +174,13 @@ including setup previews. Never update a consumer from the DevBase checkout.
   without runtime evidence require explicit local sync. Unknown or unsupported versions fail closed
   naming the manifest path and version. Pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and
   tree/manifest form a clean no-op (`No changes`).
-- **License pack:** the standalone `packs/licenses/` pack owns the standard-library offline CLI `license_policy.py`,
-  canonical `license-policy.toml` tier table and `LICENSE.tmpl`. Core has no license-specific logic and only renders
-  generic config placeholders from project config. `core.license` is artifact-only MIT using `copyright_holder` and
-  `copyright_year` with no separate SPDX identifier field required or validated. `core.license-policy` runs only in
-  `pre-push` and `full` (not `fast`) with no commit hook, generated as `dev:check-core-license-policy`. Policy tiers,
-  SPDX AND/OR/WITH semantics, explicit overrides/exceptions with reasons and OpenSpec deviations, fail-closed
-  `UNKNOWN` (the reserved marker is rejected in project and `--policy` allow arrays), and fail-closed Bun manifests stay
-  intact; Trivy `0.77.0` is the only scanner.
-- **Compatibility:** keep legacy policy unless migration is explicitly approved. For a reviewed MIT project,
-  use the verified license pack's `licenses --prepare` before building. Expect a nonzero preview. Review
-  private execution, original sources, notices, target coverage and generated pins before changing config.
-  Follow the localized license reference. Check the actual single delivery in the normal gates. Keep every
-  lock. Never infer non-conveyance from a dev dependency or turn missing evidence into a conflict or waiver.
+- **License audit:** check the synced revision. DevBase 0.3.0 still enforces the historical policy.
+  On supporting revisions, `core.license` supplies an optional MIT template. Inspect actual project terms
+  separately. Run the selected `dev:check-core-license-policy` report in `pre-push` and `full` only.
+  Use Trivy for inventory and jq for exact lookups in the offline OSADL data.
+  Report scanner errors, incomplete coverage and possible conflicts without blocking release. A successful
+  task does not establish compatibility. Review development use and what actually ships. Keep project-owned
+  checks intact. Follow the [pack and migration guidance](references/foundation.md#license-pack-and-core-boundary).
 - **Tool admission:** every new or retained tool pin needs an explicit backend, a verified permissive/allow-tier
   license and recorded clean-install and binary start baseline evidence; unit tests alone do not prove readiness.
   Non-permissive tools are rejected. `dev:check` reports non-fatal `TOOL_DRIFT` for mismatched exact string/table pins
@@ -233,7 +224,7 @@ Node LTS `26.15.1` with npm and `package-lock.json` is pinned/default only for t
 skeleton selects `core` and `ci`, each template overlay adds its selected stack profile and overrides, and the final
 Tauri template selects `core`, `ci`, `rust` and `typescript`. Bun is optional and user-installed only, never the default
 and not pinned: GitHub reports `NOASSERTION` plus statically linked LGPL components, outside the permissive-only rule,
-and Bun manifests fail closed.
+and Bun manifests produce warnings about incomplete coverage.
 VitePress belongs to the docs-site template without a DevBase core pin. Tauri 2 is the default Rust GUI stack with a
 minimal TypeScript + Vite frontend; Electron is not used, and Rune is a future stack not shipped now.
 

@@ -8,7 +8,7 @@ Never claim unimplemented artifacts exist or create them outside their owning ch
 explicit operator permission.
 
 All packs preserve permissive-only tools, offline standard-library scripts and tests, deterministic hooks, no secrets,
-the mandatory `full` merge gate and the authoritative `core.license-policy` pack. See
+the mandatory `full` merge gate and the separate advisory `core.license-policy` report. See
 [Foundation reference](foundation.md) for the current foundation contract and Conventional Commits guidance.
 
 ## Stack expansion
@@ -54,8 +54,8 @@ Bun is optional and user-installed only, never the default and not pinned. GitHu
 linked LGPL components, outside the permissive allow-tier rule. DevBase does not pin Bun in `core/tools.toml` or
 `mise.toml`.
 
-`bun.lock`, `bun.lockb` and lockfile-less `package.json` remain unsupported fail-closed in `core.license-policy`. Use
-Node LTS `26.15.1` + npm with `package-lock.json`.
+`bun.lock`, `bun.lockb` and lockfile-less `package.json` produce incomplete coverage warnings. Use Node LTS
+`26.15.1` + npm with `package-lock.json`.
 
 ### Rust
 
@@ -201,8 +201,8 @@ from local DevBase templates and writes no network resources.
 - It selects `core` and `ci` by default. Each template overlay adds its selected stack profile and overrides.
   Examples include `core`, `ci`, `python`, `core`, `ci`, `rust`, and `core`, `docs`, `ci` for docs-site. The final
   tauri template selects `core`, `ci`, `rust` and `typescript`.
-- It maps selected checks including both mandatory CI checks and `core.license-policy` in `pre-push`/`full` only. It
-  keeps `full` mandatory.
+- It maps both mandatory CI checks in `fast` and `full`, and the selected license report in `pre-push` and
+  `full` only. It keeps `full` mandatory.
 - `AGENTS.md` is composed from mandatory `templates/agents/core.md` plus an optional `templates/agents/<template>.md`
   with deterministic H1 demotion. Template trees must not define `AGENTS.md`.
 - Templates are `python`, `typescript`, `rust`, `go`, `docs-site` and `tauri-rust-gui`.
@@ -229,8 +229,8 @@ The `docs-site` bootstrap template ships a static bilingual documentation site r
   least-privilege permissions and immutable action pins. Local dead links fail the build.
 - Optional `llms.txt` output is generated offline by a Node ESM helper (`npm run docs:llms`) into the static output. It
   is optional, opt-in and never replaces checks or gates.
-- VitePress `1.6.4` dependencies are permissively licensed and remain covered by `core.license-policy`. No duplicate
-  license scanner is added. Fumadocs, Docusaurus and Electron are rejected.
+- Compare the VitePress `1.6.4` inventory with the actual static output. Keep the advisory license report
+  separate from build checks. Fumadocs, Docusaurus and Electron are rejected.
 
 ## Tauri 2 Rust GUI pack
 

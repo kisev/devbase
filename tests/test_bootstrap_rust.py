@@ -75,6 +75,7 @@ EXPECTED_TOOLS = {
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
+    "aqua:jqlang/jq": "1.8.2",
     "aqua:rhysd/actionlint": "1.7.12",
     "aqua:zizmorcore/zizmor": "1.33.1",
     "rust": "1.100.1",
@@ -615,7 +616,7 @@ class RustTemplateRenderTests(unittest.TestCase):
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
             self.assertEqual(config["license"]["copyright_year"], "2026")
-            self.assertEqual(config["license"]["policy"], {"allow": [], "deny": []})
+            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
             self.assertEqual(config["overrides"].get("exclude"), [])
             self.assertEqual(config["overrides"].get("excluded_tools"), [])
 
@@ -753,9 +754,8 @@ class RustTemplateRenderTests(unittest.TestCase):
                 "cargo deny --offline check bans sources",
                 "cargo fetch --locked",
                 "core.license-policy",
-                "authoritative",
-                "weaken",
-                "duplicate",
+                "advisory",
+                "incomplete coverage",
                 "CARGO_BIN_EXE_sample-project",
                 ".config/nextest.toml",
                 "deny.toml",
@@ -798,10 +798,8 @@ class RustTemplateRenderTests(unittest.TestCase):
                 "cargo deny --offline check bans sources",
                 "cargo fetch --locked",
                 "core.license-policy",
-                "authoritative",
-                "weakened",
-                "duplicated",
-                "bypassed",
+                "advisory",
+                "incomplete coverage",
                 "profile_checks",
                 "full",
                 "conventional commits 1.0.0",

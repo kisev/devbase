@@ -45,10 +45,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 
@@ -86,8 +82,8 @@ verified inputs. A newer `main` has no effect until `task dev:sync`. Drift or in
 
 ### License configuration
 
-The license domain lives in the separate `packs/licenses/` pack (`license_policy.py`, `license-policy.toml`,
-`LICENSE.tmpl`), not in core logic. Core renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`.
+The separate `packs/licenses/` pack supplies `license_policy.py` and `LICENSE.tmpl`.
+Core renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`.
 
 `core.license` is light and artifact-only. It uses `[license] copyright_holder` and `copyright_year`; no `spdx` field is
 required or validated.
@@ -99,14 +95,9 @@ Existing projects with their own `LICENSE` can:
 
 Sync never silently overwrites an unmanaged license.
 
-`[license.policy]` `allow`/`deny` and `[[license.policy.exceptions]]` are reviewed project overrides read by the pack.
-See [Choose license policy](../how-to/choose-license-policy.md).
-
-The policy check runs offline with Trivy `0.77.0` for Node `package-lock.json`, Python `.venv` metadata (`uv sync`
-prerequisite) and Rust cargo metadata/cache (`cargo fetch --locked` prerequisite). Missing metadata does not affect
-commit or `fast`. It fails `pre-push`/`full` with an explicit prerequisite and never reports a false green.
-`bun.lock` and `bun.lockb` are unsupported and fail closed. See
-[License policy reference](../reference/license-policy.md).
+The optional audit uses Trivy `0.77.0` for discovery and jq `1.8.2` to look up exact pairs in OSADL data.
+Missing metadata, unavailable tools and unsupported inputs such as `bun.lock` and `bun.lockb` generate
+warnings without blocking tests. Read the [audit reference](../reference/license-policy.md).
 
 ## 2. Map gates
 
@@ -297,7 +288,7 @@ The Task wrapper supplies `DEVBASE_RUNTIME` to child processes. These are the in
 
 ```text
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
-python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
 ```
 
 Run the selected check from the project root:
@@ -306,20 +297,10 @@ Run the selected check from the project root:
 task --offline dev:check-core-license-policy
 ```
 
-Use `--format json` for JSON output. The command writes no files and prints deterministic sorted findings (`ALLOWED`,
-`DENIED`, `UNKNOWN`, `EXCEPTION`).
-
-It exits `0` when compliant or when no recognized or unsupported dependency manifests exist. It exits non-zero on:
-
-- violations or `UNKNOWN` metadata;
-- unsupported manifests (including `bun.lock` and `bun.lockb`);
-- declaring manifests with empty inventory;
-- invalid policy or config;
-- scanner errors;
-- missing `uv sync`/`cargo fetch --locked` prerequisites.
-
-See [License policy reference](../reference/license-policy.md) for the canonical unsupported manifest list and exact
-error output.
+Read the text report even if the command exits with `0`. Verify the observed project terms, package versions
+and actual distribution. An incomplete report, scanner failure or compatibility conflict does not stop
+subsequent tests. Missing required tasks and integrity failures still block the gate.
+See [License audit](../reference/license-policy.md) for tool setup and limits.
 
 ### CI integration
 
@@ -349,7 +330,7 @@ It generates only two tasks in `full`:
   (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`).
 
 Both map under `[profile_checks]` in `full` without adding artifacts or hooks. `core.license-policy` and
-`packs/licenses/` remain authoritative.
+`packs/licenses/` produce a separate advisory report.
 
 Vulnerability scanning needs a pre-populated offline Trivy cache. Set `TRIVY_CACHE_DIR` and provision it in a separate
 online step with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`. The scan fails closed when the cache
@@ -359,7 +340,7 @@ is missing. CI integration belongs to `ci-pack`. See [Security profile and check
 
 - [Adopt components](../how-to/adopt-components.md) — add or exclude individual components, including `core.license`
   and the optional `security` profile.
-- [Choose a license policy](../how-to/choose-license-policy.md) — configure project policy overrides and exceptions.
+- [Migrate the license audit](../how-to/choose-license-policy.md) — review older configuration and release checks.
 - [Security profile and checks](../reference/security.md) — opt-in `security` components, full-only checks and offline
   Trivy cache prerequisite.
 - [Update the base content](../how-to/update-base.md) and [Manage drift](../how-to/manage-drift.md).

@@ -103,10 +103,10 @@ task full
 `full` — обязательный гейт перед слиянием и включает каждую проверку выбранных компонентов, сопоставленную в
 `[profile_checks]`.
 
-Для Node-проектов создайте lockfile до проверки политики лицензий. `npm install` создаёт `package-lock.json`.
+Для инвентаризации Node-проектов используйте `package-lock.json`. Его создаёт команда `npm install`.
 
 Bun необязателен и устанавливается только пользователем с оговорками `NOASSERTION`/LGPL. `bun.lock`/`bun.lockb` и
-`package.json` без lockfile остаются неподдерживаемыми и fail-closed.
+`package.json` без lock-файла вызывают предупреждения о неполном охвате без блокировки сборки.
 
 ## Проект Tauri 2 Rust GUI
 
@@ -135,7 +135,7 @@ python3 scripts/bootstrap.py render tauri-rust-gui \
 
 Bun необязателен и устанавливается только пользователем, с оговорками `NOASSERTION` и статически слинкованных
 компонентов LGPL вне permissive-only правила инструментов. `bun.lock`, `bun.lockb` и `package.json` без lockfile
-остаются неподдерживаемыми и fail-closed в `core.license-policy`.
+вызывают предупреждения о неполном охвате в `core.license-policy` без блокировки сборки.
 
 Точные пины:
 
@@ -187,8 +187,8 @@ task fast
 
 Обе CI-проверки остаются в `fast`, `pre-push` и `full`.
 
-`core.license-policy` работает только в `pre-push` и `full`, никогда в `fast`. Он не имеет хука и остаётся
-авторитетным лицензионным гейтом. `deny.toml` ограничен `[bans]` и `[sources]` без правил лицензий или advisories.
+`core.license-policy` запускается только в `pre-push` и `full`, вне `fast` и хуков. Отчёт справочный.
+`deny.toml` ограничен `[bans]` и `[sources]` без правил лицензий или advisories. Эти проверки остаются блокирующими.
 
 `ci.github` материализует управляемые workflow `devbase-*.yml` и setup action
 `.github/actions/devbase-setup/action.yml`. Принадлежащий проекту вызыватель `.github/workflows/ci.yml` ссылается на
@@ -212,8 +212,8 @@ Capabilities работают по принципу deny-by-default. `src-tauri/
 
 `src-tauri/icons/` содержит только `src-tauri/icons/README.md` без бинарных заглушек-иконок. Сгенерируйте ожидаемые
 иконки из собственного квадратного PNG проекта командой `npm run tauri -- icon path/to/app-icon.png`
-до запуска тестов Rust или сборки. Отдельно проверьте созданный Cargo.lock. В проверенном графе Tauri 2
-пять крейтов под MPL-2.0 блокируют стандартную проверку, хотя все npm-зависимости разрешены.
+до запуска тестов Rust или сборки. Проверьте сгенерированный Cargo.lock отдельно. Отсутствие сведений о лицензиях
+крейтов и конфликты попадают в отчёт без остановки тестов продукта или публикации.
 
 Ключи подписи остаются вне репозитория в переменных окружения или CI-хранилищах секретов. Используйте
 `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, а также платформенные секреты подписи для
@@ -229,8 +229,8 @@ notarization macOS и подписи сертификатом Windows. Нико�
   агентов и унаследованные правила коммитов.
 - [Стековые профили](../reference/stacks.md) — компоненты, проверки, уровни, пины и оговорки стеков.
 - [Гейты](../reference/gates.md) и [Политика лицензий](../reference/license-policy.md) — сопоставление уровней и
-  офлайн-гейт лицензий зависимостей.
-- [Конфигурация](../reference/config.md) — `.devbase/config.toml`, `[license]`, `[license.policy]` и переопределения.
+  справочный отчёт о лицензиях.
+- [Конфигурация](../reference/config.md) — `.devbase/config.toml`, `[license]` и переопределения.
 
 DevBase skill и корневые `AGENTS.md`, root docs и `templates/planning-rules/**` (включая
 `templates/planning-rules/commits.md`) DevBase остаются во владении отдельных изменений, включая изменение

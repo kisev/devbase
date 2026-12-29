@@ -21,6 +21,7 @@ TOOL_BINARIES = {
     "node": "node",
     "gitleaks": "gitleaks",
     "trivy": "trivy",
+    "aqua:jqlang/jq": "jq",
     "aqua:owenlamont/ryl": "ryl",
     "tombi": "tombi",
     "npm:markdownlint-cli2": "markdownlint-cli2",
@@ -78,6 +79,7 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 EXPECTED_PINS = {
+    "aqua:jqlang/jq": "1.8.2",
     "npm:markdownlint-cli2": "0.25.0",
     "pipx:mdformat": "1.0.0",
     "ty": "1.5.0",
@@ -149,7 +151,7 @@ class ToolchainTests(unittest.TestCase):
         self.assertEqual(
             profile_tools,
             {
-                "core": ["task", "lefthook", "python", "gitleaks", "trivy"],
+                "core": ["task", "lefthook", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
                 "docs": [
                     "node",
                     "aqua:owenlamont/ryl",
@@ -284,11 +286,13 @@ class ToolchainTests(unittest.TestCase):
             "remote/lefthook.yml",
             "stacks/core/files/.devbase/lefthook.yml.tmpl",
             "packs/licenses/license_policy.py",
-            "packs/licenses/license-policy.toml",
         ):
             with self.subTest(runtime_input=relative):
                 self.assertTrue((REPO / relative).is_file(), relative)
 
+        self.assertFalse((REPO / "packs/licenses/license-policy.toml").exists())
+        self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
+        self.assertIn("trivy", DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"])
         known_tools = {tool for tools in DEVBASE.COMPONENT_TOOLS.values() for tool in tools}
         for checks_file in sorted((REPO / "stacks").glob("*/checks.toml")):
             data = tomllib.loads(checks_file.read_text(encoding="utf-8"))

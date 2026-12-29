@@ -34,8 +34,8 @@ the lockfile.
   stays standard-library only. Re-enable it and map `python.pytest` in `.devbase/gates.toml` only when the project
   adopts pytest.
 - Keep `fast`, `pre-push` and `full` gates intact: `task full` is the merge gate,
-  `dev:check-core-license-policy` runs only in `pre-push`/`full`, and every selected check stays mapped under
-  `[profile_checks]`. Do not add duplicate linters, formatters or type checkers.
+  the advisory `dev:check-core-license-policy` runs only in `pre-push`/`full`, and every selected check stays
+  mapped under `[profile_checks]`. Do not add duplicate linters, formatters or type checkers.
 
 ## Commit convention
 

@@ -18,7 +18,7 @@
 | `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | общая проводка заданий |
 | `core.editorconfig` | `core` | `.editorconfig` | нет | нет |
 | `core.license` | `core` | `LICENSE` (MIT) | нет (лёгкий компонент только с артефактом; без валидации `spdx`) | нет |
-| `core.license-policy` | `core` | нет (CLI/политика license pack в `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | нет |
+| `core.license-policy` | `core` | нет (адаптер в `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | нет |
 | `docs.ryl` | `docs` | `.ryl.toml` | `docs.ryl-check`, `docs.ryl-format` -> `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format` | `ryl-check`, `ryl-format` |
 | `docs.tombi` | `docs` | `tombi.toml` | `docs.tombi-lint`, `docs.tombi-format` -> `dev:check-docs-tombi-lint`, `dev:check-docs-tombi-format` | `tombi-lint`, `tombi-format` |
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
@@ -52,13 +52,11 @@
 Пресет `core` включает два лицензионных компонента по умолчанию: `core.license` — лёгкий компонент только с
 артефактом, рендерящий MIT `LICENSE` из шаблона `packs/licenses/LICENSE.tmpl` с универсальными значениями
 `@@CONFIG:<path>@@` для `[license] copyright_holder` и `copyright_year` (поле `spdx` не требуется и не валидируется),
-а `core.license-policy` запускает офлайн-проверку лицензий зависимостей через отдельный pack `packs/licenses/`.
-Лицензионный домен не входит в core-логику: у core нет валидации лицензий или встроенного вычислителя, а pack владеет
-`license_policy.py`, `license-policy.toml` и `LICENSE.tmpl`. `core.license-policy` работает только в `pre-push` и
-`full` (не в `fast`) и не имеет хука `pre-commit`. Существующие проекты могут исключить `core.license`, чтобы сохранить
-свою лицензию, и исключить `core.license-policy`, чтобы убрать его задачу, pack и требование гейта. См.
-[Справочник по политике лицензий](license-policy.md) для уровней, переопределений, офлайн-метаданных, поведения CLI и
-границы pack.
+а `core.license-policy` запускает справочный аудит офлайн. Core не проверяет лицензии и не содержит
+вычислителя. Пакет поставляет `license_policy.py` и `LICENSE.tmpl`. Отчёт запускается только в `pre-push` и
+`full`, вне `fast` и `pre-commit`. Исключите `core.license`, чтобы сохранить лицензию проекта.
+Исключите `core.license-policy`, чтобы убрать его задачу и сопоставление в гейтах. Ограничения охвата
+см. в [справочнике по аудиту](license-policy.md).
 
 Legacy-профиль Node имеет ровно два компонента: `node.oxlint` и `node.oxfmt`. `oxfmt` — обязательный форматтер;
 никаких дополнительных компонентов форматтера, шаблонов, проверок, хуков или канонических пинов для `node` не
@@ -66,13 +64,13 @@ Legacy-профиль Node имеет ровно два компонента: `n
 `python.ty` с `ty.toml` для Python 3.12 и исключением `.devbase`, `python.uv` запускает `uv lock --check` с хуком на
 индексируемых файлах, а `python.pytest` запускает `uv run pytest` в `pre-push`/`full` без хука. Пресет Rust — это
 набор `rust.rustfmt`, `rust.clippy`, `rust.nextest` и `rust.deny`; `deny.toml` ограничен `[bans]` и `[sources]`, а
-`core.license-policy` остаётся авторитетным гейтом лицензий зависимостей.
+`core.license-policy` отдельно формирует справочный отчёт без блокировки тестов.
 
 Необязательный профиль `typescript` — это набор `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` и
 `typescript.vitest` на Node LTS `26.15.1` с npm и `package-lock.json` как закреплённым runtime по умолчанию.
 Предпочтительные зависимости — один стек Oxc плюс `tsc --noEmit` и Vitest. Bun необязателен и устанавливается только
 пользователем, не закрепляется и несёт оговорку `NOASSERTION`/статически слинкованные LGPL вне permissive allow-tier;
-`bun.lock`, `bun.lockb` и `package.json` без lockfile падают fail-closed в политике лицензий. Поскольку
+`bun.lock`, `bun.lockb` и `package.json` без lock-файла вызывают предупреждения аудита. Поскольку
 `node.oxlint`/`node.oxfmt` и `typescript.oxlint`/`typescript.oxfmt` материализуют одни и те же назначения
 `.oxlintrc.json`/`.oxfmtrc.json`, выбор конфликтующих компонентов (включая `node` вместе с `typescript`) падает
 fail-closed до записи с ошибкой, называющей назначение и компоненты; разрешите это выбором одного профиля или
@@ -96,7 +94,7 @@ backend, лицензии и хуки по стекам см. в [Стековы
 `security.secrets` и `security.vulnerabilities`. Они переиспользуют существующие пины `gitleaks = "8.30.1"` и
 `trivy = "0.77.0"` без нового пина, сохраняют существующий staged-хук `secret-scan` в `core.lefthook` единственным
 хуком секретов, требуют отдельно подготовленный офлайн-кэш Trivy и оставляют `packs/licenses/` и `core.license-policy`
-авторитетными и неизменными. См. [Профиль безопасности и проверки](security.md).
+независимыми от проверок безопасности. См. [Профиль безопасности и проверки](security.md).
 
 ## Обязательные runtime-компоненты
 

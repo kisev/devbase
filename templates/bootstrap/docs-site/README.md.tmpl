@@ -82,10 +82,9 @@ commit SHA without weakening required gates; do not edit managed action pins by 
 
 - **Node LTS `26.15.1` + `npm` only.** Use `package-lock.json`. Bun is optional/user-installed only and is not pinned
   or required: its license metadata is `NOASSERTION` and its distribution includes statically linked LGPL components,
-  which conflicts with DevBase's permissive-only policy and stays fail-closed in license policy.
-- **Dependency licenses:** VitePress `1.6.4` and its committed lockfile resolve only permissive packages; keep
-  `core.license-policy` authoritative and run it in `pre-push`/`full` only. Do not add non-permissive packages or
-  weaken it.
+  so it stays outside the pinned toolchain. Bun lockfiles produce incomplete coverage warnings.
+- **Dependency licenses:** Review the advisory `core.license-policy` report in `pre-push`/`full` only.
+  Check which dependencies ship in the static site. Warnings do not block tests or deployment.
 - **Static/offline caveats:** hooks and DevBase sync/check are offline; `docs:build`, `docs:preview` and `docs:llms`
   run offline after `npm ci`. Do not run build tooling from hooks.
 - **Development-server advisories:** VitePress `1.6.4` resolves Vite 5 and esbuild 0.21 with known

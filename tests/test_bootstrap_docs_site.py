@@ -61,6 +61,7 @@ EXPECTED_MISE_TOOLS = {
     "node": "26.15.1",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
+    "aqua:jqlang/jq": "1.8.2",
     "aqua:owenlamont/ryl": "0.30.1",
     "tombi": "1.12.1",
     "npm:markdownlint-cli2": "0.25.0",
@@ -1005,7 +1006,6 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 {
                     "copyright_holder": "Example Organization",
                     "copyright_year": "2026",
-                    "policy": {"allow": [], "deny": []},
                 },
             )
             self.assertNotIn("spdx", config["license"])

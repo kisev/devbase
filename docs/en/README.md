@@ -20,8 +20,8 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   write the project-owned caller, wire security/docs-site workflows and follow the manual release checklist.
 - [Bootstrap a docs site](how-to/bootstrap-docs-site.md) — render the VitePress docs-site template, sync, build and
   configure GitHub Pages.
-- [Choose a license policy](how-to/choose-license-policy.md) — configure MIT copyright holder/year, the license pack,
-  policy overrides and per-package exceptions.
+- [Migrate the license audit](how-to/choose-license-policy.md) — preserve existing terms and required lock paths,
+  review legacy settings and check project-owned release conditions.
 - [Update the base content](how-to/update-base.md) — review and apply remote or local base changes using the content
   fingerprint.
 - [Manage drift](how-to/manage-drift.md) — handle modified or missing managed files, local-edit and `LICENSE` conflicts.
@@ -43,7 +43,7 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   unchanged `core.license-policy`/`packs/licenses/` boundary and `ci-pack`/stack boundaries.
 - [Stack profiles and preferred dependencies](reference/stacks.md) — per-stack components, checks, tiers, hooks,
   pins/backends/licenses, preferred dependencies, Bun caveat and collision rules.
-- [Configuration](reference/config.md) — `.devbase/config.toml` keys, `[license]`/`[license.policy]`, overrides and
+- [Configuration](reference/config.md) — `.devbase/config.toml` keys, `[license]`/`[license.inventory]`, overrides and
   validation errors.
 - [CLI](reference/cli.md) — `sync`, `check`, `measure`, `gates` and the standalone license pack `licenses` command,
   flags and exit codes.
@@ -52,9 +52,9 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   compatibility.
 - [Docs-site template](reference/docs-site.md) — VitePress `1.6.4` layout, pins, locales, Pages caller, optional
   `llms` output and offline/license boundaries.
-- [Gates](reference/gates.md) — tier contract, `[profile_checks]`, license policy gate and review rules.
-- [License policy](reference/license-policy.md) — MIT license component, the `packs/licenses/` pack, dependency tiers,
-  SPDX rules, offline metadata, overrides and CLI behavior.
+- [Gates](reference/gates.md) — tier contract, `[profile_checks]`, audit scheduling and review rules.
+- [License audit](reference/license-policy.md) — optional MIT template, offline inventory, compatibility evidence,
+  missing inputs and coverage limits.
 - [Manifest](reference/manifest.md) — `schema_version = 3`, pinned `base_source`, components, `base_fingerprint` and
   `base_revision`.
 - [Skill](reference/skill.md) — English `skills/devbase/SKILL.md` package, optional references, `npx skills` discovery

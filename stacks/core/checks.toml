@@ -20,8 +20,8 @@ tiers = ["fast", "full"]
 [[checks]]
 id = "license-policy"
 component = "core.license-policy"
-tool = "trivy"
-description = "Check dependency licenses against the DevBase license policy"
+tool = "devbase-script"
+description = "Report license compatibility and coverage gaps offline"
 command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
 tiers = ["pre-push", "full"]
 strict_tiers = true

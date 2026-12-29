@@ -40,10 +40,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 
@@ -168,8 +164,8 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
   an exact full commit SHA (40 lowercase hex characters, or 64 for SHA-256 repositories). Tags may resolve to a full
   commit at sync time, but only the resolved commit is stored. Moving refs are never stored.
 - `base_fingerprint`: a deterministic content hash over selected base inputs. Inputs include template and script
-  sources, selected hook snippets, selected `stacks/<profile>/checks.toml` contracts, selected license pack sources and
-  policy table, and `core/tools.toml`.
+  sources, selected hook snippets, selected `stacks/<profile>/checks.toml` contracts, selected license pack inputs
+  and `core/tools.toml`.
 - `base_revision`: the git HEAD of the DevBase source at sync time as diagnostic metadata only. Advancing git HEAD
   without changing base content does not change `base_fingerprint` and never makes a project stale by itself.
 - `files`: managed destinations with source, tool, profile and content hash.
@@ -188,11 +184,10 @@ setup.
 
 ## License pack and core boundary
 
-The license domain is a standalone optional pack under `packs/licenses/`:
-
-- `packs/licenses/license_policy.py` is a standard-library offline CLI and the dependency license evaluator.
-- `packs/licenses/license-policy.toml` is the canonical policy tier table.
-- `packs/licenses/LICENSE.tmpl` is the canonical MIT license artifact template.
+The optional `packs/licenses/` pack supplies the reporting adapter `packs/licenses/license_policy.py`
+and the MIT template `packs/licenses/LICENSE.tmpl`. Assess the actual project grant separately from
+the template. The audit uses evidence from root LICENSE, LICENSE.md, LICENSE.txt or COPYING. If missing
+or ambiguous, report the gap without assuming MIT.
 
 Core has no license-specific logic. It renders generic config placeholders using the exact `@@CONFIG:<path>@@` syntax
 from `.devbase/config.toml`. When a required path is missing or non-scalar, rendering fails closed before writes.
@@ -203,8 +198,8 @@ from `.devbase/config.toml`. When a required path is missing or non-scalar, rend
 No separate SPDX identifier field is required or validated. Core does not validate holder shape or year format and
 never infers the year from the clock or git.
 
-Existing unmanaged `LICENSE` files conflict instead of being overwritten. Keep one by excluding `core.license` or
-approve an overwrite resolution.
+Existing unmanaged `LICENSE` files conflict instead of being overwritten. To retain one, exclude
+`core.license` while keeping the independent audit selected.
 
 `core.license-policy` is a non-mandatory component in the `core` preset:
 
@@ -214,48 +209,39 @@ approve an overwrite resolution.
   `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
 - It maps under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`. That task must
   appear in `full`.
-- Tiers are `allow`, `deny-strong`, `deny-weak` and `unknown`. Missing, unparseable or unlisted licenses fail closed as
-  `UNKNOWN`.
-- SPDX AND/OR/WITH evaluation requires every `AND` branch allowed and one allowed `OR` branch. `WITH` exceptions need
-  an exact match. Malformed expressions become `UNKNOWN`.
-- Project `[license.policy] allow`/`deny` and `[[license.policy.exceptions]]` override policy only explicitly. The
-  reserved `UNKNOWN` marker is rejected in project and `--policy` allow arrays before scanning.
-- Exceptions require non-empty `package`, `license` and `reason`. Project `deny` wins. Every override or exception is a
-  project deviation recorded in the project's OpenSpec change with reason and verification.
-- Trivy `0.77.0` is the only inventory scanner pin. Grant/Syft and ecosystem-specific license scanners are rejected.
-  The evaluator is standard-library only and offline.
-- Offline prerequisites are a populated Python `.venv` (`uv sync`) for Python metadata, `cargo fetch --locked` cargo
-  metadata/cache for Rust, and the Trivy inventory for Node `package-lock.json`. Missing prerequisites fail the
-  `pre-push`/`full` check non-zero and never report a false green.
-- Each `[license.inventory].required_locks` path must contribute external packages. Empty and local-only
-  locks fail when listed. Other discovered locks remain in scope.
-- Read the `lock` path on findings for `uv.lock`, `Cargo.lock`, `package-lock.json` and `pnpm-lock.yaml`.
-  Prepare each workspace once at its lock root. Stage installed dist-info for additional platform versions
-  under that owner's `.venv/<target>`
-  with the original site-packages layout. Alternatively, keep the primary environment and stage every wheel
-  for a missing version as `.venv/devbase-wheels/<sha256>.whl` under that owner. The offline check verifies
-  all locked hashes and matching metadata. Missing or conflicting evidence fails the check.
-- Check incoming uv markers before requesting missing target metadata. If no wheels are locked, review the
-  resolution with the lock owner. Preserve every version. Review ambiguous bundled terms separately from grants.
-  Only a verified setuptools test egg with matching path, RECORD hash and size appears under `bundled_fixtures`.
-- For pnpm v9, reconcile development, transitive and platform project entries with Trivy. Review the separate
-  `package-manager` scope even when project coverage is complete. For missing terms, stage original tarballs
-  under each owner's `node_modules/.devbase-archives/<sha512-hex>.tgz` after installation. The local check
-  verifies lock integrity and `<root>/package.json` identity under a single top-level directory.
-  Absent licenses remain `UNKNOWN`.
-  The legacy `MIT/Apache-2.0` alternative applies only to Cargo declarations.
-- Bun is not supported by the license policy. `bun.lock`, `bun.lockb` and lockfile-less `package.json` fail closed.
-  Use Node LTS `26.15.1` with npm and `package-lock.json`.
+- Provision Trivy `0.77.0` for offline inventory and jq `1.8.2` (`aqua:jqlang/jq`) to query the
+  bundled OSADL snapshot. Only exact pairs of single identifiers are supported. Keep AND, OR,
+  WITH and ambiguous evidence unknown. The audit never installs tools or fetches data. A successful
+  exit means the report ran. Even confirmed conflicts and scanner errors are advisory through release.
+- Check the observed project terms, package versions, lock paths and tool coverage. Include the data
+  version and any missing evidence. Missing required locks, unsupported expressions, absent tools,
+  `bun.lock`, `bun.lockb` and lockfile-less `package.json` mean incomplete coverage. A lockfile alone
+  cannot establish distribution. Tools in `mise.toml` can be outside the package inventory.
+- Review the release artifact and any supplied `release.spdx.json`. Distinguish a statically linked
+  component from a build tool. The matrix assumes a combined work, with the project's outbound license
+  first and the dependency's inbound license second. Report unknown usage as conditional or unknown.
+  Check potential notice and source obligations against the actual delivery. A warning alone never
+  warrants changing dependencies, granting an exception or relicensing the project.
 
-Excluding `core.license-policy` removes its task, pack files and gate requirement. It never removes or weakens other
-selected checks. No security or stack component replaces or duplicates this authoritative license policy.
+### Migration from 0.3.0
+
+A project pinned to 0.3.0 retains its blocking policy. Rehearse a reviewed upgrade in a disposable checkout.
+The advisory revision ignores legacy `[license.policy]` lists, package exceptions and `mit-v1` settings
+without rewriting them. Preserve `[license.inventory]` required_locks for coverage reporting. Review
+project-owned wrappers, metadata preparation, CI and publication conditions with their owner. Migrate
+callers of retired flags and JSON verdicts explicitly. Confirm warnings reach the logs and tests run
+afterward. A failing product test, security check or runtime integrity check still stops its normal path.
+Restore the previous revision, pins, manifest and settings together to roll back.
+
+Excluding `core.license-policy` removes its report and mapping requirement. It never removes or weakens
+other selected checks. Tool admission remains a separate permissive-only requirement.
 
 ## Gates and hooks
 
 `.devbase/gates.toml` maps project tasks into `fast`, `pre-push` and `full`:
 
-- `fast` is the inner-loop format, lint and type checks. It has no license policy, heavy tests or network work.
-- `pre-push` adds scoped unit tests, static checks and the offline license policy check.
+- `fast` is the inner-loop format, lint and type checks. It has no license audit, heavy tests or network work.
+- `pre-push` adds scoped unit tests, static checks and the offline advisory license report.
 - `full` is the complete mandatory merge gate and includes every required check mapped from selected components.
 - Moving a check to a heavier tier is allowed. Dropping or weakening a required check is not.
 - Every required check declared by a selected component in `stacks/<profile>/checks.toml` is available as
@@ -293,7 +279,7 @@ DevBase renders selected jobs into a private temporary config with `DEVBASE_RUNT
 Keep the original Git bindings and active staged index during checks. Never fetch at hook time.
 
 Remote Lefthook jobs are deterministic and file-scoped. Excluding `core.lefthook` skips its core jobs while
-retaining other selected components. Hooks contain no generative LLM/OCR review and no license policy hook. The
+retaining other selected components. Hooks contain no generative LLM/OCR review and no license audit hook. The
 existing staged `secret-scan` job in `core.lefthook` remains the only commit-level secret hook.
 
 ## Tool admission

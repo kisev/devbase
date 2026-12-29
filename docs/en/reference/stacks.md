@@ -209,7 +209,7 @@ avoid a second linter, formatter or test runner unless a concrete constraint is 
 runtime, package manager, template dependency, hook or check dependency. GitHub reports `NOASSERTION` for Bun's license
 and statically linked LGPL components, so Bun does not meet the permissive allow-tier pinned-tool rule. Do not add a
 `bun` pin to `core/tools.toml` or `mise.toml`. `bun.lock`, `bun.lockb` and lockfile-less `package.json` remain
-unsupported and fail-closed in `core.license-policy`; use npm with `package-lock.json` instead.
+unsupported and trigger coverage warnings in `core.license-policy`. Use npm with `package-lock.json` for inventory.
 
 The legacy `node` profile (`node.oxlint`, `node.oxfmt`) is preserved unchanged. Both `node` and `typescript`
 materialize `.oxlintrc.json` and `.oxfmtrc.json`; selecting `node` with `typescript`, `node.oxlint` with
@@ -235,9 +235,9 @@ registry, MIT OR Apache-2.0, alongside the retained `rust = "1.100.1"` toolchain
 `rust.deny` manages `deny.toml` from `stacks/rust/files/deny.toml.tmpl` and is intentionally limited to `[bans]` and
 `[sources]`: no `[licenses]` or `[advisories]` section, no license rules and no advisory database URL. The check is
 offline and never fetches an advisory database. `core.license-policy`
-(`dev:check-core-license-policy`) remains the authoritative dependency license gate; `cargo-deny` never duplicates,
-relaxes or replaces it, and excluding `rust.deny` removes only the bans/sources check and artifact. Neither
-`rust.nextest` nor `rust.deny` has a commit hook.
+(`dev:check-core-license-policy`) reports license evidence separately. The report is advisory.
+The cargo-deny bans/sources checks remain blocking. Excluding `rust.deny` removes only those checks and their artifact.
+Neither `rust.nextest` nor `rust.deny` has a commit hook.
 
 ## Go: gofmt, go vet, staticcheck and govulncheck
 

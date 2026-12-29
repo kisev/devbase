@@ -18,9 +18,9 @@
 - Preserve `fast`, `pre-push` and `full` gate semantics. `full` is the mandatory merge gate and every selected check
   must stay mapped under `[profile_checks]` in `.devbase/gates.toml` to a task in `full`; keep `go.govulncheck` out of
   `fast` and `pre-push`, and keep the ci checks (`ci.actionlint`, `ci.zizmor`) in `fast` and `full`.
-- Respect `core.license-policy`: it is the authoritative dependency license gate and stays fail-closed on denied or
-  unknown licenses. Keep `go.mod` / `go.sum` metadata available for the offline scan, pin tools in `mise.toml` with
-  permissive licenses, and record any license override or exception explicitly in the project's OpenSpec change.
+- Review `core.license-policy` as an advisory report. The offline inventory can identify modules in `go.mod`
+  and `go.sum` without identifying their licenses. Verify missing terms and actual usage separately.
+  Pin tools with permissive licenses in `mise.toml`.
 - Never write secrets into source, tests, fixtures, docs, logs or commits; secrets belong only in environment variables.
 - Follow the inherited Conventional Commits 1.0.0 rule for every commit; the Go rules above never weaken or contradict
   it.

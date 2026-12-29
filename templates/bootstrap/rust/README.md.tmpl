@@ -49,27 +49,26 @@ The `rust` profile selects `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `ru
 | `task test` | `cargo nextest run` |
 
 `task fast` runs sync check, hook validation, CI `actionlint`/`zizmor` checks and `rustfmt`. `task pre-push` and
-`task full` add `rust.clippy`, `rust.nextest`, `rust.deny`, `test` and `dev:check-core-license-policy`. The license
-policy check runs in `pre-push` and `full` only, never in `fast`. `task full` is mandatory before merge and maps every
+`task full` add `rust.clippy`, `rust.nextest`, `rust.deny`, `test` and `dev:check-core-license-policy`. The advisory
+report runs in `pre-push` and `full` only, never in `fast`. `task full` is mandatory before merge and maps every
 selected component check under `[profile_checks]` in `.devbase/gates.toml`.
 
 ## Offline metadata prerequisite
 
-Run `cargo fetch --locked` once when a `Cargo.lock` is present so offline metadata and license policy checks can read
+Run `cargo fetch --locked` once when a `Cargo.lock` is present so offline Cargo checks can read
 local crate metadata from the Cargo cache. `cargo deny --offline check bans sources` uses the local cache and never
 downloads an advisory database; hooks and unit checks stay offline and deterministic.
 
 ## License and cargo-deny boundary
 
-- `core.license-policy` remains the authoritative dependency license gate (`task dev:check-core-license-policy`,
+- `core.license-policy` provides an advisory dependency report (`task dev:check-core-license-policy`,
   `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`). `deny.toml` and
-  `cargo deny --offline check bans sources` cover only bans and sources: they define no license rules, do not duplicate
-  or weaken `core.license-policy` and do not bypass its fail-closed unknown handling.
+  `cargo deny --offline check bans sources` cover only bans and sources. Failures still block the build.
+  License findings and incomplete coverage are reported separately and do not block tests or releases.
 - `[bans]` sets `multiple-versions = "warn"` and `wildcards = "allow"`; `[sources]` sets
   `unknown-registry = "deny"` and `unknown-git = "deny"`, allows the crates.io registry and keeps `allow-git = []`. The
   file has no `[licenses]` or `[advisories]` sections.
-- Project overrides in `[license.policy] allow`/`deny` or `[[license.policy.exceptions]]` must be explicit, reviewed and
-  recorded in the project's OpenSpec change.
+- Verify the terms of dependencies shipped in release artifacts. A Cargo.lock entry alone cannot establish usage.
 - Never commit secrets or tokens in source, tests, fixtures, examples or logs; secrets belong only in environment
   variables.
 
@@ -81,9 +80,8 @@ Prefer the standard library first, then these focused crates after license revie
 - `anyhow` for error context in binaries and `thiserror` for typed library error enums; avoid duplicate error
   frameworks.
 - `serde` with `derive` for serialization when a project actually needs structured data.
-- `cargo-nextest` for local test execution and `cargo-deny` for bans/sources checks. All new dependencies and tools
-  must remain permissive and pass `task dev:check-core-license-policy`; no network access is required by hooks or unit
-  checks.
+- `cargo-nextest` for local test execution and `cargo-deny` for bans/sources checks. Review new dependencies and keep
+  permissive tool pins. Hooks and unit checks work offline.
 
 ## Commit convention
 

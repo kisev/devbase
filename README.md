@@ -44,12 +44,12 @@ Call [workflows](docs/en/how-to/configure-ci.md) directly by excluding `ci.githu
 
 - **Python/Rust/Go:** `python.uv`, `python.pytest`, `rust.nextest`, `rust.deny` (cargo-deny), `go.fmt`, `govulncheck`.
 - **TypeScript:** `typescript.oxlint` and `typescript.vitest` on Node LTS with npm; colliding legacy `node` profiles
-  fail closed, optional Bun is `NOASSERTION`/LGPL, and `bun.lock`/`bun.lockb` fail closed.
+  fail closed. Optional Bun has a `NOASSERTION`/LGPL caveat. The audit flags `bun.lock`/`bun.lockb` as unsupported.
 - **CI and docs-site:** `ci.actionlint`, `ci.zizmor`, `ci.github`, `aqua:rhysd/actionlint` 1.7.12,
   `aqua:zizmorcore/zizmor` 1.33.1, guidance-only `ghalint`, managed workflows, `devbase-setup`, project-owned
   `ci.yml`, `major.minor.patch`/`major.minor`/full commit SHA policy, and the static Pages docs-site template.
-- **Security/license:** `security.secrets`/`security.vulnerabilities` full-only offline Trivy (`TRIVY_CACHE_DIR`)
-  behind `ci-pack`; `packs/licenses/` owns `core.license-policy` ([reference](docs/en/reference/security.md)).
+- **Security:** `security.secrets`/`security.vulnerabilities` full-only offline Trivy (`TRIVY_CACHE_DIR`) behind `ci-pack`.
+- **Licenses:** `packs/licenses/` runs advisory `core.license-policy` ([security boundary](docs/en/reference/security.md)).
 
 Pre-Task diagnostics: reviewed `scripts/diagnose.py` reports static facts/unknown ([guide](docs/en/how-to/diagnose.md));
 no auto-install, full compatibility proof or OS isolation; checkout untrusted ([ref](docs/en/reference/diagnostics.md)).

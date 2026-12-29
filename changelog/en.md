@@ -12,6 +12,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- **Breaking**. The license task reports evidence, possible conflicts and missing coverage without blocking.
+  Trivy identifies licenses and jq reads the bundled OSADL snapshot for single identifiers.
+  The old policy table, exceptions, MIT evaluator and JSON verdicts are retired.
+  [Review the migration](../docs/en/reference/license-policy.md).
 - DevBase contributors can use a successful local `task full` run to cover equivalent shorter tiers.
   Project gates, hooks and CI jobs keep their existing behavior.
 

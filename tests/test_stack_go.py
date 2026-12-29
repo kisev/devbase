@@ -393,9 +393,9 @@ class GoStackTests(unittest.TestCase):
                 "stacks/go/checks.toml",
                 "templates/hooks/go.fmt.yml",
                 "packs/licenses/license_policy.py",
-                "packs/licenses/license-policy.toml",
             ):
                 self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
+            self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
             for absent in (
                 ".devbase/devbase.py",
                 ".devbase/taskfile.yml",

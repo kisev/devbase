@@ -30,7 +30,7 @@
   `"npm:vitepress" = "1.6.4"` как проектные пины toolchain.
 - Bun необязателен и устанавливается только пользователем, не являясь значением по умолчанию: GitHub сообщает
   `NOASSERTION` и статически слинкованные компоненты LGPL вне permissive-only правила. Не добавляйте пин или lockfile
-  Bun; `bun.lock` и `bun.lockb` остаются неподдерживаемыми и падают fail-closed в `core.license-policy`. Ядро DevBase
+  Bun. Для `bun.lock` и `bun.lockb` задача `core.license-policy` выдаёт предупреждение. Ядро DevBase
   не закрепляет ни VitePress, ни Bun.
 - Fumadocs, Docusaurus и Electron отклонены и не поставляются; VitePress — статический Markdown-фреймворк без
   требования серверного runtime.
@@ -78,8 +78,8 @@ npm run docs:llms
 ```
 
 `.devbase/config.toml` выбирает `profiles = ["core", "docs", "ci"]`, опускает `source` для удалённого подключения,
-записывает лицензионные `copyright_holder`/`copyright_year` без требования дополнительного идентификатора лицензии,
-списки allow/deny `[license.policy]` и `[overrides]`. `taskfile.yml` включает
+записывает `copyright_holder`/`copyright_year` без дополнительного идентификатора лицензии и сохраняет
+`[overrides]`. `taskfile.yml` включает
 `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`, а `lefthook.yml` использует
 удалённую конфигурацию `remotes` `remote/lefthook.yml`; taskfile определяет `hooks`, `test` (`npm run docs:build`),
 `devbase-check`, `lefthook-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную
@@ -130,9 +130,9 @@ permissions:
 
 ## Лицензии и офлайн-границы
 
-VitePress `1.6.4` и зафиксированный `package-lock.json` остаются permissively licensed и проверяются
-`core.license-policy` — авторитетным офлайн-гейтом лицензий зависимостей. Он запускается только в `pre-push` и
-`full`, никогда в `fast`, без хука `pre-commit`; дублирующий помощник инвентаризации лицензий не поставляется. Хуки
+Справочный аудит `core.license-policy` охватывает зафиксированный `package-lock.json` для VitePress `1.6.4`.
+Он выполняется только в `pre-push` и `full`, вне `fast` и `pre-commit`. Находки и пробелы в данных не блокируют
+публикацию. Дублирующий инструмент инвентаризации не поставляется. Хуки
 работают офлайн с локальной конфигурацией; команды движка работают с переданной копией и сами не загружают
 `base_source`, а удалённые задачи настройки получают выбранный ref явно с управляемыми инструментами кэшами. `npm ci`
 ставит пакеты из реестра npm; после него `npm run docs:build`, `npm run docs:preview` и `npm run docs:llms` работают

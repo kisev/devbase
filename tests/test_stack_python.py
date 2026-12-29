@@ -478,9 +478,9 @@ class PythonStackTests(unittest.TestCase):
                     "stacks/python/checks.toml",
                     "templates/hooks/python.uv.yml",
                     "packs/licenses/license_policy.py",
-                    "packs/licenses/license-policy.toml",
                 ):
                     self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
+                self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
             python_components = [
                 component
                 for component in preset_manifest["components"]

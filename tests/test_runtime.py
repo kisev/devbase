@@ -32,12 +32,12 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         self.run_tool("git", "commit", "-qam", "test: advance main again", cwd=self.base)
         self.run_tool("task", "dev:setup")
         self.run_tool("task", "--offline", "dev:check")
-        policy = root / "packs/licenses/license-policy.toml"
-        policy_bytes = policy.read_bytes()
-        policy_target = self.base / "packs/licenses/license-policy.toml"
-        policy_target_bytes = policy_target.read_bytes()
-        policy.unlink()
-        policy.symlink_to(policy_target)
+        adapter = root / "packs/licenses/license_policy.py"
+        adapter_bytes = adapter.read_bytes()
+        adapter_target = self.base / "packs/licenses/license_policy.py"
+        adapter_target_bytes = adapter_target.read_bytes()
+        adapter.unlink()
+        adapter.symlink_to(adapter_target)
         manifest = self.project / devbase.MANIFEST_REL
         manifest_before_refusal = manifest.read_bytes()
         self.run_tool(
@@ -49,18 +49,18 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             fail=True,
             error="refusing to replace DevBase runtime with unknown or unsafe content",
         )
-        self.assertTrue(policy.is_symlink())
-        self.assertEqual(policy.resolve(), policy_target.resolve())
-        self.assertEqual(policy_target.read_bytes(), policy_target_bytes)
+        self.assertTrue(adapter.is_symlink())
+        self.assertEqual(adapter.resolve(), adapter_target.resolve())
+        self.assertEqual(adapter_target.read_bytes(), adapter_target_bytes)
         self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
         self.assertFalse(marker.exists())
 
         # The fixture acts as the cache owner: remove the known-path symlink explicitly, then retry.
-        policy.unlink()
+        adapter.unlink()
         self.run_tool("task", "dev:setup")
-        self.assertFalse(policy.is_symlink())
-        self.assertTrue(stat.S_ISREG(policy.lstat().st_mode))
-        self.assertEqual(policy.read_bytes(), policy_bytes)
+        self.assertFalse(adapter.is_symlink())
+        self.assertTrue(stat.S_ISREG(adapter.lstat().st_mode))
+        self.assertEqual(adapter.read_bytes(), adapter_bytes)
         self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
         self.assertFalse(marker.exists())
         extra = root / "unexpected.py"
@@ -152,14 +152,16 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         unrelated.write_bytes(b"mine")
         path.write_text(json.dumps(manifest))
         old = path.read_bytes()
-        engine = self.project / ".devbase/devbase.py"
-        engine.write_bytes(b"edited")
-        self.run_tool(
-            "task", "dev:sync", "--", "--resolve", "overwrite", fail=True, error="CONFLICT"
-        )
-        self.assertEqual(path.read_bytes(), old)
-        self.assertEqual(engine.read_bytes(), b"edited")
-        engine.write_bytes(b"old")
+        for name in (".devbase/devbase.py", ".devbase/packs/licenses/license-policy.toml"):
+            with self.subTest(path=name):
+                edited = self.project / name
+                edited.write_bytes(b"edited")
+                self.run_tool(
+                    "task", "dev:sync", "--", "--resolve", "overwrite", fail=True, error="CONFLICT"
+                )
+                self.assertEqual(path.read_bytes(), old)
+                self.assertEqual(edited.read_bytes(), b"edited")
+                edited.write_bytes(b"old")
         self.run_tool("task", "dev:sync")
         self.assertFalse(any((self.project / name).exists() for name in devbase.RETIRED))
         self.assertEqual(unrelated.read_bytes(), b"mine")

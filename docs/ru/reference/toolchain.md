@@ -20,6 +20,7 @@ tombi = "1.12.1"
 node = "26.15.1"
 gitleaks = "8.30.1"
 trivy = "0.77.0"
+"aqua:jqlang/jq" = "1.8.2"
 "aqua:owenlamont/ryl" = "0.30.1"
 "npm:markdownlint-cli2" = "0.25.0"
 "pipx:mdformat" = "1.0.0"
@@ -79,7 +80,7 @@ fail-closed до записи. Ошибка называет назначени�
 toolchain.
 
 В `core/tools.toml`, `mise.toml` или `[profile_tools]` нет ключа `bun`. `bun.lock`, `bun.lockb` и `package.json` без
-lockfile остаются неподдерживаемыми и падают fail-closed в политике лицензий.
+lock-файла остаются неподдерживаемыми. Аудит сообщает о пробеле без блокировки проверок.
 
 ### Tauri 2 Rust GUI
 
@@ -123,7 +124,7 @@ Tauri 2 — стек Rust GUI по умолчанию. Electron не включ�
 окружения `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` или CI-секретах.
 
 Ни ключ Bun, Electron или VitePress не добавляется в шаблон или канонический toolchain. Bun остаётся необязательным и
-устанавливаемым пользователем с оговорками `NOASSERTION`/LGPL и fail-closed Bun lockfile. Генерация docs-site на
+устанавливаемым пользователем с оговорками `NOASSERTION`/LGPL и без поддержки lock-файлов Bun. Генерация docs-site на
 VitePress `1.6.4` и security-проверки остаются отдельными границами, не зависимостями Tauri. Контракт профиля `ci`
 приходит из `ci-pack`.
 
@@ -139,7 +140,7 @@ VitePress `1.6.4` и security-проверки остаются отдельны
 
 `cargo-deny` ограничен офлайн-проверкой `cargo deny --offline check bans sources`. `deny.toml` ограничен
 `[bans]`/`[sources]`. Секций `[licenses]`, `[advisories]` и URL базы advisories нет, потому что `core.license-policy`
-остаётся авторитетным лицензионным гейтом.
+отдельно формирует справочный отчёт. Ошибки проверок bans и sources по-прежнему блокируют сборку.
 
 ### Go
 
@@ -200,8 +201,9 @@ Backend:
 Канонический ключ — `trivy = "0.77.0"` с upstream mise registry backend `aqua:aquasecurity/trivy`. Trivy лицензирован
 Apache-2.0 и является единственным сканером инвентаря лицензий зависимостей, используемым pack `packs/licenses/`.
 
-License pack не добавляет нового пина инструмента. Python и Rust используют локальные метаданные `.venv` dist-info и
-`cargo metadata`/кэш реестра. Grant/Syft или экосистемные сканеры отклонены, чтобы избежать разрастания toolchain.
+Для поиска пар лицензий в снимке OSADL из поставки DevBase нужен `"aqua:jqlang/jq" = "1.8.2"`.
+При недоступности инструментов или метаданных отчёт указывает на неполноту без остановки следующих задач.
+См. [подготовку инструментов и ограничения](license-policy.md).
 
 Каждый новый или сохранённый пин DevBase ДОЛЖЕН иметь:
 
@@ -241,7 +243,7 @@ Security-проверка уязвимостей никогда не запус�
 
 Чистое окружение должно установить выбранный toolchain и успешно запустить каждый выбранный бинарник. Это включает:
 
-- Trivy `0.77.0` для офлайн-проверки инвентаря лицензий;
+- Trivy `0.77.0` для офлайн-инвентаря лицензий и jq `1.8.2` для поиска по данным OSADL.
 - каждый новый пин: `uv`, `pipx:pytest`, `npm:typescript`, `npm:vitest`, `npm:@tauri-apps/cli` `2.13.1`,
   `cargo-nextest`, `cargo-deny`, `go`, `staticcheck`, `go:golang.org/x/vuln/cmd/govulncheck`, `actionlint` `1.7.12` и
   `zizmor` `1.33.1`.

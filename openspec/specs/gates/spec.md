@@ -10,9 +10,9 @@ weakening the checks required before merge.
 ### Requirement: Verification is partitioned into three tiers
 
 Every consuming project MUST map its checks into `fast`, `pre-push` and `full` tiers. Every check required before
-adoption MUST remain in at least one tier, and `full` MUST contain the complete pre-merge gate. The
-`core.license-policy` check MUST be mapped to `pre-push` and `full` only, MUST NOT run in `fast`, and a later security
-CI stage MAY invoke its task without changing policy semantics.
+adoption MUST remain in at least one tier, and `full` MUST contain the complete pre-merge gate. Selected
+`core.license-policy` MUST run for reporting in `pre-push` and `full` only. From supporting revisions
+after 0.3.0 its findings and scanner errors MUST NOT block any tier or publication.
 
 #### Scenario: Heavy check moves to full tier
 
@@ -32,10 +32,9 @@ CI stage MAY invoke its task without changing policy semantics.
 
 #### Scenario: License policy prerequisites and security reuse stay scoped
 
-- **WHEN** `.venv` or cargo metadata prerequisites for the license policy are missing, or a later security CI stage
-  invokes `dev:check-core-license-policy`
-- **THEN** prerequisite errors occur only in `pre-push`/`full` and the later invocation keeps the same license policy
-  semantics
+- **WHEN** `.venv` or cargo metadata prerequisites for the license policy are missing, during a scheduled audit via `dev:check-core-license-policy`
+- **THEN** the report shows unavailable evidence without failing the task or preventing subsequent checks
+- **AND** later CI invocations retain the same reporting behavior
 
 ### Requirement: Commit hooks are deterministic and file-scoped
 
@@ -65,8 +64,8 @@ invoke the license pack or scan dependency manifests.
 
 The `full` tier MUST be the gate enforced before merging in CI or the integration queue. Local `fast` and `pre-push`
 tiers MUST NOT be treated as a substitute for `full`. When `core.license-policy` is selected, its mapped
-`dev:check-core-license-policy` task MUST remain required in `full` and gate validation MUST fail if the mapping or
-task is missing from `full`.
+`dev:check-core-license-policy` report MUST remain scheduled in `full` and gate validation MUST fail if the mapping or
+task is missing from `full`. A favorable license verdict MUST NOT be required.
 
 #### Scenario: Merge requires the full tier
 
@@ -419,3 +418,15 @@ required checks never pass. This rule MUST NOT suppress hooks, CI jobs or consum
 
 - **WHEN** full was interrupted, failed, used a different checkout or skipped a required check
 - **THEN** it provides no successful final coverage and a fresh complete result is required
+
+### Requirement: Advisory scope stays local to the audit
+
+DevBase MUST preserve the exit behavior of unrelated required commands on supporting synced
+revisions after 0.3.0. Incomplete license analysis MUST remain visible when a public tier succeeds.
+This exception applies to license reporting only.
+
+#### Scenario: Regression for the three affected paths
+
+- **WHEN** a disposable project runs check, pre-push and full with a reported conflict or a failed scanner
+- **THEN** all three reach the product tests and record the license warning
+- **AND** changing only a product test to fail makes each applicable command fail

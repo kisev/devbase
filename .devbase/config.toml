@@ -18,10 +18,6 @@ extensions = []
 copyright_holder = "Kirill Sevriugin"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 

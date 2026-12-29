@@ -24,10 +24,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 ```
@@ -205,9 +201,9 @@ the profile, sync, and ensure the project-owned caller invokes the security work
 workflow fails closed with a prerequisite message. Its separate online step provisions the Trivy database into
 `.cache/trivy` through `TRIVY_CACHE_DIR` with
 `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`, then runs secret scanning and offline vulnerability
-scanning against that
-cache; a cold or failed cache fails closed, secret output stays redacted, and license policy remains `core.license-policy`
-in `pre-push`/`full` without duplication.
+scanning against that cache. A cold or failed cache fails closed. Secret output stays redacted.
+Keep the `core.license-policy` report in `pre-push` and `full` separate from those checks.
+Keep warnings visible in CI logs and preserve failures from tests and security scans.
 
 `devbase-docs-site.yml` consumes the docs-site build contract: Node LTS `26.15.1` and npm with root
 `package.json`/`package-lock.json`, `npm ci --no-audit --no-fund`, `npm run docs:build` with `VITEPRESS_BASE`, static

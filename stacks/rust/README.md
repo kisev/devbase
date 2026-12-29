@@ -51,13 +51,10 @@ mandatory merge gate.
 
 ## License policy boundary
 
-Dependency license policy stays owned by `core.license-policy` (`dev:check-core-license-policy`) as the authoritative
-gate. `cargo-deny` is
-scoped to `bans` and `sources` only and must not duplicate, relax, weaken or bypass the canonical allow/deny/unknown
-rules in `packs/licenses/license-policy.toml` or project `[license.policy]` overrides. If `core.license-policy` is
-selected, its check remains required and mapped in `full`; a cargo-deny result never replaces it. The `deny.toml`
-template carries no `[licenses]` configuration, and excluding `rust.deny` removes only the bans/sources check and its
-artifact.
+The offline advisory report `core.license-policy` (`dev:check-core-license-policy`) runs in
+`pre-push` and `full` when selected. The `cargo-deny` check covers only bans and sources and
+must not duplicate the audit. An incomplete report must never weaken or bypass a cargo-deny failure.
+The template has no `[licenses]` configuration. Excluding rust.deny removes only its check and artifact.
 
 ## Preferred Rust dependencies and toolchain
 

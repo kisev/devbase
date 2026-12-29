@@ -56,7 +56,7 @@ The `go` profile selects `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulnchec
 | `task dev:check-go-govulncheck` | `govulncheck ./...` |
 | `task test` | `go test ./...` |
 | `task fast` | sync check, hook validation, CI checks, `gofmt`, `go vet` and `staticcheck` |
-| `task pre-push` | fast checks plus `test` and the license policy check |
+| `task pre-push` | fast checks plus `test` and the advisory license audit |
 | `task full` | pre-push checks plus `govulncheck` and every required check |
 
 `task full` is mandatory before merge and maps every selected component check under `[profile_checks]` in
@@ -88,14 +88,9 @@ never invoke `govulncheck` and require no network access or module download.
 
 ## License policy
 
-- `core.license-policy` is the authoritative dependency license gate
-  (`task dev:check-core-license-policy`). It reads `go.mod` and
-  `go.sum` metadata offline and fails closed on denied or unknown licenses; keep module metadata available in the local
-  module cache when dependencies are added.
-- `[license.policy] allow` and `deny` in `.devbase/config.toml` are empty by default. Project overrides must be
-  explicit, reviewed and recorded in the project's OpenSpec change.
-- All selected tools and dependencies must remain permissively licensed and pinned in `mise.toml`; never weaken,
-  duplicate or bypass `core.license-policy`.
+- Run `task dev:check-core-license-policy` for the offline advisory report. A module found in `go.mod`
+  or `go.sum` can lack license metadata. Check its terms and whether it ships in the release.
+- Keep permissive tool pins in `mise.toml`. Findings and incomplete coverage never block the build.
 - Never commit secrets or tokens in source, tests, fixtures, examples or logs; secrets belong only in environment
   variables.
 
@@ -106,7 +101,7 @@ Prefer the Go standard library first and keep the dependency graph minimal:
 - Use the standard-library `flag` package for CLI parsing by default. Do not add a third-party CLI framework (`cobra`,
   `pflag`, `urfave/cli`, `kong`) unless the project records why the standard library is insufficient.
 - Add a third-party module only when the standard library cannot meet the requirement, pin an exact module version in
-  `go.mod` and `go.sum`, and verify its license passes `task dev:check-core-license-policy`.
+  `go.mod` and `go.sum`, and review its license and intended use.
 - Keep `gofmt`, `go vet`, `staticcheck` and `govulncheck` as tooling dependencies from `mise.toml`, not runtime
   dependencies of the application. Hooks and unit tests must stay local, deterministic and offline.
 

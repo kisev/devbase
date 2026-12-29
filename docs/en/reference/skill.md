@@ -49,14 +49,15 @@ The skill documents the current foundation contract:
   diagnostic `base_revision`. Legacy v1/v2 manifests are outdated, unknown versions fail closed, drift reports
   `STALE_BASE`; under remote semantics a newer upstream `main` commit does not fail the check by itself, pinned CI sync
   is a clean no-op, and the engine operates on a supplied checkout without fetching `base_source` itself.
-- The standalone `packs/licenses/` pack owns the offline standard-library `license_policy.py`, canonical
-  `license-policy.toml` and `LICENSE.tmpl`; core stays license-agnostic with generic config placeholders.
-  `core.license` is MIT holder/year without a separate `spdx` field, and `core.license-policy` runs
-  `dev:check-core-license-policy` only in `pre-push` and `full` (not `fast`) with no commit hook. Policy tiers, SPDX
-  `AND`/`OR`/`WITH` semantics, explicit overrides and exceptions with reasons, fail-closed `UNKNOWN`, Trivy `0.77.0`,
-  offline prerequisites and fail-closed Bun manifests (`bun.lock`, `bun.lockb`, lockfile-less `package.json`) stay
-  unchanged. Each explicitly required lock must contribute external packages. See the
-  [license policy](license-policy.md) for verified Python grants and owner-local pnpm archives.
+- The `packs/licenses/` pack supplies the optional MIT template `LICENSE.tmpl` for `core.license` and the
+  `license_policy.py` adapter for `core.license-policy`. Core uses generic config placeholders.
+  Check the project’s actual terms independently. Keep `dev:check-core-license-policy` in `pre-push`
+  and `full` only, outside `fast` and with no commit hook. On supporting revisions after 0.3.0, confirmed conflicts
+  and scanner errors remain advisory through release. A successful task may report incomplete coverage.
+  Review the offline Trivy `0.77.0` inventory, jq lookups in OSADL data and actual release evidence. Report unknown
+  terms, tools outside lockfiles and unsupported inputs (`bun.lock`, `bun.lockb`, lockfile-less `package.json`).
+  See the [audit reference](license-policy.md) and [migration guide](../how-to/choose-license-policy.md)
+  for retired settings and remaining project-owned checks.
 - Permissive-only tool admission requires explicit backends and baseline evidence. `full` is the mandatory merge gate;
   `fast`, `pre-push` and `full` map every selected component check under `[profile_checks]` into `full`, and gates
   must not be weakened. Remote lefthook jobs are deterministic, file-scoped, check selected components and skip
@@ -79,8 +80,8 @@ Settled optional packs are documented as planned or shipped according to the cur
 - Stack expansion covers Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
   `typescript.tsc`, `typescript.vitest`) on Node LTS `26.15.1` with npm and `package-lock.json`, Rust
   (`rust.nextest`, bans/sources-only `rust.deny`) and Go (`go.fmt`, `go.vet`, `go.staticcheck`, full-only
-  `go.govulncheck`). Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat); Bun manifests fail
-  closed.
+  `go.govulncheck`). Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat); Bun manifests
+  produce coverage warnings.
 - The CI pack requires both `ci.actionlint` and `ci.zizmor` in `fast`/`full`, materializes managed workflows and the
   `devbase-setup` action only for selected components, keeps the caller project-owned, pins third-party actions to
   commit SHAs, treats `ghalint` as optional guidance only and follows the release policy: immutable full

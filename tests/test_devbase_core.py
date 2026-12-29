@@ -177,11 +177,9 @@ TEMPLATES = {
         'node = "26.15.1"\nmise = "2026.12.11"\n"aqua:rhysd/actionlint" = "1.7.12"\n'
         'shfmt = "3.15.0"\ntombi = "1.12.1"\ngo = "1.27.5"\n'
     ),
+    "packs/licenses/matrixseqexpl.json.gz": "opaque test snapshot",
     "packs/licenses/license_policy.py": (
         "#!/usr/bin/env python3\nprint('license policy fixture')\n"
-    ),
-    "packs/licenses/license-policy.toml": (
-        'schema_version = 1\nallow = ["MIT", "Apache-2.0"]\ndeny_strong = []\ndeny_weak = []\n'
     ),
 }
 
@@ -199,8 +197,8 @@ CHECK_FIXTURES = {
         "[[checks]]\n"
         'id = "license-policy"\n'
         'component = "core.license-policy"\n'
-        'tool = "trivy"\n'
-        'description = "Check dependency licenses against the DevBase license policy"\n'
+        'tool = "devbase-script"\n'
+        'description = "Report license compatibility and coverage gaps offline"\n'
         """command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'\n"""
         'tiers = ["pre-push", "full"]\n'
     ),
@@ -858,11 +856,9 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(policy_artifacts, [])
         self.assertEqual(
             DEVBASE.LICENSE_INPUTS,
-            ("packs/licenses/license_policy.py", "packs/licenses/license-policy.toml"),
+            ("packs/licenses/license_policy.py", "packs/licenses/matrixseqexpl.json.gz"),
         )
-        self.assertEqual(
-            DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script", "trivy")
-        )
+        self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
         self.assertIn("trivy", DEVBASE.ALL_TOOLS)
         self.assertTrue(DEVBASE.REQUIRED_TOOLS)
         self.assertEqual(DEVBASE.OPTIONAL_TOOLS, frozenset())
@@ -965,6 +961,9 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("oxfmt", self.combined(check))
 
     # -- license component tests ----------------------------------------
+
+    def test_new_config_omits_retired_license_settings(self) -> None:
+        self.assertNotIn("[license.policy]", DEVBASE._default_config_text(self.base))
 
     def test_generic_config_round_trip_and_config_placeholders(self) -> None:
         source = self.make_source()
@@ -1135,7 +1134,7 @@ class DevbaseCoreTests(unittest.TestCase):
             check.check_id: check for check in DEVBASE.load_profile_checks(source, ["core"], config)
         }
         self.assertEqual(checks["license-policy"].tiers, ("pre-push", "full"))
-        self.assertEqual(checks["license-policy"].tool, "trivy")
+        self.assertEqual(checks["license-policy"].tool, "devbase-script")
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertRegex(manifest["runtime_sha256"], r"^[a-f0-9]{64}$")
         self.assertFalse((project / ".devbase/packs").exists())
@@ -1189,17 +1188,21 @@ class DevbaseCoreTests(unittest.TestCase):
 
         manifest_path = project / ".devbase/manifest.json"
         old_fingerprint = json.loads(manifest_path.read_text(encoding="utf-8"))["base_fingerprint"]
-        policy_path = source / "packs/licenses/license-policy.toml"
-        policy_path.write_text(
-            policy_path.read_text(encoding="utf-8") + "# policy change\n",
-            encoding="utf-8",
+        # A stale checkout may still contain the retired table. It is never executed or hashed.
+        self.assertNotIn("packs/licenses/license-policy.toml", inputs)
+        (source / "packs/licenses/license-policy.toml").write_text("retired = true\n")
+        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        self.assertEqual(
+            json.loads(manifest_path.read_bytes())["base_fingerprint"], old_fingerprint
         )
+
+        snapshot = source / "packs/licenses/matrixseqexpl.json.gz"
+        saved = snapshot.read_bytes()
+        snapshot.write_bytes(saved + b"changed")
         stale = self.run_cli("check", project=project, source=source)
         self.assertNotEqual(stale.returncode, 0)
         self.assertIn("STALE_BASE", stale.stdout)
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
-        new_fingerprint = json.loads(manifest_path.read_text(encoding="utf-8"))["base_fingerprint"]
-        self.assertNotEqual(new_fingerprint, old_fingerprint)
+        snapshot.write_bytes(saved)
 
         script_path = source / "packs/licenses/license_policy.py"
         script_path.write_text(
@@ -1213,7 +1216,7 @@ class DevbaseCoreTests(unittest.TestCase):
         newer_fingerprint = json.loads(manifest_path.read_text(encoding="utf-8"))[
             "base_fingerprint"
         ]
-        self.assertNotEqual(newer_fingerprint, new_fingerprint)
+        self.assertNotEqual(newer_fingerprint, old_fingerprint)
 
         self.write_config(
             project,
@@ -1245,7 +1248,7 @@ class DevbaseCoreTests(unittest.TestCase):
         required_tool = self.make_project(
             self.make_config(
                 source,
-                profiles=["core"],
+                profiles=["core", "security"],
                 excluded_tools=["trivy"],
             ),
             name="required-trivy",

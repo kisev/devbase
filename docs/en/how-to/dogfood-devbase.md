@@ -8,7 +8,7 @@ Consumers instead use the remote Taskfile and lefthook includes with `task dev:s
 Source templates and executable checks live only under:
 
 - `stacks/<profile>/` (`files/` templates, hook snippets and `stacks/<profile>/checks.toml` with a `component` field);
-- the separate license pack under `packs/licenses/` (`license_policy.py`, `license-policy.toml`, `LICENSE.tmpl`).
+- the separate license pack under `packs/licenses/` (`license_policy.py`, `LICENSE.tmpl`).
 
 Active project config files in the repository root are **materialized managed files** recorded in
 `.devbase/manifest.json`, not template sources. They include:
@@ -40,10 +40,6 @@ extensions = []
 [license]
 copyright_holder = "<copyright holder>"
 copyright_year = "2026"
-
-[license.policy]
-allow = []
-deny = []
 ```
 
 The stack-expansion change adds the expanded Python/Rust components and optional TypeScript/Go stack profiles. The CI
@@ -62,7 +58,7 @@ set. See [Stack profiles and preferred dependencies](../reference/stacks.md) and
 Because `core` always applies, the effective selection includes `core.license` and `core.license-policy`.
 
 Core has no license-specific logic. It renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`.
-The `packs/licenses/` pack supplies `LICENSE.tmpl`, the standalone `license_policy.py` CLI and `license-policy.toml`.
+The `packs/licenses/` pack supplies `LICENSE.tmpl` and the standalone `license_policy.py` adapter.
 
 `core.license` is light and artifact-only. It uses `[license] copyright_holder` and `copyright_year` with no `spdx`
 field required or validated, and materializes the root `LICENSE`.
@@ -137,7 +133,7 @@ Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_sou
 
 A commit that changes only `HEAD` does not report `STALE_BASE`. Uncommitted local content is represented by the
 fingerprint while `base_source.commit` remains the exact HEAD. Changed base content, including
-`packs/licenses/license-policy.toml`, requires an explicit sync.
+`packs/licenses/license_policy.py`, requires an explicit sync.
 
 ## CI and offline boundaries
 
@@ -153,12 +149,10 @@ explicit Trivy cache boundary. It never duplicates `core.license-policy`.
 
 The docs-site workflow builds static Node LTS/npm Pages output without a Bun pin, VitePress core pin or server runtime.
 
-Missing Python `.venv` (`uv sync`) or Rust cargo cache (`cargo fetch --locked`) metadata does not affect commit or
-`task fast`. It fails `pre-push`/`full` with an explicit prerequisite and never reports a false green.
-
-The offline license check writes no files. It exits `0` when dependency licenses satisfy the policy or when no
-recognized or unsupported dependency manifests exist. It fails closed on unsupported manifests (including `bun.lock`
-and `bun.lockb`) or declaring manifests with empty dependency inventory.
+The offline license audit reports incomplete inventories and unsupported inputs, including `bun.lock`
+and `bun.lockb`. Neither missing metadata nor a conflict blocks tests, CI or release. Check the report for
+coverage and provision tools separately. Legacy `[license.policy]` settings in existing files are ignored.
+A broken runtime or missing required task still fails verification.
 
 See [Components reference](../reference/components.md), [Configuration reference](../reference/config.md),
 [License policy reference](../reference/license-policy.md) and [Architecture](../explanation/architecture.md).

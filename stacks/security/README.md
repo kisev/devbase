@@ -62,7 +62,7 @@ closed and must never be wrapped or weakened to report a clean scan. A missing d
 
 ## License-policy boundary
 
-`packs/licenses/` and `core.license-policy` remain the authoritative license gate and are unchanged by this profile.
+`packs/licenses/` and `core.license-policy` provide advisory reporting independent of blocking security checks.
 Security components do not run a license scan (`--scanners license` is forbidden), do not invoke the license pack and do
 not add license rules, tiers, overrides or exceptions. Trivy `0.77.0` remains the single scanner pin: the license policy
 keeps its own pack semantics, including the Node `package-lock.json` inventory use, while `security.vulnerabilities`

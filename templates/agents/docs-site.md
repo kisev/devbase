@@ -4,8 +4,8 @@
   (`vitepress` exactly `1.6.4`) in `package.json` and commit `package-lock.json`. Do not add Electron, Fumadocs,
   Docusaurus or another site framework without an explicit reviewable OpenSpec deviation. Do not introduce `bun.lock`,
   `bun.lockb`, Bun pins or Bun-only scripts: Bun is optional/user-installed only, is not the default, and its license
-  metadata is `NOASSERTION` with statically linked LGPL components, which fails the permissive-only policy and stays
-  fail-closed in license policy.
+  metadata is `NOASSERTION` with statically linked LGPL components, so it stays outside the default toolchain.
+  Unsupported Bun lockfiles produce incomplete coverage warnings.
 - Keep the bilingual Diátaxis tree intact: `docs/en/` and `docs/ru/` each contain `tutorials/`, `how-to/`, `reference/`
   and `explanation/`, with a matching page in the other locale and a relative language-switch link on every page pair.
   `docs/index.md` is the language chooser. VitePress locale routes use `index.md`; existing `README.md` index trees must
@@ -23,8 +23,8 @@
   networks and track an approved upgrade path.
 - `scripts/generate-llms.mjs` is an optional, opt-in, non-blocking helper for deterministic `llms.txt` and
   `llms-full.txt` from local `docs/en` and `docs/ru` Markdown; it uses Node built-ins only and must not replace
-  required checks or gates. Keep all installed dependencies permissively licensed and keep `core.license-policy`
-  authoritative in `pre-push`/`full` only; do not add a duplicate license inventory helper.
+  required checks or gates. Keep the advisory `core.license-policy` report in `pre-push`/`full` only.
+  Review the dependencies actually included in the published site.
 - Deploy to GitHub Pages only through the project-owned caller `.github/workflows/docs.yml` invoking the locally
   synced managed reusable workflow `.github/workflows/devbase-docs-site.yml` from the selected `ci` profile
   (`ci.github` component). Keep least-privilege permissions: caller job `contents: read`, `pages: write`,

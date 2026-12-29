@@ -764,9 +764,9 @@ class ExplicitGates(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("missing required locks: uv.lock", result.stdout + result.stderr)
-        self.assertFalse(self.calls.exists())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("missing inventory: uv.lock", result.stdout + result.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), ["WRAPPER_OK"])
         config.write_text(original_config)
 
     def test_target_cli_gates_reads_candidate_without_rewrite_or_wrapper_execution(self):

@@ -52,7 +52,7 @@ be future-only with no implementation.
 ### Requirement: Template selects current foundation profiles and preserves gate integrity
 
 The template `.devbase/config.toml` MUST select `profiles = ["core", "ci", "rust", "typescript"]`, `source`, `[license]`
-holder/year without `spdx` and policy/overrides. `.devbase/gates.toml` MUST map every selected check under
+holder/year without `spdx` and project overrides. `.devbase/gates.toml` MUST map every selected check under
 `[profile_checks]` to `full`, place CI tasks in `required`/`fast`/`pre-push`/`full`, keep `core.license-policy` in
 `pre-push`/`full` only, and keep `full` mandatory. Taskfile/mise/CI workflows MUST align, and sync/check MUST pass offline
 with schema v3 provenance.
@@ -61,8 +61,8 @@ with schema v3 provenance.
 
 - **WHEN** rendered `.devbase/config.toml` is inspected
 - **THEN** profiles are `["core", "ci", "rust", "typescript"]`, `source` is `@@DEVBASE_SOURCE@@`,
-  `[license]` has `copyright_holder`/`copyright_year` only with no `spdx`, and `[license.policy]` allow/deny tables and
-  overrides are present
+  `[license]` has `copyright_holder`/`copyright_year` only with no `spdx`, and project overrides remain present
+- **AND** new templates no longer configure license allow or deny tables
 
 #### Scenario: Selected component checks map under profile_checks and full
 
@@ -94,8 +94,8 @@ with schema v3 provenance.
 
 The minimal Vite frontend MUST pin exact development dependencies, Node/npm engines and scripts without
 runtime, Bun, Electron or VitePress dependencies. It MUST provide strict TypeScript, Vite on `127.0.0.1:1420`
-with `strictPort` and `dist`, and a Vitest greeting test. The complete npm graph MUST pass the synced
-license policy without exceptions.
+with `strictPort` and `dist`, and a Vitest greeting test. The advisory audit MUST include the npm graph
+and identify missing coverage without blocking the template.
 
 #### Scenario: Template files
 
@@ -178,7 +178,7 @@ by default, icons MUST be README-only, and `.gitignore`, nextest and bans/source
 DevBase MUST add canonical pin `"npm:@tauri-apps/cli" = "2.13.1"` (Apache-2.0 OR MIT, npm backend) to `core/tools.toml`
 and mirror it in `mise.toml`, toolchain tests and template `mise.toml`, without Bun, Electron or VitePress pins. Tauri
 crate constraints MUST stay on the Tauri 2 major line with permissive licenses and clean-install/metadata verification.
-License policy and Bun fail-closed semantics MUST remain unchanged.
+After the 0.3.0 baseline unsupported manifests MUST be advisory.
 
 #### Scenario: Canonical and template pins match and are Bun/Electron/VitePress-free
 
@@ -196,9 +196,9 @@ License policy and Bun fail-closed semantics MUST remain unchanged.
 
 #### Scenario: License policy remains authoritative and Bun manifests fail closed
 
-- **WHEN** the license pack, selected template gates and a project with a Bun manifest are inspected
-- **THEN** `packs/licenses/` and `core.license-policy` semantics are unchanged, `dev:check-core-license-policy` remains
-  only in `pre-push`/`full` with no hook, `bun.lock`/`bun.lockb`/lockfile-less `package.json` remain fail-closed, and
+- **WHEN** migrating a 0.3.0 template that blocked on an unsupported Bun manifest
+- **THEN** the project uses the synced audit and `dev:check-core-license-policy` remains
+  only in `pre-push`/`full` with no hook, `bun.lock`/`bun.lockb`/lockfile-less `package.json` produce warnings, and
   `deny.toml` contains only `bans`/`sources` without license or advisory rules
 
 ### Requirement: README and bilingual docs guide Tauri 2 with Rune future-only and Bun caveat
@@ -223,7 +223,7 @@ dependency/lockfile/pin.
 - **THEN** they document `core`/`ci`/`rust`/`typescript`, `.bootstrap.toml` Rust-agent metadata, Tauri build/dev commands,
   an explicit initial local source sync before `task dev:sync` in the quick start, managed CI workflows with third-party
   action SHA pinning and local `./` references, deny-by-default capabilities, icon generation instructions, signing-key
-  environment variables, `full` gates and `core.license-policy` authority/placement, Rust/TypeScript profile guidance and
+  environment variables, `full` gates and `core.license-policy` advisory placement, Rust/TypeScript profile guidance and
   agent inheritance from core + Rust; Bun is described only as optional user-installed with the `NOASSERTION` plus
   statically linked LGPL components caveat (no project/JavaScriptCore/WebKit wording) and no template dependency, lockfile
   support or pin

@@ -196,7 +196,6 @@ class SkillPackageTests(unittest.TestCase):
             "clean no-op",
             "packs/licenses/",
             "license_policy.py",
-            "license-policy.toml",
             "license.tmpl",
             "standard-library",
             "generic config placeholders",
@@ -215,24 +214,18 @@ class SkillPackageTests(unittest.TestCase):
             "full",
             "pre-push` and `full` (not `fast`)",
             "no commit hook",
-            "deny-strong",
-            "deny-weak",
-            "unknown",
-            "spdx and/or/with",
-            "overrides",
-            "exceptions",
-            "reason",
-            "unknown",
+            "advisory through release",
+            "incomplete coverage",
+            "release.spdx.json",
+            "osadl",
+            "jq",
+            "required_locks",
             "trivy",
             "0.77.0",
-            ".venv",
-            "uv sync",
-            "cargo fetch --locked",
             "package-lock.json",
             "bun.lock",
             "bun.lockb",
             "lockfile-less",
-            "fail-closed",
             "permissive",
             "allow-tier",
             "baseline",
@@ -242,6 +235,19 @@ class SkillPackageTests(unittest.TestCase):
         for needle in needles:
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+
+    def test_license_migration_keeps_legacy_rules_out_of_new_examples(self) -> None:
+        text = FOUNDATION_PATH.read_text(encoding="utf-8")
+        examples = re.findall(r"```toml\n(.*?)\n```", text, re.DOTALL)
+        self.assertTrue(examples)
+        for example in examples:
+            self.assertNotIn("policy", tomllib.loads(example).get("license", {}))
+        for path in SKILL_FILES:
+            with self.subTest(path=path):
+                self.assertNotRegex(
+                    path.read_text(encoding="utf-8"),
+                    r"license-policy\.toml|licenses --prepare|deny-strong|deny-weak",
+                )
 
     def test_thin_consumer_entrypoints_and_recovery(self) -> None:
         foundation = FOUNDATION_PATH.read_text(encoding="utf-8")

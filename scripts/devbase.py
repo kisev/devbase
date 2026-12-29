@@ -141,13 +141,13 @@ COMPONENTS = (
     "go.govulncheck",
 )
 COMPONENT_PROFILE = {component: component.split(".", 1)[0] for component in COMPONENTS}
-COMPONENT_TOOLS = {
+COMPONENT_TOOLS: dict[str, tuple[str, ...]] = {
     "core.sync": ("devbase-script",),
     "core.taskfile": ("taskfile",),
     "core.lefthook": ("lefthook",),
     "core.editorconfig": ("editorconfig",),
     "core.license": ("devbase-script",),
-    "core.license-policy": ("devbase-script", "trivy"),
+    "core.license-policy": ("devbase-script",),
     "docs.ryl": ("ryl",),
     "docs.tombi": ("tombi",),
     "docs.markdownlint": ("markdownlint",),
@@ -179,12 +179,13 @@ COMPONENT_TOOLS = {
     "go.govulncheck": ("govulncheck",),
 }
 HOOK_TEMPLATE = "stacks/core/files/.devbase/lefthook.yml.tmpl"
-LICENSE_INPUTS = ("packs/licenses/license_policy.py", "packs/licenses/license-policy.toml")
+LICENSE_INPUTS = ("packs/licenses/license_policy.py", "packs/licenses/matrixseqexpl.json.gz")
 RETIRED = {
     ".devbase/devbase.py": "scripts/devbase.py",
     ".devbase/taskfile.yml": "stacks/core/files/.devbase/taskfile.yml.tmpl",
     ".devbase/lefthook.yml": HOOK_TEMPLATE,
-    **{f".devbase/{name}": name for name in LICENSE_INPUTS},
+    ".devbase/packs/licenses/license_policy.py": "packs/licenses/license_policy.py",
+    ".devbase/packs/licenses/license-policy.toml": "packs/licenses/license-policy.toml",
 }
 CATALOG = (
     Artifact(
@@ -2394,10 +2395,6 @@ def _default_config_text(project: Path) -> str:
         "[license]\n"
         f"copyright_holder = {json.dumps(holder, ensure_ascii=False)}\n"
         f"copyright_year = {json.dumps(year)}\n"
-        "\n"
-        "[license.policy]\n"
-        "allow = []\n"
-        "deny = []\n"
         "\n"
         "[overrides]\n"
         "exclude = []\n"

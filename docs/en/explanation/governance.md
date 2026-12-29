@@ -26,7 +26,7 @@ Manifest `schema_version = 3` records:
   exact full 40-character lowercase `commit` SHA of the supplied DevBase checkout (64-character for SHA-256
   repositories).
 - `base_fingerprint`, a deterministic content hash of selected base inputs: template and script sources, selected hook
-  snippets, selected `stacks/<profile>/checks.toml` contracts, selected license pack sources and policy table under
+  snippets, selected `stacks/<profile>/checks.toml` contracts, selected adapter and template inputs under
   `packs/licenses/`, and `core/tools.toml`.
 - Effective selected `components`, so the project knows which DevBase meta-spec content and component selection its
   synced files and generated check tasks correspond to.
@@ -110,24 +110,16 @@ Remote tasks acquire the selected ref explicitly. Engine commands operate on a s
 `base_source` themselves. Hooks run offline against local config with tool-managed remote config caches. Intentional
 updates use the explicit reviewable sync flow instead of automatic CI sync on mismatch.
 
-### License policy deviations
+### License choices and audit coverage
 
-License policy deviations are explicit and reviewable. Record the reason and verification in the project's OpenSpec
-change when:
+Document project choices in the project's OpenSpec change, including retention of an existing license,
+audit selection, coverage expectations and independent publication rules. The two components are independent.
 
-- keeping an existing project license by excluding `core.license`.
-- excluding `core.license-policy`.
-- adding `[license.policy] allow/deny` entries.
-- adding `[[license.policy.exceptions]] package/license/reason` entries.
-
-Project `deny` wins over allow and exceptions. Exceptions require a non-empty reason. Overrides can never remove the
-selected license-policy check from `full` or move it from `pre-push`/`full` into `fast` or a commit hook.
-
-`core.license` is light and artifact-only. Its template uses `[license] copyright_holder` and `copyright_year` with no
-`spdx` validation.
-
-The separate `packs/licenses/` pack reads `[license.policy]` from `.devbase/config.toml` and owns the standalone
-evaluator, policy table and license CLI.
+- `core.license` renders the optional MIT template from `[license] copyright_holder` and `copyright_year`.
+  No `spdx` field is required. Existing projects can exclude the template to preserve their license.
+- `core.license-policy` invokes the verified adapter in `packs/licenses/` in `pre-push` and `full` only.
+  Review the [report and its limits](../reference/license-policy.md). No override or exception is
+  required to proceed after a warning. A successful command does not certify compatibility.
 
 Future DevBase toolchain additions must have a verified permissive or allow-tier license (Trivy `0.77.0` is Apache-2.0)
 and be recorded in toolchain and baseline evidence before pinning. Non-permissive tools are not admitted. Grant/Syft or
@@ -153,8 +145,7 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    - root `lefthook.yml` `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
      `configs: [remote/lefthook.yml]`.
 
-   Existing unmanaged `LICENSE` files are protected by sync conflict handling. Record any license-policy override or
-   exception as a deviation.
+   Existing unmanaged `LICENSE` files retain conflict protection. Record project-specific audit expectations.
 
 3. Run `task dev:setup`. It fetches the selected ref into a temporary directory or tool cache and syncs the project.
 
@@ -194,11 +185,9 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    and durations in the project adoption evidence. Unit tests alone do not prove that profile tools install or run.
 
    - Run `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
-     in the `pre-push`/`full` context and
-     record the offline license-policy outcome, including any explicit exception.
-   - Missing Python `.venv` (`uv sync`) or Rust cargo cache (`cargo fetch --locked`) metadata does not affect commit or
-     `fast`. It fails `pre-push`/`full` with an explicit prerequisite and never reports a false green.
-   - `bun.lock`/`bun.lockb` remain unsupported fail-closed.
+     in the `pre-push`/`full` context. Record coverage separately from findings.
+   - Missing metadata, unavailable tools and unsupported `bun.lock`/`bun.lockb` produce visible warnings.
+     Check that subsequent product and security checks still run and retain their failure behavior.
 
 7. Record the change's planning fields per `templates/planning-rules/` when it involves parallel implementation work.
 
@@ -472,14 +461,14 @@ The baseline covers every required command of its selected components:
 - shellcheck/shfmt when shell components are selected.
 
 A green baseline requires every required command to have succeeded. Passing unit tests alone cannot hide a failed
-lint, format, type or license-policy check.
+lint, format or type check. Verify the selected audit ran and report any gaps separately.
 
 `ty = "1.5.0"`, `trivy = "0.77.0"` and the selected CI pins `actionlint` `1.7.12`/`zizmor` `1.33.1` must be verified
 by a clean installation and binary start before the baseline is recorded.
 
-License-policy evidence must record allow, deny, unknown and exception outcomes. It must also record offline
-Python/Rust/Node prerequisites, unsupported manifest fail-closed behavior (including `bun.lock`/`bun.lockb`) and
-Trivy's Apache-2.0 license.
+Record the observed project terms, tool versions, data date, package uses, release evidence, unsupported
+inputs such as `bun.lock`/`bun.lockb`, missing metadata and any provider failures. Keep the tool admission
+evidence for Trivy (Apache-2.0) separate from the audit report.
 
 ### Toolchain pins and managed config
 
@@ -512,8 +501,8 @@ The readiness gate for the separate `vibe` adoption change requires all of the f
      `openspec validate --all`, `lefthook validate`, selected `actionlint`/`zizmor` checks and the sync check for the
      current `core`/`ci`/docs/python selection.
    - Shellcheck/shfmt are covered when shell components are selected.
-   - The baseline records MIT `LICENSE` dogfooding, Trivy `0.77.0` Apache-2.0 evidence and license policy
-     allow/deny/unknown/exception outcomes plus absent or unsupported manifest behavior.
+   - The baseline records MIT `LICENSE` dogfooding, Trivy `0.77.0` Apache-2.0 evidence, observed audit
+     coverage and the handling of conflicts and unsupported inputs.
    - It also records base-source manifest v3, tag-resolution, fingerprint fail-closed, local `source = "."`, remote
      include/setup and hooks offline evidence.
 2. **Clean toolchain**. The selected toolchain, including `ty = "1.5.0"` for `python.ty`, installs from explicit mise

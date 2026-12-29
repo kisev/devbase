@@ -289,7 +289,7 @@ recover stale locks or a whole coordinated hook set.
 
    - Run each required project gate once on frozen inputs. Reserve `task dev:measure`
      for timing investigations. It repeats checks and cannot certify a gate.
-   - Run the license policy check in `pre-push`/`full` with its offline Python `.venv`/Rust cargo cache prerequisites.
+   - Review license warnings in `pre-push` and `full`. Check [project-owned blockers](choose-license-policy.md).
    - Commit the reviewed diff. Rollback is a normal `git revert`.
 
 6. **Record governance updates.** If the update changes the gate mapping or introduces a deviation, update the
@@ -303,6 +303,6 @@ recover stale locks or a whole coordinated hook set.
    `AGENTS.md`, docs or `openspec/config.yaml`. Enable the skill with `openspec config profile` and `openspec update` if
    it is missing.
 
-Changed templates, scripts, hook snippets, component check contracts, license pack sources or canonical policy
+Changed templates, scripts, hook snippets, component check contracts, selected license pack inputs
 (`packs/licenses/`) and tool metadata change the fingerprint and require this explicit sync. See
 [Manifest reference](../reference/manifest.md) and [CLI reference](../reference/cli.md).

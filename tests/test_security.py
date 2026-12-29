@@ -300,9 +300,7 @@ class SecurityTests(unittest.TestCase):
             ["sync-check", "lefthook-validate", "license-policy"],
         )
         self.assertIn("core.license-policy", DEVBASE.COMPONENT_TOOLS)
-        self.assertEqual(
-            DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script", "trivy")
-        )
+        self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
 
         canonical = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))

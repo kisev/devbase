@@ -80,8 +80,9 @@ deviation MUST be recorded in the project's OpenSpec change.
 ### Requirement: Profiles define executable check contracts
 
 Each profile MUST declare required executable checks and tiers. Every selected check MUST map to a task
-in `full`. Runtime dispatch MUST resolve only selected check names and propagate failures. `core.license`
-is artifact-only. `core.license-policy` MUST run the verified standalone pack only in pre-push and full.
+in `full`. Runtime dispatch MUST resolve only selected check names and propagate blocking failures. `core.license`
+is artifact-only. `core.license-policy` MUST run the verified report only in pre-push and full.
+On supporting revisions after 0.3.0 that task MUST report findings without a license veto.
 
 #### Scenario: Python profile includes its declared checks
 
@@ -101,7 +102,8 @@ is artifact-only. `core.license-policy` MUST run the verified standalone pack on
 #### Scenario: Core license check contract declares exact command and tiers
 
 - **WHEN** the core check contract is resolved
-- **THEN** the verified pack CLI receives `licenses --project .` in pre-push and full and `core.license` has no check
+- **THEN** the verified pack CLI receives `licenses --project .` in pre-push and full as an advisory report
+- **AND** `core.license` has no check
 
 #### Scenario: Profile check missing from full is rejected
 

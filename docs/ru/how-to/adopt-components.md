@@ -77,14 +77,14 @@ copyright_year = "2026"
 - `rust.clippy`;
 - `rust.nextest` (`cargo nextest run`);
 - `rust.deny` (`cargo deny --offline check bans sources` с `deny.toml`, ограниченным `[bans]`/`[sources]`;
-  `core.license-policy` остаётся авторитетной).
+  `core.license-policy` отдельно сообщает о лицензиях).
 
 Необязательный профиль `typescript` предоставляет `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` и
 `typescript.vitest` на Node LTS `26.15.1` с npm как закреплённым default. Предпочитайте один стек Oxc плюс
 `tsc --noEmit` и Vitest.
 
-Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL). `bun.lock`/`bun.lockb`
-падают fail-closed в политике лицензий.
+Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL). Если в проекте
+есть `bun.lock` или `bun.lockb`, аудит сообщает об ограничении охвата и не блокирует тесты и выпуск.
 
 Необязательный профиль `go` предоставляет `go.fmt`, `go.vet`, `go.staticcheck` и только-для-`full` `go.govulncheck`.
 Предпочитайте стандартную библиотеку Go и пакет `flag`. Документируйте оговорку о базе/сети `govulncheck`.
@@ -147,7 +147,7 @@ components = []
 exclude_components = ["security.secrets"]
 ```
 
-Выбранные `core.license-policy` и `packs/licenses/` остаются авторитетными и неизменными. Security-проверки никогда не
+Справочный аудит `core.license-policy` независим от блокирующих проверок безопасности. Эти проверки не
 запускают лицензионное сканирование (`--scanners license` запрещён), не вызывают license pack и не добавляют новые
 пины инструментов. См. [Справочник security](../reference/security.md).
 
@@ -176,12 +176,12 @@ extensions = []
 перезаписывает. Оставьте файл через исключение выше или явно выполните `task dev:sync -- --resolve overwrite` для
 принятия MIT.
 
-Исключение `core.license-policy` удаляет его сгенерированную задачу, требование pack и требование гейта. В отличие от
-`trivy`, сам компонент исключаем (Trivy — обязательный инструмент, пока компонент выбран).
+Исключение `core.license-policy` убирает задачу, требование пака и сопоставление в гейтах. Сохраните задачу,
+чтобы видеть пробелы в охвате. При отсутствии Trivy аудит предупредит о неполноте данных. Если выбрана
+проверка уязвимостей через Trivy, отсутствие инструмента по-прежнему приводит к ошибке этой проверки.
 
-Pack читает `[license.policy] allow/deny` и `[[license.policy.exceptions]]` из `.devbase/config.toml`. Эти
-переопределения описаны в [Выборе политики лицензий](choose-license-policy.md) и
-[Справочнике по политике лицензий](../reference/license-policy.md).
+См. [Переход на аудит лицензий](choose-license-policy.md) и
+[Справочник по аудиту лицензий](../reference/license-policy.md).
 
 ## Base source и воспроизводимость
 

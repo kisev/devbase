@@ -29,13 +29,12 @@ files and never changes required gates.
 
 Node LTS `26.15.1` with `npm` and `package-lock.json` is the default runtime and package manager. Bun is
 optional/user-installed only and is not pinned or used: its license metadata is `NOASSERTION` and its distribution
-includes statically linked LGPL components, which conflicts with the permissive-only tool policy and stays fail-closed
-in license policy. Fumadocs, Docusaurus and Electron are rejected and not shipped; VitePress is the static Markdown
-framework. The site has no server runtime requirement in production.
+includes statically linked LGPL components. Unsupported Bun locks produce audit warnings. Fumadocs, Docusaurus and
+Electron are excluded. VitePress is the static Markdown framework. The static site needs no production server.
 
 ## License and gates
 
-`core.license-policy` remains the authoritative offline dependency license gate and runs only in `pre-push`/`full`,
-never in `fast`. `full` remains the mandatory merge gate with every selected core, docs and ci check mapped under
+The advisory `core.license-policy` report runs offline in `pre-push`/`full` only, never in `fast`.
+Findings do not block deployment. `full` remains the mandatory merge gate with each selected check mapped under
 `[profile_checks]`. Commits follow Conventional Commits 1.0.0 from the composed core agent rules and are created only
 on an explicit operator command.

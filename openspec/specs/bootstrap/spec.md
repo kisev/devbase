@@ -296,9 +296,9 @@ TypeScript checks in their tiers plus core/CI checks, and MUST NOT pin, default 
 
 - **WHEN** the template tree, README/agent guidance and license inputs are inspected
 - **THEN** no `bun` mise pin, `bun.lock`/`bun.lockb`, Bun script or `node_modules` exists; Bun documentation is optional
-  user-installed guidance only with the `NOASSERTION`/LGPL caveat; license policy stays fail-closed for Bun manifests
-  and lockfile-less `package.json`; and README instructs generating `package-lock.json` with `npm install` before the
-  license check
+  user-installed guidance only with the `NOASSERTION`/LGPL caveat
+- **AND** on supporting revisions after 0.3.0 unsupported Bun or missing npm locks produce audit warnings
+- **AND** README explains generation of `package-lock.json` with `npm install` for better coverage
 
 #### Scenario: TypeScript gates map selected checks and pins
 
@@ -311,7 +311,7 @@ TypeScript checks in their tiers plus core/CI checks, and MUST NOT pin, default 
 
 `templates/bootstrap/rust/` MUST provide a Cargo binary package with `clap` derive `4.6.10` (MIT OR Apache-2.0),
 `src/main.rs`, `src/lib.rs` unit tests, `tests/cli.rs`, README/agent guidance, and `deny.toml` with only `[bans]` and
-`[sources]` byte-identical to `stacks/rust/files/deny.toml.tmpl`; `core.license-policy` remains authoritative. It MUST
+`[sources]` byte-identical to `stacks/rust/files/deny.toml.tmpl`; `core.license-policy` reports separately. It MUST
 select profiles `core`, `ci` and `rust`, map selected Rust checks in declared tiers plus core/CI checks, and surface
 Conventional Commits 1.0.0.
 

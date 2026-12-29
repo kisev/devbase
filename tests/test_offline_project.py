@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.test_ci_workflows import extract_step_run, read_template
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
@@ -176,6 +177,123 @@ class OfflineProjectTests(unittest.TestCase):
         self.assertEqual(manifest["profiles"], profiles)
         self.assertEqual(manifest["components"], components)
         return manifest
+
+    def test_license_findings_cannot_replace_the_project_or_security_gate(self) -> None:
+        """Run the actual Task include and pack with local scanner and matrix doubles."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        project = Path(tmp.name) / "consumer"
+        config = project / ".devbase"
+        config.mkdir(parents=True)
+        (config / "config.toml").write_text(
+            '[devbase]\nprofiles = ["core"]\ncomponents = ["security.secrets"]\n'
+            'exclude_components = ["core.license", "core.lefthook"]\n'
+            f"source = {json.dumps(str(REPO))}\n"
+        )
+        (config / "gates.toml").write_text(
+            'required = ["dev:check-core-sync-check", "dev:check-core-license-policy", '
+            '"product", "dev:check-security-secrets"]\n'
+            '[tier_end]\nfast = "dev:check-core-sync-check"\npre-push = "product"\n'
+        )
+        (project / "taskfile.yml").write_text(
+            TASKFILE
+            + """  check:
+    cmds:
+      - task: dev:check
+      - task: dev:check-core-license-policy
+      - task: product
+  pre-push:
+    cmds: [task --offline dev:pre-push]
+  full:
+    cmds: [task --offline dev:full]
+  product:
+    cmds:
+      - echo PRODUCT >> calls
+      - test -z "$FAIL_PRODUCT"
+"""
+        )
+        shutil.copyfile(
+            REPO / "tests/fixtures/licenses/audit/release.spdx.json.in",
+            project / "release.spdx.json",
+        )
+        env = self._offline_env()
+        self._assert_ok(run_command(["task", "--offline", "dev:sync"], project, env), "sync")
+
+        bin_dir = project.parent / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").symlink_to(sys.executable)
+        # Controlled external tools keep this test independent of the host inventory.
+        jq = bin_dir / "jq"
+        jq.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "--version" ]; then echo jq-fixture; exit 0; fi\n'
+            'test "$4" = MIT || exit 1\n'
+            'echo \'{"date":"fixture","pairs":{"GPL-3.0-only":{"compatibility":"No"}}}\'\n'
+        )
+        jq.chmod(0o755)
+        for tool in ("git", "task"):
+            (bin_dir / tool).symlink_to(shutil.which(tool) or self.fail(f"missing {tool}"))
+        env["PATH"] = str(bin_dir)
+        env.pop("FAIL_PRODUCT", None)
+        env.pop("FAIL_SECURITY", None)
+        scanner = bin_dir / "trivy"
+        package = {"Name": "input-b", "Version": "1.0.0", "Licenses": ["GPL-3.0-only"]}
+        packages = [package] + [
+            {**package, "Name": "repeated", "Platform": f"variant-{i}"} for i in range(30)
+        ]
+        report = {
+            "Results": [
+                {"Licenses": [{"FilePath": "LICENSE", "Name": "MIT"}]},
+                {"Target": "package-lock.json", "Packages": packages},
+            ]
+        }
+        scanner.write_text(f"#!/bin/sh\necho '{json.dumps(report)}'\n")
+        scanner.chmod(0o755)
+        security = bin_dir / "gitleaks"
+        security.write_text('#!/bin/sh\necho SECURITY >> calls\ntest -z "$FAIL_SECURITY"\n')
+        security.chmod(0o755)
+        workflow = read_template(".github/workflows/devbase-full.yml")
+        # Append a publication marker to the real CI step. No artifacts leave the fixture.
+        step = extract_step_run(workflow, "Run full gate") + "\necho PUBLISH >> calls"
+        calls = project / "calls"
+
+        def verify(name: str, **flags: str) -> None:
+            calls.write_text("")
+            command = ["task", "--offline", name]
+            if name == "full":
+                command = ["/bin/bash", "-c", step]
+                flags["CI"] = "true"
+            proc = run_command(command, project, {**env, **flags})
+            output = proc.stdout + proc.stderr
+            if scanner.exists() and not jq.exists():
+                self.assertIn("jq unavailable", output)
+                self.assertIn("Coverage: incomplete", output)
+            elif scanner.exists():
+                self.assertIn("STATIC_LINK] conflict", output)
+                self.assertEqual(output.count("repeated@1.0.0 GPL-3.0-only"), 1)
+                self.assertEqual(output.count("package-lock.json (variant-"), 30)
+            else:
+                self.assertIn("Trivy unavailable", output)
+            failed = "FAIL_PRODUCT" in flags or "FAIL_SECURITY" in flags
+            self.assertEqual(proc.returncode != 0, failed, output)
+            expected = ["PRODUCT"]
+            if name == "full" and "FAIL_PRODUCT" not in flags:
+                expected.append("SECURITY")
+                if not failed:
+                    expected.append("PUBLISH")
+            self.assertEqual(calls.read_text().splitlines(), expected, output)
+
+        for name in ("check", "pre-push", "full"):
+            with self.subTest(path=name):
+                verify(name)
+                verify(name, FAIL_PRODUCT="1")
+        verify("full", FAIL_SECURITY="1")
+        jq.unlink()
+        verify("full")
+        scanner.unlink()
+        for name in ("check", "pre-push", "full"):
+            with self.subTest(path=name, scanner="missing"):
+                verify(name)
 
     def test_offline_sync_check_own_task_and_commit(self) -> None:
         self.assertTrue(
@@ -351,7 +469,8 @@ class OfflineProjectTests(unittest.TestCase):
                 ["task", "dev:check-core-license-policy"], cwd=project, env=env
             )
             self._assert_ok(license_check, "task dev:check-core-license-policy")
-            self.assertIn("no dependency manifests", license_check.stdout)
+            self.assertIn("Coverage: incomplete", license_check.stdout)
+            self.assertIn("advisory", license_check.stdout)
 
             gates_result = run_command(
                 ["task", "--offline", "dev:gates"],
@@ -1115,7 +1234,8 @@ class OfflineProjectTests(unittest.TestCase):
                 ["task", "dev:check-core-license-policy"], cwd=project, env=env
             )
             self._assert_ok(license_check, "task dev:check-core-license-policy")
-            self.assertIn("no dependency manifests", license_check.stdout)
+            self.assertIn("Coverage: incomplete", license_check.stdout)
+            self.assertIn("advisory", license_check.stdout)
 
             gates_result = run_command(
                 ["task", "--offline", "dev:gates"],

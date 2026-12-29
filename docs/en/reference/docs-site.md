@@ -31,7 +31,7 @@ placeholders and unresolved tokens fail closed without writing output.
   `"npm:vitepress" = "1.6.4"` as project toolchain pins.
 - Bun is optional/user-installed only and not a default: GitHub reports `NOASSERTION` with statically linked LGPL
   components, outside the permissive-only rule. Do not add a Bun pin or lockfile; `bun.lock` and `bun.lockb` remain
-  unsupported and fail-closed in `core.license-policy`. DevBase core pins no VitePress or Bun tool.
+  unsupported and trigger `core.license-policy` warnings. DevBase core pins no VitePress or Bun tool.
 - Fumadocs, Docusaurus and Electron are rejected and not shipped; VitePress is the static Markdown framework with no
   server runtime requirement.
 - VitePress `1.6.4` resolves Vite 5 and esbuild 0.21 with development/preview-server advisories reported by
@@ -77,8 +77,8 @@ npm run docs:llms
 ```
 
 `.devbase/config.toml` selects `profiles = ["core", "docs", "ci"]`, omits `source` for remote adoption, records license
-`copyright_holder`/`copyright_year` without any extra license identifier requirement, `[license.policy]` allow/deny
-lists and `[overrides]`. `taskfile.yml` includes
+`copyright_holder`/`copyright_year` without any extra license identifier requirement and retains
+`[overrides]`. `taskfile.yml` includes
 `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, and `lefthook.yml` uses the
 remote `remotes` config `remote/lefthook.yml`; the taskfile defines `hooks`, `test` (`npm run docs:build`),
 `devbase-check`, `lefthook-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs
@@ -129,9 +129,9 @@ deployment and does not replace any check.
 
 ## License and offline boundaries
 
-VitePress `1.6.4` and the committed `package-lock.json` remain permissively licensed and are checked by
-`core.license-policy`, the authoritative offline dependency license gate. It runs in `pre-push` and `full` only, never
-`fast`, with no `pre-commit` hook; no duplicate license inventory helper is shipped. Hooks run offline against local
+The advisory `core.license-policy` task covers the committed `package-lock.json` for VitePress `1.6.4`.
+It runs only in `pre-push` and `full`, outside `fast` and `pre-commit`. Coverage gaps and findings never
+block publication. No duplicate inventory helper is shipped. Hooks run offline against local
 config; engine commands operate on a supplied checkout without fetching `base_source` themselves, while remote setup
 tasks obtain the selected ref explicitly with tool-managed caches. `npm ci` installs from the npm registry; after it,
 `npm run docs:build`, `npm run docs:preview` and `npm run docs:llms` work offline. Keep `docs:dev` and `docs:preview`

@@ -126,6 +126,7 @@ EXPECTED_TOOLS = (
     "python",
     "gitleaks",
     "trivy",
+    "aqua:jqlang/jq",
     "aqua:rhysd/actionlint",
     "aqua:zizmorcore/zizmor",
     "ruff",
@@ -482,7 +483,7 @@ class PythonTemplateRenderTests(unittest.TestCase):
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], HOLDER)
             self.assertEqual(config["license"]["copyright_year"], YEAR)
-            self.assertEqual(config["license"]["policy"], {"allow": [], "deny": []})
+            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
             self.assertEqual(config["overrides"].get("exclude"), [])
             self.assertEqual(config["overrides"].get("excluded_tools"), [])
             self.assertEqual(config["overrides"].get("paths"), {"ruff": [], "ty": []})

@@ -61,8 +61,8 @@ project `mise.toml`:
   manager. GitHub reports `NOASSERTION` for Bun's license and statically linked LGPL components, so Bun does not meet
   DevBase's permissive allow-tier pinned-tool rule. A user may install Bun externally for experiments, but no DevBase
   template, hook or check depends on it.
-- **Bun lockfiles are not supported and fail closed.** `bun.lock`, `bun.lockb` and lockfile-less `package.json`
-  remain unsupported in the license policy check; use `package-lock.json` with npm instead.
+- **Bun lockfiles produce an incomplete advisory report.** `bun.lock`, `bun.lockb` and lockfile-less `package.json`
+  remain unsupported in the audit. Warnings do not block tests, CI or release.
 - All selected tools must remain permissively licensed (allow tier) and pinned with verified versions and backends;
   see the DevBase toolchain and license-policy references.
 

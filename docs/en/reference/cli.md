@@ -17,10 +17,10 @@ Task sets `DEVBASE_RUNTIME` for subprocesses. Internal CLI syntax:
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
 ```
 
-The license policy CLI lives in the separate license pack, not in `scripts/devbase.py`:
+The standalone advisory license command lives in the license pack.
 
 ```text
-python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
 ```
 
 The pre-Task diagnostic `scripts/diagnose.py` is separate from `scripts/devbase.py`, is not auto-installed or run by
@@ -44,11 +44,8 @@ launch or writes; direct operations must pass `--devbase` matching `DEVBASE_SOUR
 The engine operates on a supplied checkout and does not fetch `base_source` or configuration itself. Hooks run offline
 against local config, and remote includes use tool-managed caches.
 
-The license pack CLI has no `--devbase` option. It accepts:
-
-- `--project DIR` (default current directory);
-- `--policy PATH` (default `license-policy.toml` beside the pack script);
-- `--format text|json`.
+The license pack CLI accepts `--project DIR` (default current directory). It has no `--devbase` option.
+The earlier policy and JSON interfaces are retired.
 
 `dev:setup`, `dev:sync`, `dev:check`, `dev:gates` and `dev:measure` are managed Taskfile tasks. Arguments after `--` are
 forwarded through Task's `CLI_ARGS`.
@@ -279,51 +276,10 @@ rejected with the gates file path, key and position or mapping key; the rejected
 
 ### `licenses` (license pack CLI only)
 
-The license pack CLI evaluates dependency licenses offline. It uses:
-
-- the pack's canonical policy table, default `license-policy.toml` beside the pack script;
-- `--policy PATH` to select an alternate table;
-- project `[license.policy]` overrides and exceptions from `.devbase/config.toml`.
-
-Project and `--policy` table `allow` arrays reject the reserved `UNKNOWN` marker, including whitespace-padded forms,
-before scanning and name the invalid field. Custom tables keep `schema_version = 1`.
-
-It writes no project files and makes no network requests.
-
-Text output is deterministic and sorted by package identity. It includes `ALLOWED`, `DENIED`, `UNKNOWN` or `EXCEPTION`
-decisions, package identity, license expression, tier, and optional selected branch or reason.
-
-JSON output has `schema_version = 1`, `ok`, `no_manifest` and a `findings` array.
-
-Unsupported root manifests fail closed with exit `1`. These include `bun.lock`, `bun.lockb`, `deno.lock`,
-`composer.json`, `composer.lock`, `Gemfile`, `Gemfile.lock`, `Package.resolved`, `mix.lock`, `go.work` and
-`package.json` without a supported JavaScript lockfile.
-
-- In text mode, the CLI prints
-  `unsupported dependency manifest: <file>; license policy cannot verify this ecosystem yet` per sorted file.
-- In JSON mode, it prints `schema_version = 1`, `ok = false`, `no_manifest = false`,
-  `error = "unsupported dependency manifests"`, `unsupported_manifests = [...]`, `findings = []`.
-
-The clean no-manifest path (`OK no dependency manifests found`, or JSON `ok = true`, `no_manifest = true`,
-`findings = []`, exit `0`) applies only when no recognized and no unsupported manifests exist.
-
-Recognized manifests yielding zero packages stay clean for dependency-free manifests (`OK no dependency packages found`,
-exit `0`). They fail closed for manifests that declare dependencies:
-
-- text prints
-  `dependency inventory is empty for manifest: <file>; license policy cannot verify dependencies`;
-- JSON prints `schema_version = 1`, `ok = false`, `no_manifest = false`, `error = "dependency inventory is empty"`,
-  `inventory_manifests = [...]`, `findings = []`, exit `1`.
-
-Offline prerequisites:
-
-- Trivy (`trivy = "0.77.0"`, upstream mise backend `aqua:aquasecurity/trivy`) for Node `package-lock.json` inventory;
-- Python `.venv` dist-info (`uv sync` when missing);
-- Rust `cargo metadata --offline` or registry cache (`cargo fetch --locked` when missing).
-
-Missing metadata does not affect commit or `fast`. It fails `pre-push`/`full` with an explicit prerequisite and never
-reports a false green. Missing, non-SPDX or unlisted metadata is `UNKNOWN` fail-closed. See
-[License policy](license-policy.md).
+The advisory audit uses local Trivy inventory and jq to query the bundled OSADL snapshot. It reports the
+observed project grant, package versions, use and distribution evidence, findings and coverage gaps.
+The standalone command writes no project files. Check its output even when it exits successfully.
+See [License audit](license-policy.md) and [migration from 0.3.0](../how-to/choose-license-policy.md).
 
 ## CI source checkout contract
 
@@ -356,19 +312,13 @@ Local self-hosted DevBase keeps `source = "."` and resolves `base_source` from i
 
 ## Exit codes
 
-`0` means success, clean check or compliant license check. This includes clean no-manifest and dependency-free manifest
-paths.
+`0` means the invoked command completed successfully. For the advisory audit this includes conflicts,
+missing or unsupported inputs, missing tools and handled scanner failures. Check the report for scope
+and completeness.
 
-Non-zero means:
-
-- validation failed, drift or stale/outdated base provenance or fingerprint mismatch was reported;
-- a conflict blocked sync;
-- a measured task failed;
-- the license check found policy violations or `UNKNOWN`;
-- unsupported dependency manifests or empty dependency inventory for declaring manifests;
-- invalid config or policy;
-- a scanner error;
-- a missing `uv sync`/`cargo fetch` prerequisite.
+Invalid invocations, cancellation and errors in the verified runtime still interrupt work. Configuration
+errors, drift, stale provenance, fingerprint mismatches, blocked sync and failed required checks retain
+their nonzero status. Security scans enforce their own rules.
 
 `task dev:sync -- --dry-run` must not change files. See [Gates](gates.md), [License policy](license-policy.md),
 [Manifest](manifest.md) and [Manage drift](../how-to/manage-drift.md).

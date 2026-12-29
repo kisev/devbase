@@ -19,10 +19,10 @@ Project: `@@PROJECT_NAME@@`. DevBase is attached through remote GitHub Taskfile 
   `task full` before merge-ready work is declared complete.
 - Keep hooks deterministic, file-scoped and offline. Do not add generative LLM/OCR review or network fetches to commit
   hooks; review belongs to a separate stage.
-- Respect `core.license-policy`: the project license is MIT rendered from `[license]` holder and year; dependency
-  licenses are checked offline with `[license.policy]` additions and exceptions kept explicit and reviewable.
-  `core.license-policy` runs in `pre-push`/`full` only (never `fast`) with no hook; do not duplicate or weaken it with
-  another license mechanism.
+- The optional MIT template uses the holder and year in `[license]`. Verify the actual project license
+  independently. Run the offline advisory report `core.license-policy` in `pre-push`/`full` only, never
+  `fast` or commit hooks. Report findings and missing coverage without blocking merge or release.
+  Keep required checks intact. Do not duplicate the audit.
 - Run `task dev:setup` in a Git repository to initialize the external runtime and install offline hooks.
   On an existing clone, setup restores the locked revision. Review the Task include before accepting its checksum.
   Keep the Lefthook guard active and disable automatic installation with `no_auto_install: true`.

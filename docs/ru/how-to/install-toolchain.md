@@ -17,15 +17,15 @@
 backend aqua в mise и лицензиями MIT. Пин `bun`, VitePress или `ghalint` не добавляется. Node LTS `26.15.1` с npm и
 `package-lock.json` — закреплённый TypeScript default; legacy `node` сохраняет `npm:oxlint` и обязательный форматтер
 `npm:oxfmt`. Bun необязателен, устанавливается пользователем и не закреплён (оговорка `NOASSERTION`/LGPL), а
-`bun.lock`/`bun.lockb` падают fail-closed в политике лицензий.
+для `bun.lock` и `bun.lockb` аудит лицензий сообщает о неполном охвате без блокировки проверок.
 
 Каждый выбранный инструмент должен иметь проверенную permissive/allow-tier лицензию и явный backend-идентификатор там,
 где реестр не подразумевается: mise registry для `uv`/`node`/`cargo-nextest`/`cargo-deny`/`go`/`staticcheck` (`uv`
 Apache-2.0 OR MIT, `node` MIT, `cargo-nextest`/`cargo-deny` MIT OR Apache-2.0, `go` BSD-3-Clause, `staticcheck` MIT),
 aqua для `"aqua:rhysd/actionlint"`/`"aqua:zizmorcore/zizmor"` (MIT),
 pipx для `"pipx:pytest"` (MIT), npm для `"npm:*"` (`npm:typescript` Apache-2.0; `npm:oxlint`/`npm:oxfmt`/`npm:vitest`
-MIT) и go для `"go:golang.org/x/vuln/cmd/govulncheck"` (BSD-3-Clause). License pack использует существующий пин Trivy и
-не добавляет новый инструмент. Полный список пинов и правило доказательств см. в
+MIT) и go для `"go:golang.org/x/vuln/cmd/govulncheck"` (BSD-3-Clause). Для аудита сохраните Trivy и добавьте
+`"aqua:jqlang/jq" = "1.8.2"` в раздел `[tools]` проекта. Полный список пинов и правила проверки см. в
 [Справочнике по инструментам](../reference/toolchain.md),
 [Стековых профилях и предпочтительных зависимостях](../reference/stacks.md) и [Базовой линии](../reference/baseline.md).
 
@@ -58,7 +58,7 @@ mise exec -- zizmor --version
 установки/запуска бинарника/базовой линии применяется к каждому новому или сохранённому пину. Офлайн-fixtures и
 unit-тесты проверяют задокументированные примеры без сети и секретов. Сгенерированный `ty.toml` настраивает проверку
 типов Python 3.12 и исключает `.devbase/`; компонент `docs.markdownlint` управляет `.markdownlint-cli2.jsonc`. Для
-необязательной проверки политики лицензий убедитесь, что Trivy `0.77.0` запускается, а предусловия Python `.venv`
-(`uv sync`) и кэша Rust cargo (`cargo fetch --locked`) доступны перед запуском `pre-push`/`full`. `govulncheck`
+справочного аудита лицензий проверьте Trivy `0.77.0` и [библиотеку совместимости](../reference/license-policy.md).
+Отчёт укажет на пробелы, если инструменты недоступны. `govulncheck`
 работает только в `full`; в офлайн-средах подготовьте заранее заполненный кэш модулей Go и локальную базу уязвимостей
 (`-db` или зеркало), а недоступную базу считайте сбоем.

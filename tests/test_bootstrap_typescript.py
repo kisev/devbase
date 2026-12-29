@@ -563,7 +563,7 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertNotIn("spdx", config_raw.lower())
         self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
         self.assertEqual(config["license"]["copyright_year"], "2026")
-        self.assertEqual(config["license"]["policy"], {"allow": [], "deny": []})
+        self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
         self.assertEqual(config["overrides"]["exclude"], [])
         self.assertEqual(config["overrides"]["excluded_tools"], [])
         self.assertEqual(config["overrides"]["paths"], {"oxfmt": [], "oxlint": []})
@@ -681,6 +681,7 @@ class TypeScriptRenderTests(unittest.TestCase):
                 "python": "3.15.3",
                 "gitleaks": "8.30.1",
                 "trivy": "0.77.0",
+                "aqua:jqlang/jq": "1.8.2",
                 "aqua:rhysd/actionlint": "1.7.12",
                 "aqua:zizmorcore/zizmor": "1.33.1",
                 "node": "26.15.1",
@@ -739,8 +740,8 @@ class TypeScriptRenderTests(unittest.TestCase):
             "package-lock.json",
             "npm install",
             "core.license-policy",
-            "fail closed",
-            "fail-closed",
+            "advisory",
+            "incomplete coverage",
             "lockfile-less `package.json`",
             "Bun is optional and user-installed only",
             "NOASSERTION",
@@ -773,9 +774,8 @@ class TypeScriptRenderTests(unittest.TestCase):
             "package-lock.json",
             "npm install",
             "core.license-policy",
-            "authoritative",
-            "fail closed",
-            "fail-closed",
+            "advisory",
+            "incomplete coverage",
             "lockfile-less `package.json`",
             "Bun is optional and user-installed only",
             "NOASSERTION",

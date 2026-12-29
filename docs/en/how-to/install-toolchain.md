@@ -16,16 +16,16 @@ and `typescript`, `cargo-nextest = "0.9.154"`/`cargo-deny = "0.22.3"` for `rust`
 `"aqua:rhysd/actionlint" = "1.7.12"`/`"aqua:zizmorcore/zizmor" = "1.33.1"` for `ci.actionlint`/`ci.zizmor` with
 explicit aqua mise backends and MIT licenses. No `bun`, VitePress or `ghalint` pin is added. Node LTS `26.15.1` with
 npm and `package-lock.json` is the pinned TypeScript default; legacy `node` keeps its `npm:oxlint` and required formatter
-`npm:oxfmt`. Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat), and `bun.lock`/`bun.lockb` fail
-closed in license policy.
+`npm:oxfmt`. Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat).
+The license audit reports `bun.lock` and `bun.lockb` as unsupported without blocking checks.
 
 Every selected tool must have a verified permissive/allow-tier license and an explicit backend identifier where the
 registry is not implicit: mise registry for `uv`/`node`/`cargo-nextest`/`cargo-deny`/`go`/`staticcheck` (`uv`
 Apache-2.0 OR MIT, `node` MIT, `cargo-nextest`/`cargo-deny` MIT OR Apache-2.0, `go` BSD-3-Clause, `staticcheck` MIT),
 aqua for `"aqua:rhysd/actionlint"`/`"aqua:zizmorcore/zizmor"` (MIT),
 pipx for `"pipx:pytest"` (MIT), npm for `"npm:*"` (`npm:typescript` Apache-2.0; `npm:oxlint`/`npm:oxfmt`/`npm:vitest`
-MIT) and go for `"go:golang.org/x/vuln/cmd/govulncheck"` (BSD-3-Clause). The license pack uses the existing Trivy pin
-and adds no new tool. See [Toolchain reference](../reference/toolchain.md),
+MIT) and go for `"go:golang.org/x/vuln/cmd/govulncheck"` (BSD-3-Clause). For the audit, keep Trivy and add
+`"aqua:jqlang/jq" = "1.8.2"` to the project’s `[tools]`. See [Toolchain reference](../reference/toolchain.md),
 [Stack profiles and preferred dependencies](../reference/stacks.md) and [Baseline](../reference/baseline.md) for the
 full pin list and evidence rule.
 
@@ -57,7 +57,7 @@ new stack pin, `actionlint`/`zizmor` and Trivy `0.77.0`; the permissive-license 
 clean-install/binary-start/baseline rule applies to every
 new or retained pin. Offline fixtures and unit tests verify documented examples without network access or secrets. The
 generated `ty.toml` configures Python 3.12 type checking and excludes `.devbase/`; the `docs.markdownlint` component
-manages `.markdownlint-cli2.jsonc`. For the optional license policy check, verify Trivy `0.77.0` starts and that the
-Python `.venv` (`uv sync`) and Rust cargo cache (`cargo fetch --locked`) prerequisites are available before running
-`pre-push`/`full`. `govulncheck` runs only in `full`; in offline environments provide a pre-populated Go module cache and
+manages `.markdownlint-cli2.jsonc`. For the advisory license task, check Trivy `0.77.0` and the optional Python
+[compatibility provider](../reference/license-policy.md). Missing tools are visible as coverage gaps.
+`govulncheck` runs only in `full`. In offline environments provide a pre-populated Go module cache and
 local vulnerability database (`-db` or mirror), and treat an unreachable database as a failure.

@@ -34,10 +34,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 
@@ -153,15 +149,6 @@ Security-компоненты не материализуют артефакто
 [license]
 copyright_holder = "Example Organization"
 copyright_year = "2026"
-
-[license.policy]
-allow = []
-deny = []
-
-[[license.policy.exceptions]]
-package = "npm:example-package@1.2.3"
-license = "GPL-3.0-only"
-reason = "Approved legal exception for internal compatibility; review 2026-12-19"
 ```
 
 - `copyright_holder` — скалярное значение, подставляемое универсальным плейсхолдером
@@ -181,32 +168,15 @@ reason = "Approved legal exception for internal compatibility; review 2026-12-19
 - Таблица детерминированно проходит через загрузку и сериализацию конфигурации с сохранением значений по умолчанию и
   массивов.
 
-## Ключи `[license.policy]`
+## Охват инвентаризации лицензий
 
-`[license.policy]` находится в `.devbase/config.toml` и читается отдельным CLI license pack
-(`packs/licenses/license_policy.py`), а не core-логикой.
+Укажите ожидаемые источники в `[license.inventory]` файла `.devbase/config.toml`.
+В массиве `required_locks` перечислите пути к lock-файлам относительно проекта, включая вложенные
+рабочие области. Недостающие сведения вызывают предупреждение без остановки тестов.
+Аудит по-прежнему учитывает другие найденные lock-файлы.
 
-Core `sync`/`check` не валидируют форму политики и не интерпретируют уровни. Standalone pack валидирует свои
-переопределения и исключения с понятными ошибками при запуске проверки лицензий в `pre-push`/`full`, а не во время
-sync.
-
-- `allow` — массив непустых SPDX ID или выражений, добавляемых в канонический allow-tier для этого проекта.
-  Канонические правила deny и unknown остаются в силе. Служебный маркер `UNKNOWN`, включая варианты с пробелами,
-  отклоняется до сканирования в проектном `allow` и в `allow` таблицы `--policy`.
-- `deny` — массив непустых SPDX ID или выражений, запрещённых для этого проекта. Проектный `deny` побеждает allow и
-  исключения.
-- `exceptions` — массив таблиц (`[[license.policy.exceptions]]`) с обязательными непустыми строками `package`,
-  `license` и `reason`.
-  - `package` — идентичность инвентаря `ecosystem:name@version`. Wildcard совпадает, только когда написан явно.
-  - `license` — точный SPDX ID/выражение или `UNKNOWN`.
-  - Отсутствующие, пустые или нестроковые поля отклоняются валидацией pack с понятными ошибками при запуске проверки
-    лицензий в `pre-push`/`full`, а не во время sync.
-  - Исключения переопределяют канонические `deny-strong`, `deny-weak` и `unknown` для пары пакет/лицензия. Они
-    никогда не переопределяют проектный `deny`.
-  - Записывайте переопределения как отклонения в OpenSpec-изменении проекта.
-
-Тиры, вычисление SPDX AND/OR/WITH, офлайн-метаданные, границу pack `packs/licenses/` и CLI `licenses` см. в
-[Политике лицензий](license-policy.md).
+Аудит отмечает и игнорирует прежние списки и исключения `[license.policy]`, а также настройки
+`[license.compatibility]`. Таблица политики и исключения пакетов не требуются. См. [Аудит лицензий](license-policy.md).
 
 ## Ключи `[overrides]`
 
@@ -293,9 +263,8 @@ Core-шаблоны могут использовать универсальны
 разделяет назначение молча. Разрешите коллизию выбором одного профиля или исключением конфликтующего компонента через
 `exclude_components`.
 
-Core не валидирует схему `[license]` или `[license.policy]`. Год не проверяется на четыре цифры, а `spdx`
-игнорируется. Standalone pack валидирует политику во время проверки лицензий в `pre-push`/`full` и падает там
-fail-closed с понятными ошибками.
+Core не проверяет схему `[license]` или четырёхзначность года. Поле `spdx` игнорируется.
+Аудит сообщает о неполноте данных отдельно от ошибок шаблонов и синхронизации.
 
 См. [Компоненты](components.md), [Стековые профили и предпочтительные зависимости](stacks.md),
 [Политику лицензий](license-policy.md), [Гейты](gates.md) и [CLI](cli.md).

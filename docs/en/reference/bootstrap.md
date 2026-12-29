@@ -77,7 +77,7 @@ parent directories and never deletes project files.
 - Selects profiles `["core", "ci"]` plus the stack profile.
 - Omits `source` for remote adoption. No local DevBase checkout is required.
 - Records `[license] copyright_holder` and `copyright_year` without requiring or validating a `spdx` field.
-- Keeps `[license.policy] allow`/`deny` empty.
+- Omits retired policy lists and exceptions.
 - Keeps `[overrides]` generic.
 
 ### `.devbase/gates.toml`
@@ -124,6 +124,7 @@ commit SHA is optional.
 - `python = "3.15.3"`;
 - `gitleaks = "8.30.1"`;
 - `trivy = "0.77.0"`;
+- `"aqua:jqlang/jq" = "1.8.2"`;
 - `"aqua:rhysd/actionlint" = "1.7.12"`;
 - `"aqua:zizmorcore/zizmor" = "1.33.1"`.
 
@@ -295,8 +296,8 @@ Gates map `typescript.oxlint`, `typescript.oxfmt-format` and `typescript.tsc` in
 Bun is optional and user-installed only, never the default and never pinned. GitHub reports `NOASSERTION` plus
 statically linked LGPL components, outside DevBase's permissive-only tool rule.
 
-The license policy stays unchanged and fail-closed for Bun manifests (`bun.lock`, `bun.lockb`) and lockfile-less
-`package.json`. Run `npm install` to generate and commit `package-lock.json` before the license policy check.
+The audit reports incomplete coverage for `bun.lock`, `bun.lockb` and lockfile-less `package.json`.
+Use `npm install` to generate `package-lock.json` for npm inventory.
 
 ### Rust
 
@@ -313,14 +314,14 @@ It provides:
 `deny.toml` is byte-identical to the managed Rust stack template. It is limited to `[bans]` and `[sources]` with no
 `[licenses]` or `[advisories]` section.
 
-`cargo-deny` runs `cargo deny --offline check bans sources`. `core.license-policy` remains the authoritative
-dependency license gate and is never duplicated or weakened by `cargo-deny`.
+`cargo-deny` runs `cargo deny --offline check bans sources` and retains blocking failures.
+The separate `core.license-policy` report is advisory.
 
 Gates map `rust.rustfmt` in `fast`/`pre-push`/`full`. `rust.clippy`, `rust.nextest` and `rust.deny` map in
 `pre-push`/`full`. `task test` runs `cargo nextest run`.
 
 Mise pins `rust = "1.100.1"`, `cargo-nextest = "0.9.154"` and `cargo-deny = "0.22.3"`. `cargo fetch --locked` populates
-the local cache for offline metadata and license checks.
+the local cache for offline Cargo commands. License coverage can still be incomplete.
 
 ### Go
 
@@ -381,7 +382,7 @@ The rendered `mise.toml` mirrors canonical core, ci, Rust and TypeScript pins pl
 `"npm:@tauri-apps/cli" = "2.13.1"`.
 
 `[license]` carries only `copyright_holder` and `copyright_year`, without requiring or validating a `spdx` field.
-`[license.policy]` allow/deny stay empty. Overrides configure `oxlint`/`oxfmt` paths.
+Overrides configure `oxlint`/`oxfmt` paths. The template omits retired license policy settings.
 
 #### Frontend
 
@@ -410,7 +411,7 @@ Vite binds `127.0.0.1:1420` with `strictPort` and writes `dist`. `tsconfig.json`
 
 Bun is optional and user-installed only, never the default and never pinned. GitHub reports `NOASSERTION` plus
 statically linked LGPL components, outside the permissive-only tool rule. The template `mise.toml` has no `bun` key.
-`bun.lock`, `bun.lockb` and lockfile-less `package.json` remain unsupported and fail-closed in `core.license-policy`.
+The audit flags `bun.lock`, `bun.lockb` and lockfile-less `package.json` as unsupported without blocking release.
 
 #### Rust backend and configuration
 
@@ -498,8 +499,8 @@ Signing keys stay outside the repository:
 
 Both CI checks remain in `fast`, `pre-push` and `full`.
 
-`core.license-policy` runs only in `pre-push` and `full`, never in `fast`. It has no hook and remains the
-authoritative dependency license gate
+`core.license-policy` runs only in `pre-push` and `full`, outside `fast` and commit hooks. The report is advisory
+and uses the standalone adapter
 (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`).
 
 `deny.toml` matches the managed Rust template and is limited to `[bans]` and `[sources]` with no `[licenses]` or

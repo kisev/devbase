@@ -155,8 +155,9 @@ unchanged content with a new `HEAD` is not stale.
 
 - **WHEN** the `base_fingerprint` of a project with selected profiles/components and license pack is inspected
 - **THEN** it covers templates, scripts, components, catalog/profile metadata, checks, hooks, tool metadata,
-  `packs/licenses/license_policy.py`, `packs/licenses/license-policy.toml`, `packs/licenses/LICENSE.tmpl` and selected
-  pack metadata
+  the selected audit adapter, selected LICENSE template and any active pack metadata
+- **AND** revisions after the 0.3.0 policy retirement exclude the retired license-policy.toml
+- **AND** altering the verified adapter still fails integrity checks
 
 #### Scenario: Changed base content is reported
 

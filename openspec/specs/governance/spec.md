@@ -33,7 +33,7 @@ security, docs-site, bootstrap, Tauri, `npx skills`) only after them as separate
 #### Scenario: License policy readiness is evidenced
 
 - **WHEN** the license policy rework is proposed for archive or adoption
-- **THEN** the pack tests, offline prerequisite/deny/unknown fixtures, `task fast` excluding the license check,
+- **THEN** the pack tests, offline reporting and failure fixtures, `task fast` excluding the license check,
   `task pre-push`/`full` including it, no-hook check and both baselines are green and recorded
 
 #### Scenario: Base source archives after prerequisites and before optional packs
@@ -55,33 +55,33 @@ security, docs-site, bootstrap, Tauri, `npx skills`) only after them as separate
 
 DevBase `openspec/specs/` MUST define shared behavior for consuming projects. A consuming project MUST reference the
 applicable DevBase capability/spec instead of duplicating shared requirements, and MUST record any intentional
-deviation in its own OpenSpec change. Future toolchain additions MUST be permissive/allow-tier with
-clean-install/binary-start evidence before pinning; non-permissive tools MUST be rejected.
+deviation in its own OpenSpec change. DevBase tool additions require license review, clean installation and binary start
+before pinning. Separate tool selection criteria still apply. The advisory report never vetoes publication.
 
 #### Scenario: Project adopts shared behavior by reference
 
 - **WHEN** a project adopts DevBase gate tiers, license policy or base-source provenance
 - **THEN** its OpenSpec change references the DevBase capabilities and records only project-specific mappings,
-  `[license.policy]` deviations, exceptions and pinned `base_source` interactions
+  legacy license settings, coverage expectations and pinned `base_source` interactions
 
 #### Scenario: Project deviation is explicit
 
-- **WHEN** a project cannot follow a shared DevBase requirement, wants a license exception or needs a different base
+- **WHEN** a project cannot follow a shared DevBase requirement, changes audit scope or needs a different base
   checkout policy
 - **THEN** its OpenSpec change names the deviation, the reason and the compensating local behavior, and no required
   pre-adoption or selected component check is removed from `full`
 
 #### Scenario: Toolchain additions require permissive evidence
 
-- **WHEN** a new tool is proposed for DevBase core or any pack
-- **THEN** its license MUST be in the allow/permissive tier with clean-install and binary-start evidence recorded before
-  pinning; Trivy `0.77.0` (`Apache-2.0`, `aqua:aquasecurity/trivy`) remains the only license inventory scanner
+- **WHEN** a new tool is proposed under the DevBase permissive pin selection criteria
+- **THEN** maintainers review the tool license and intended use with clean-install and binary-start evidence
+- **AND** supporting revisions after 0.3.0 do not use the retired license tables for admission
 
 #### Scenario: License overrides and base provenance remain recorded deviations
 
-- **WHEN** a project overrides `[license.policy]` allow/deny/exceptions or records base provenance pin/update deviations
+- **WHEN** a project migrates legacy license overrides or records base provenance pin/update deviations
 - **THEN** the deviation and reason are recorded in the project's OpenSpec change, public HTTPS no-token resolution stays
-  the shared default, and required gates and `core.license-policy` are not silently weakened or bypassed
+  the shared default, and existing project-specific checks remain visible for separate migration
 
 ### Requirement: Changes are verified against artifacts before archiving
 

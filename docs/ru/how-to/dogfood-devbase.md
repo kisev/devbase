@@ -9,7 +9,7 @@ DevBase использует собственную модель компоне�
 Исходные шаблоны и исполняемые проверки лежат только в:
 
 - `stacks/<profile>/` (`files/` шаблоны, фрагменты хуков и `stacks/<profile>/checks.toml` с полем `component`);
-- отдельном license pack в `packs/licenses/` (`license_policy.py`, `license-policy.toml`, `LICENSE.tmpl`).
+- отдельном паке лицензий в `packs/licenses/` (`license_policy.py`, `LICENSE.tmpl`).
 
 Активные корневые конфигурационные файлы репозитория — **материализованные управляемые файлы**, записанные в
 `.devbase/manifest.json`, а не исходники шаблонов. К ним относятся:
@@ -44,10 +44,6 @@ extensions = []
 [license]
 copyright_holder = "<copyright holder>"
 copyright_year = "2026"
-
-[license.policy]
-allow = []
-deny = []
 ```
 
 Change stack-expansion добавляет расширенные компоненты Python/Rust и необязательные стековые профили
@@ -67,8 +63,7 @@ DevBase использует dogfooding явного набора компоне
 Поскольку `core` применяется всегда, итоговый выбор включает `core.license` и `core.license-policy`.
 
 Core не содержит лицензионной логики. Он рендерит универсальные плейсхолдеры `@@CONFIG:<path>@@` из
-`.devbase/config.toml`. Pack `packs/licenses/` поставляет `LICENSE.tmpl`, standalone CLI `license_policy.py` и
-`license-policy.toml`.
+`.devbase/config.toml`. Пак `packs/licenses/` поставляет `LICENSE.tmpl` и адаптер `license_policy.py`.
 
 `core.license` — лёгкий компонент только с артефактом. Он использует `[license] copyright_holder` и
 `copyright_year` без поля `spdx`, которое не требуется и не валидируется, и материализует корневой `LICENSE`.
@@ -145,7 +140,7 @@ Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `b
 
 Коммит, меняющий только `HEAD`, не создаёт `STALE_BASE`. Незакоммиченное локальное содержимое представлено отпечатком,
 пока `base_source.commit` остаётся точным HEAD. Изменённое содержимое базы, включая
-`packs/licenses/license-policy.toml`, требует явного sync.
+`packs/licenses/license_policy.py`, требует явного sync.
 
 ## Границы CI и офлайна
 
@@ -162,13 +157,10 @@ Security workflow использует сгенерированные задач
 Docs-site workflow собирает статический вывод Node LTS/npm для Pages без пина Bun, core-пина VitePress или серверного
 runtime.
 
-Отсутствие метаданных Python `.venv` (`uv sync`) или кэша Rust cargo (`cargo fetch --locked`) не влияет на commit или
-`task fast`. Оно валит `pre-push`/`full` явным предусловием и никогда не даёт ложный зелёный результат.
-
-Офлайн-проверка лицензий не записывает файлы. Она выходит с кодом `0`, когда лицензии зависимостей соответствуют
-политике или когда отсутствуют распознанные либо неподдерживаемые манифесты зависимостей. Она падает fail-closed на
-неподдерживаемых манифестах (включая `bun.lock` и `bun.lockb`) или объявляющих манифестах с пустым инвентарём
-зависимостей.
+Офлайн-аудит лицензий сообщает о неполных данных и неподдерживаемых входах, включая `bun.lock` и `bun.lockb`.
+Нехватка метаданных или конфликт не блокируют тесты, CI и выпуск. Изучите отчёт и отдельно подготовьте инструменты.
+Старые настройки `[license.policy]` в существующих файлах игнорируются. Повреждение среды исполнения или
+отсутствие обязательной задачи по-прежнему приводит к ошибке проверки.
 
 См. [Справочник по компонентам](../reference/components.md), [Справочник по конфигурации](../reference/config.md),
 [Справочник по политике лицензий](../reference/license-policy.md) и [Архитектуру](../explanation/architecture.md).

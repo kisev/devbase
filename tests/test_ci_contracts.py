@@ -584,7 +584,7 @@ class CiContractsTests(unittest.TestCase):
         )
         self.assertEqual(
             profile_tools["core"],
-            ["task", "lefthook", "python", "gitleaks", "trivy"],
+            ["task", "lefthook", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
         )
         for plain_key in ("actionlint", "zizmor"):
             self.assertNotIn(plain_key, canonical_tools)
@@ -624,7 +624,7 @@ class CiContractsTests(unittest.TestCase):
 
         self.assertEqual(
             DEVBASE.COMPONENT_TOOLS["core.license-policy"],
-            ("devbase-script", "trivy"),
+            ("devbase-script",),
         )
         core_checks = tomllib.loads((REPO / "stacks/core/checks.toml").read_text(encoding="utf-8"))[
             "checks"

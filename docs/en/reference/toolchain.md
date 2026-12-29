@@ -20,6 +20,7 @@ tombi = "1.12.1"
 node = "26.15.1"
 gitleaks = "8.30.1"
 trivy = "0.77.0"
+"aqua:jqlang/jq" = "1.8.2"
 "aqua:owenlamont/ryl" = "0.30.1"
 "npm:markdownlint-cli2" = "0.25.0"
 "pipx:mdformat" = "1.0.0"
@@ -76,7 +77,7 @@ Legacy `node` is preserved. A destination collision between `node` and `typescri
 license and statically linked LGPL components, outside the permissive allow-tier toolchain rule.
 
 No `bun` key exists in `core/tools.toml`, `mise.toml` or `[profile_tools]`. `bun.lock`, `bun.lockb` and lockfile-less
-`package.json` remain unsupported and fail closed in license policy.
+`package.json` remain unsupported. The license audit reports the gap without blocking checks.
 
 ### Tauri 2 Rust GUI
 
@@ -118,7 +119,7 @@ deny-by-default with only `core:default` on the `main` window. Icons are generat
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` environment variables or CI secrets.
 
 No Bun, Electron or VitePress key is added to the template or canonical toolchain. Bun stays optional/user-installed
-with the `NOASSERTION`/LGPL caveat and fail-closed Bun lockfiles. VitePress `1.6.4` docs-site generation and security
+with the `NOASSERTION`/LGPL caveat and unsupported Bun lockfiles. VitePress `1.6.4` docs-site generation and security
 checks remain separate boundaries, not Tauri dependencies. The `ci` profile contract comes from `ci-pack`.
 
 ### Rust
@@ -133,7 +134,7 @@ Prefer `clap` for CLI parsing.
 
 `cargo-deny` is scoped to offline `cargo deny --offline check bans sources`. `deny.toml` is limited to
 `[bans]`/`[sources]`. No `[licenses]`, `[advisories]` or advisory database URL exists, because `core.license-policy`
-remains the authoritative license gate.
+supplies the separate advisory report. The bans and sources checks still block failures.
 
 ### Go
 
@@ -194,8 +195,9 @@ Backends:
 The canonical key is `trivy = "0.77.0"` with upstream mise registry backend `aqua:aquasecurity/trivy`. Trivy is
 Apache-2.0 licensed and is the only dependency license inventory scanner used by the `packs/licenses/` pack.
 
-The license pack adds no new tool pin. Python and Rust use local `.venv` dist-info and `cargo metadata`/registry cache
-metadata. Grant/Syft or ecosystem-specific scanners are rejected to avoid toolchain sprawl.
+Use `"aqua:jqlang/jq" = "1.8.2"` to look up exact license pairs in the OSADL snapshot shipped with DevBase.
+Missing tools or metadata make the report incomplete and do not stop subsequent tasks. See the
+[license audit reference](license-policy.md) for provisioning and limits.
 
 Every new or retained DevBase pin MUST have:
 
@@ -233,7 +235,7 @@ The security profile adds no hook or CI workflow. CI integration belongs to `ci-
 
 A clean environment must install the selected toolchain and start each selected binary. This includes:
 
-- Trivy `0.77.0` for the offline license inventory check;
+- Trivy `0.77.0` for offline license inventory and jq `1.8.2` for OSADL lookups.
 - every new pin: `uv`, `pipx:pytest`, `npm:typescript`, `npm:vitest`, `npm:@tauri-apps/cli` `2.13.1`,
   `cargo-nextest`, `cargo-deny`, `go`, `staticcheck`, `go:golang.org/x/vuln/cmd/govulncheck`, `actionlint` `1.7.12`
   and `zizmor` `1.33.1`.

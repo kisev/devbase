@@ -19,7 +19,7 @@ and components are defined by the engine and the profile check/template files un
 | `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | shared job wiring |
 | `core.editorconfig` | `core` | `.editorconfig` | none | none |
 | `core.license` | `core` | `LICENSE` (MIT) | none (light artifact-only component; no `spdx` validation) | none |
-| `core.license-policy` | `core` | none (license pack CLI/policy under `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | none |
+| `core.license-policy` | `core` | none (license adapter under `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | none |
 | `docs.ryl` | `docs` | `.ryl.toml` | `docs.ryl-check`, `docs.ryl-format` -> `dev:check-docs-ryl-check`, `dev:check-docs-ryl-format` | `ryl-check`, `ryl-format` |
 | `docs.tombi` | `docs` | `tombi.toml` | `docs.tombi-lint`, `docs.tombi-format` -> `dev:check-docs-tombi-lint`, `dev:check-docs-tombi-format` | `tombi-lint`, `tombi-format` |
 | `docs.markdownlint` | `docs` | `.markdownlint-cli2.jsonc` | `docs.markdownlint` -> `dev:check-docs-markdownlint` | `markdownlint` |
@@ -53,12 +53,10 @@ and components are defined by the engine and the profile check/template files un
 The `core` preset includes the two license components by default: `core.license` is a light artifact-only component
 rendering the MIT `LICENSE` from the `packs/licenses/LICENSE.tmpl` template with generic `@@CONFIG:<path>@@` values for
 `[license] copyright_holder` and `copyright_year` (no `spdx` field is required or validated), and `core.license-policy`
-runs the offline dependency license check through the separate `packs/licenses/` pack. The license domain is not part of
-core logic: core has no license validation or bundled evaluator, and the pack owns `license_policy.py`,
-`license-policy.toml` and `LICENSE.tmpl`. `core.license-policy` runs only in `pre-push` and `full` (not `fast`) and has
-no `pre-commit` hook. Existing projects can exclude `core.license` to keep their own license and can exclude
-`core.license-policy` to remove its task, pack and gate requirement. See the
-[License policy reference](license-policy.md) for tiers, overrides, offline metadata, CLI behavior and pack boundary.
+runs the offline advisory audit. Core has no license validation or bundled evaluator. The pack supplies
+`license_policy.py` and `LICENSE.tmpl`. The report runs only in `pre-push` and `full`, outside `fast` and
+`pre-commit`. Exclude `core.license` to keep a project-owned license. Exclude `core.license-policy` to remove its
+task and gate mapping. See the [audit reference](license-policy.md) for coverage limits.
 
 The legacy Node profile has exactly two components: `node.oxlint` and `node.oxfmt`. `oxfmt` is the required formatter;
 no additional formatter component, template, check, hook or canonical pin is shipped for `node`. The Python preset is
@@ -66,13 +64,13 @@ the set of `python.ruff`, `python.ty`, `python.uv` and `python.pytest`; its type
 with Python 3.12 and `.devbase` exclusion, `python.uv` runs `uv lock --check` with a staged-file hook, and
 `python.pytest` runs `uv run pytest` in `pre-push`/`full` without a hook. The Rust preset is the set of `rust.rustfmt`,
 `rust.clippy`, `rust.nextest` and `rust.deny`; `deny.toml` is limited to `[bans]` and `[sources]`, and
-`core.license-policy` remains the authoritative dependency license gate.
+`core.license-policy` reports license evidence independently without blocking tests.
 
 The optional `typescript` profile is the set of `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
 `typescript.vitest` on Node LTS `26.15.1` with npm and `package-lock.json` as the pinned default runtime. Preferred
 dependencies are one Oxc stack plus `tsc --noEmit` and Vitest. Bun is optional and user-installed only, is not pinned,
 and carries a `NOASSERTION`/statically linked LGPL license caveat outside the permissive allow tier; `bun.lock`,
-`bun.lockb` and lockfile-less `package.json` fail closed in license policy. Because `node.oxlint`/`node.oxfmt` and
+`bun.lockb` and lockfile-less `package.json` generate audit warnings. Because `node.oxlint`/`node.oxfmt` and
 `typescript.oxlint`/`typescript.oxfmt` materialize the same `.oxlintrc.json`/`.oxfmtrc.json` destinations, selecting
 colliding components (including `node` with `typescript`) fails closed before writes with an error naming destination
 and components; resolve it by selecting one profile or excluding a conflicting component. The optional `go` profile is
@@ -88,7 +86,7 @@ generate only `dev:check-security-secrets` and `dev:check-security-vulnerabiliti
 map under `[profile_checks]` with keys `security.secrets` and `security.vulnerabilities`. They reuse the existing
 `gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins with no new pin, keep the existing `core.lefthook` staged `secret-scan`
 hook as the only secret hook, require a separately provisioned offline Trivy cache, and leave `packs/licenses/` and
-`core.license-policy` authoritative and unchanged. See [Security profile and checks](security.md).
+`core.license-policy` separate. See [Security profile and checks](security.md).
 
 ## Mandatory runtime components
 

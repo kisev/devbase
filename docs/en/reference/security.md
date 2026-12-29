@@ -106,11 +106,11 @@ database is never a pass.
 
 ## License policy boundary
 
-`packs/licenses/` and `core.license-policy` remain authoritative and unchanged by this profile. Security components do
-not run license scans (`--scanners license` is forbidden), do not invoke the license pack, do not add license rules,
-tiers, overrides or exceptions and do not replace or relax `core.license-policy`. Selecting, excluding or failing a
-security component never removes or bypasses `core.license-policy` when it is selected; its `pre-push`/`full` mapping
-and no-hook rule stay required.
+The selected `core.license-policy` task in `packs/licenses/` stays scheduled in `pre-push` and `full`
+without a commit hook. Its findings, unsupported inputs and scanner failures are advisory.
+Security components do not run license scans (`--scanners license` is forbidden), invoke the license pack,
+change its schedule or duplicate its report. An unavailable vulnerability database, security finding
+or failed security tool still blocks the security check.
 
 Trivy `0.77.0` is the single scanner pin reused for two separated uses: the license pack keeps its own semantics,
 including the Node `package-lock.json` inventory, while `security.vulnerabilities` uses Trivy only with

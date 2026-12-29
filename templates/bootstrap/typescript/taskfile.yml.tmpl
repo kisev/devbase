@@ -43,7 +43,7 @@ tasks:
       - task --offline dev:check-typescript-tsc
 
   pre-push:
-    desc: Pre-push gate (fast checks, TypeScript tests and license policy)
+    desc: Pre-push gate (fast checks, TypeScript tests and advisory license audit)
     cmds:
       - task --offline fast
       - task --offline test

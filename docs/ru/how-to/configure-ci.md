@@ -24,10 +24,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 ```
@@ -207,7 +203,8 @@ security pack. Выберите профиль, выполните sync и уб�
 данных Trivy в `.cache/trivy` через `TRIVY_CACHE_DIR` командой
 `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`, затем запускает сканирование секретов и
 офлайн-сканирование уязвимостей по этому кэшу; холодный или неудачный кэш падает fail-closed, вывод секретов остаётся
-редактированным, а политика лицензий остаётся `core.license-policy` в `pre-push`/`full` без дублирования.
+скрытым. Отчёт `core.license-policy` в `pre-push` и `full` независим от этих проверок.
+Показывайте предупреждения в журнале CI и сохраняйте ошибки тестов и проверок безопасности.
 
 `devbase-docs-site.yml` использует контракт сборки docs-site: Node LTS `26.15.1` и npm с корневыми
 `package.json`/`package-lock.json`, `npm ci --no-audit --no-fund`, `npm run docs:build` с `VITEPRESS_BASE`, статический

@@ -101,10 +101,10 @@ task full
 
 `full` is the mandatory merge gate and includes every selected component check mapped under `[profile_checks]`.
 
-For Node projects, generate a lockfile before the license policy check. `npm install` creates `package-lock.json`.
+For Node projects, use `package-lock.json` for inventory. `npm install` creates it.
 
 Bun is optional/user-installed only with `NOASSERTION`/LGPL caveats. `bun.lock`/`bun.lockb` and lockfile-less
-`package.json` stay unsupported and fail-closed.
+`package.json` trigger nonblocking warnings about incomplete coverage.
 
 ## Tauri 2 Rust GUI project
 
@@ -132,8 +132,8 @@ The minimal TypeScript + Vite frontend uses Node LTS `26.15.1` with `npm` and co
 v3). The template includes no Bun dependency, no Bun pin and no Bun lockfile support.
 
 Bun is optional and user-installed only, with `NOASSERTION` and statically linked LGPL caveats outside the
-permissive-only tool rule. `bun.lock`, `bun.lockb` and lockfile-less `package.json` stay unsupported and fail-closed in
-`core.license-policy`.
+permissive-only tool rule. `core.license-policy` reports incomplete coverage for `bun.lock`, `bun.lockb` and
+lockfile-less `package.json` without blocking the build.
 
 Exact pins:
 
@@ -184,8 +184,8 @@ Run `task pre-push` and `task full` before merge. `pre-push` and `full` add:
 
 Both CI checks remain in `fast`, `pre-push` and `full`.
 
-`core.license-policy` runs only in `pre-push` and `full`, never in `fast`. It has no hook and stays the authoritative
-license gate. `deny.toml` is limited to `[bans]` and `[sources]` with no license or advisory rules.
+`core.license-policy` runs only in `pre-push` and `full`, never in `fast`. It has no hook. Its findings are advisory.
+`deny.toml` is limited to `[bans]` and `[sources]` with no license or advisory rules. These checks remain blocking.
 
 `ci.github` materializes managed `devbase-*.yml` workflows and `.github/actions/devbase-setup/action.yml`. The
 project-owned `.github/workflows/ci.yml` caller references local `devbase-fast.yml`, `devbase-pre-push.yml` and
@@ -208,8 +208,8 @@ window. Add permissions narrowly.
 
 `src-tauri/icons/` contains only `src-tauri/icons/README.md` with no binary placeholder icons. Generate the expected
 icons from a project-owned square PNG with `npm run tauri -- icon path/to/app-icon.png` before Rust tests or builds.
-Check the generated Cargo lock separately. Five MPL-2.0 crates in the tested Tauri 2 graph
-block the default license gate even though all npm dependencies pass.
+Review the generated Cargo lock separately. Missing crate terms and license conflicts appear in the report
+without stopping product tests or publication.
 
 Signing keys stay outside the repository in environment variables or CI secret stores. Use
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` plus platform signing secrets for macOS
@@ -225,8 +225,8 @@ selected `ci` profile comes from `ci-pack` and materializes managed workflows an
   agent composition and inherited commit rules.
 - [Stack profiles](../reference/stacks.md) — per-stack components, checks, tiers, pins and caveats.
 - [Gates](../reference/gates.md) and [License policy](../reference/license-policy.md) — tier mapping and the offline
-  dependency license gate.
-- [Configuration](../reference/config.md) — `.devbase/config.toml`, `[license]`, `[license.policy]` and overrides.
+  advisory license report.
+- [Configuration](../reference/config.md) — `.devbase/config.toml`, `[license]` and project overrides.
 
 The DevBase skill and root DevBase `AGENTS.md`, root docs and `templates/planning-rules/**` (including
 `templates/planning-rules/commits.md`) remain owned by separate changes, including the `conventional-commits` change.

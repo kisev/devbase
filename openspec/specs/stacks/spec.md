@@ -99,9 +99,10 @@ colliding destination and components, never silently overwriting, merging or sha
 ### Requirement: Bun is not pinned and remains unsupported by license policy
 
 Bun MUST NOT be pinned in `core/tools.toml` or `mise.toml`, MUST NOT be a default runtime or dependency of DevBase
-templates, hooks or checks, and `bun.lock`, `bun.lockb` and lockfile-less `package.json` MUST remain fail-closed in
-`core.license-policy`. Documentation MAY describe Bun only as an optional user-installed tool with its license caveat:
-GitHub reports `NOASSERTION` and statically linked LGPL components, outside the permissive allow-tier toolchain.
+templates, hooks or checks, and `bun.lock`, `bun.lockb` and lockfile-less `package.json` MUST yield an incomplete
+audit on supporting revisions after 0.3.0.
+Documentation MAY describe Bun only as an optional user-installed tool with its license caveat:
+GitHub reports `NOASSERTION` and statically linked LGPL components.
 
 #### Scenario: Toolchain tables stay Bun-free
 
@@ -111,8 +112,8 @@ GitHub reports `NOASSERTION` and statically linked LGPL components, outside the 
 
 #### Scenario: Bun manifests still fail closed
 
-- **WHEN** a project contains `bun.lock`, `bun.lockb` or lockfile-less `package.json` and the license policy check runs
-- **THEN** it exits non-zero naming the unsupported manifest, preserving the existing fail-closed contract
+- **WHEN** the 0.3.0 and advisory revisions inspect Bun locks or a lockfile-less `package.json`
+- **THEN** the 0.3.0 pin fails closed, while the advisory revision names the gap and continues
 
 #### Scenario: TypeScript docs state Node LTS default and Bun caveat
 
@@ -122,28 +123,28 @@ GitHub reports `NOASSERTION` and statically linked LGPL components, outside the 
 
 ### Requirement: License policy remains unchanged
 
-This change MUST NOT modify `packs/licenses/`, `core.license-policy`, its `pre-push`/`full` tier placement, no-hook
-rule, SPDX evaluation, overrides or unsupported-manifest behavior. Trivy `0.77.0` MUST remain the only license inventory
-scanner, and stack additions MUST NOT duplicate or relax license policy.
+Stack selection MUST leave the advisory license task in pre-push and full when selected,
+outside fast and hooks. Stack components MUST NOT change findings into a pass condition,
+introduce their own license policy or duplicate the audit.
 
 #### Scenario: License pack and check semantics stay unchanged
 
 - **WHEN** the change is reviewed or tested
-- **THEN** `packs/licenses/` and `core.license-policy` behavior is unchanged, `dev:check-core-license-policy` remains
+- **THEN** `packs/licenses/` and `core.license-policy` retain advisory behavior, `dev:check-core-license-policy` remains
   in `pre-push`/`full`, absent from `fast`, and has no hook job
 
 #### Scenario: Stack additions do not alter license policy
 
 - **WHEN** `rust.deny` or any TypeScript/Python/Go component is selected
 - **THEN** no new license rules, scanner or policy tier are introduced and the license pack fixtures still pass
-  unchanged
+  with nonblocking outcomes
 
 ### Requirement: Rust profile includes nextest and cargo-deny bans/sources
 
 The `rust` profile MUST include `rust.nextest` (pin `cargo-nextest = "0.9.154"`, `cargo nextest run` in
 `pre-push`/`full`) and `rust.deny` (pin `cargo-deny = "0.22.3"`, `cargo deny --offline check bans sources` in
 `pre-push`/`full`). `rust.deny` MUST manage `deny.toml` from a template containing `[bans]` and `[sources]` only,
-without `[licenses]` or `[advisories]`, while `core.license-policy` remains authoritative.
+without `[licenses]` or `[advisories]`, while `core.license-policy` reports separately.
 
 #### Scenario: Rust preset generates nextest and deny checks
 
@@ -161,8 +162,8 @@ without `[licenses]` or `[advisories]`, while `core.license-policy` remains auth
 #### Scenario: Rust license policy remains authoritative
 
 - **WHEN** `cargo-deny` reports a finding or passes and `core.license-policy` is selected
-- **THEN** `core.license-policy` remains required and mapped in `full` and its result is not replaced by `cargo-deny`;
-  excluding `rust.deny` removes only its bans/sources check and artifact
+- **THEN** `core.license-policy` remains required and mapped in `full` and reports separately from cargo-deny
+- **AND** excluding `rust.deny` removes only its bans/sources check and artifact
 
 ### Requirement: Go profile provides gofmt, go vet, staticcheck and govulncheck
 
@@ -198,8 +199,8 @@ The new optional `go` profile MUST include `go.fmt`, `go.vet`, `go.staticcheck` 
 ### Requirement: Preferred dependency guidance is documented in both locales
 
 Documentation under `docs/en/` and `docs/ru/` with language-switch links and stack READMEs MUST record preferred
-dependencies and higher-sprawl alternatives per stack with matching runnable examples, and the permissive-license plus
-clean-install/binary-start/baseline evidence rule for every new pin.
+dependencies and higher-sprawl alternatives per stack with matching runnable examples, and license review plus
+clean-install/binary-start/baseline evidence for each new DevBase pin, separate from advisory consumer results.
 
 #### Scenario: Both locales describe per-stack preferred guidance
 

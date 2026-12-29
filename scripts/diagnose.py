@@ -99,7 +99,7 @@ COMPONENT_TOOLS = {
     "core.lefthook": ("lefthook", "gitleaks"),
     "core.editorconfig": (),
     "core.license": (),
-    "core.license-policy": ("trivy",),
+    "core.license-policy": (),
     "docs.ryl": ("ryl",),
     "docs.tombi": ("tombi",),
     "docs.markdownlint": ("markdownlint-cli2",),

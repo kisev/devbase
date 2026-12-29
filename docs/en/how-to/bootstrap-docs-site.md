@@ -39,7 +39,7 @@ The rendered `taskfile.yml` includes
 `package.json` pins `vitepress` exactly `1.6.4` and commits `package-lock.json` for `npm`.
 
 Bun is not the default. It remains optional and user-installed only. Its metadata is `NOASSERTION` with statically
-linked LGPL components. Therefore `bun.lock` and `bun.lockb` stay unsupported and fail-closed in license policy.
+linked LGPL components. The license audit reports `bun.lock` and `bun.lockb` as unsupported without blocking a build.
 
 ## Install and verify
 
@@ -133,5 +133,6 @@ DOCS_BASE=/ npm run docs:build
 The managed workflow sets `VITEPRESS_BASE` from `actions/configure-pages`. It runs `npm ci` and `npm run docs:build`,
 uploads `docs/.vitepress/dist` and reports `page_url`.
 
-`core.license-policy` stays authoritative in `pre-push`/`full` only, not `fast`, for the committed npm lockfile. Never
-write secrets into docs, fixtures, config or logs.
+The advisory `core.license-policy` task runs in `pre-push` and `full` only, outside `fast`. Missing npm metadata
+or license findings do not block publication. Keep the build checks mandatory. Never write secrets into docs,
+fixtures, config or logs.

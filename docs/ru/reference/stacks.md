@@ -214,8 +214,8 @@ Vitest для тестов; избегайте второго линтера, ф
 инструменты профиля и не делает Bun runtime, пакетным менеджером, зависимостью шаблонов, хуков или проверок по
 умолчанию. GitHub сообщает `NOASSERTION` для лицензии Bun и статически слинкованные компоненты LGPL, поэтому Bun не
 соответствует правилу permissive allow-tier для закреплённых инструментов. Не добавляйте пин `bun` в `core/tools.toml`
-или `mise.toml`. `bun.lock`, `bun.lockb` и `package.json` без lockfile остаются неподдерживаемыми и падают fail-closed
-в `core.license-policy`; используйте npm с `package-lock.json`.
+или `mise.toml`. Аудит `core.license-policy` отмечает `bun.lock`, `bun.lockb` и `package.json` без lock-файла как
+неподдерживаемые входы без блокировки работы. Для инвентаризации используйте npm с `package-lock.json`.
 
 Legacy-профиль `node` (`node.oxlint`, `node.oxfmt`) сохранён без изменений. И `node`, и `typescript` материализуют
 `.oxlintrc.json` и `.oxfmtrc.json`; выбор `node` вместе с `typescript`, `node.oxlint` вместе с `typescript.oxlint` или
@@ -241,9 +241,9 @@ registry, MIT OR Apache-2.0, вместе с сохранённым пином t
 `rust.deny` управляет `deny.toml` из `stacks/rust/files/deny.toml.tmpl` и намеренно ограничен секциями `[bans]` и
 `[sources]`: без секций `[licenses]` или `[advisories]`, без лицензионных правил и без URL базы advisories. Проверка
 работает офлайн и никогда не загружает базу advisories. `core.license-policy`
-(`dev:check-core-license-policy`) остаётся авторитетным гейтом лицензий зависимостей; `cargo-deny` никогда не
-дублирует, не ослабляет и не заменяет его, а исключение `rust.deny` удаляет только проверку bans/sources и артефакт.
-Ни `rust.nextest`, ни `rust.deny` не имеют commit-хука.
+(`dev:check-core-license-policy`) отдельно формирует справочный отчёт о лицензиях. Проверки bans/sources
+в cargo-deny по-прежнему блокируют сборку при ошибке. Исключение `rust.deny` удаляет только эти проверки
+и их артефакт. Ни `rust.nextest`, ни `rust.deny` не имеют commit-хука.
 
 ## Go: gofmt, go vet, staticcheck и govulncheck
 

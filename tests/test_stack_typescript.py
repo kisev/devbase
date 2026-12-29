@@ -373,9 +373,9 @@ class TypeScriptStackTests(unittest.TestCase):
                 "stacks/typescript/checks.toml",
                 "templates/hooks/typescript.oxlint.yml",
                 "packs/licenses/license_policy.py",
-                "packs/licenses/license-policy.toml",
             ):
                 self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
+            self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
             for absent in (
                 ".devbase/devbase.py",
                 ".devbase/taskfile.yml",
@@ -819,7 +819,7 @@ class TypeScriptStackTests(unittest.TestCase):
             "LGPL",
             "bun.lock",
             "bun.lockb",
-            "not supported and fail closed",
+            "incomplete advisory report",
             "legacy `node` profile",
             "collision",
             "exclude_components",

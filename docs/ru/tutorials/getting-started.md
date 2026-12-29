@@ -45,10 +45,6 @@ extensions = []
 copyright_holder = "Example Organization"
 copyright_year = "2026"
 
-[license.policy]
-allow = []
-deny = []
-
 [overrides]
 exclude = []
 
@@ -87,9 +83,8 @@ URL — публичный HTTPS без токена. Для SHA-256 репоз�
 
 ### Конфигурация лицензий
 
-Лицензионный домен живёт в отдельном pack `packs/licenses/` (`license_policy.py`, `license-policy.toml`,
-`LICENSE.tmpl`), а не в core-логике. Core рендерит универсальные плейсхолдеры `@@CONFIG:<path>@@` из
-`.devbase/config.toml`.
+Отдельный пакет `packs/licenses/` поставляет `license_policy.py` и `LICENSE.tmpl`.
+Core рендерит универсальные плейсхолдеры `@@CONFIG:<path>@@` из `.devbase/config.toml`.
 
 `core.license` лёгкий и только с артефактом. Он использует `[license] copyright_holder` и `copyright_year`; поле
 `spdx` не требуется и не валидируется.
@@ -101,14 +96,9 @@ URL — публичный HTTPS без токена. Для SHA-256 репоз�
 
 Sync никогда не перезаписывает неуправляемую лицензию молча.
 
-`[license.policy] allow`/`deny` и `[[license.policy.exceptions]]` — проверенные проектные переопределения, читаемые
-pack. См. [Выбор политики лицензий](../how-to/choose-license-policy.md).
-
-Проверка политики работает офлайн с Trivy `0.77.0` для Node `package-lock.json`, метаданными Python `.venv`
-(предусловие `uv sync`) и метаданными Rust cargo/кэша (предусловие `cargo fetch --locked`). Отсутствующие метаданные
-не влияют на commit или `fast`. Они валят `pre-push`/`full` явным предусловием и никогда не дают ложный зелёный
-результат. `bun.lock` и `bun.lockb` неподдерживаемы и падают fail-closed. См.
-[Справочник по политике лицензий](../reference/license-policy.md).
+Необязательный аудит использует Trivy `0.77.0` для инвентаризации и jq `1.8.2` для поиска пар в снимке OSADL.
+При неполных метаданных, недоступных инструментах или неподдерживаемых входах, таких как `bun.lock` и `bun.lockb`,
+аудит выдаёт предупреждение и не блокирует тесты. См. [аудит лицензий](../reference/license-policy.md).
 
 ## 2. Сопоставьте гейты
 
@@ -300,7 +290,7 @@ Task передаёт `DEVBASE_RUNTIME` дочерним процессам. В�
 
 ```text
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
-python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
 ```
 
 Запускайте выбранную проверку из корня проекта:
@@ -309,21 +299,10 @@ python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--pr
 task --offline dev:check-core-license-policy
 ```
 
-Используйте `--format json` для вывода JSON. Команда не пишет файлы и печатает детерминированные отсортированные
-находки (`ALLOWED`, `DENIED`, `UNKNOWN`, `EXCEPTION`).
-
-Она выходит с `0` при соответствии или когда нет распознаваемых либо неподдерживаемых манифестов зависимостей. Она
-выходит с ненулевым кодом при:
-
-- нарушениях или метаданных `UNKNOWN`;
-- неподдерживаемых манифестах (включая `bun.lock` и `bun.lockb`);
-- объявляющих манифестах с пустым инвентарём;
-- неверной политике или конфигурации;
-- ошибках сканера;
-- отсутствии предусловий `uv sync`/`cargo fetch --locked`.
-
-Канонический список неподдерживаемых манифестов и точный формат ошибок см. в
-[Справочнике по политике лицензий](../reference/license-policy.md).
+Прочитайте текстовый отчёт даже при коде выхода `0`. Проверьте обнаруженные условия проекта, версии пакетов
+и фактическую поставку. Неполные сведения, сбой сканера или конфликт лицензий не останавливают следующие
+тесты. Отсутствие обязательных задач и нарушение целостности по-прежнему блокируют проверку.
+См. [подготовку инструментов и ограничения](../reference/license-policy.md).
 
 ### Интеграция CI
 
@@ -353,7 +332,7 @@ task --offline dev:check-core-license-policy
   (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`).
 
 Обе сопоставляются в `[profile_checks]` в `full` без добавления артефактов или хуков. `core.license-policy` и
-`packs/licenses/` остаются авторитетными.
+`packs/licenses/` формируют отдельный справочный отчёт.
 
 Для сканирования уязвимостей нужен заранее заполненный офлайн-кэш Trivy. Задайте `TRIVY_CACHE_DIR` и подготовьте его
 на отдельном онлайн-шаге через `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`. Проверка падает
@@ -364,8 +343,7 @@ fail-closed при отсутствии кэша. Интеграция с CI п�
 
 - [Подключение компонентов](../how-to/adopt-components.md) — добавление или исключение отдельных компонентов, включая
   `core.license` и необязательный профиль `security`.
-- [Выбор политики лицензий](../how-to/choose-license-policy.md) — настройка проектных переопределений политики и
-  исключений.
+- [Переход на аудит лицензий](../how-to/choose-license-policy.md) — проверка старых настроек и условий выпуска.
 - [Профиль безопасности и проверки](../reference/security.md) — необязательные security-компоненты, проверки только в
   `full` и офлайн-предусловие кэша Trivy.
 - [Обновление базового содержимого](../how-to/update-base.md) и

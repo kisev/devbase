@@ -77,14 +77,14 @@ The `rust` preset expands to:
 - `rust.clippy`;
 - `rust.nextest` (`cargo nextest run`);
 - `rust.deny` (`cargo deny --offline check bans sources` with `deny.toml` limited to `[bans]`/`[sources]`;
-  `core.license-policy` remains authoritative).
+  `core.license-policy` reports license findings separately).
 
 The optional `typescript` profile provides `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
 `typescript.vitest` on Node LTS `26.15.1` with npm as the pinned default. Prefer one Oxc stack plus `tsc --noEmit` and
 Vitest.
 
-Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat). `bun.lock`/`bun.lockb` fail closed in
-license policy.
+Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat). The audit flags `bun.lock` and
+`bun.lockb` as unsupported inputs without blocking tests or release.
 
 The optional `go` profile provides `go.fmt`, `go.vet`, `go.staticcheck` and full-only `go.govulncheck`. Prefer the Go
 standard library and `flag` package. Document the `govulncheck` database/network caveat.
@@ -146,7 +146,7 @@ components = []
 exclude_components = ["security.secrets"]
 ```
 
-Selected `core.license-policy` and `packs/licenses/` remain authoritative and unchanged. Security checks never run
+The selected `core.license-policy` audit is independent of blocking security checks. Security checks never run
 license scans (`--scanners license` is forbidden), invoke the license pack or add new tool pins. See the
 [Security reference](../reference/security.md).
 
@@ -174,12 +174,12 @@ extensions = []
 If `LICENSE` is unmanaged and `core.license` remains selected, sync reports `CONFLICT LICENSE` and never overwrites it.
 Either keep the file via the exclusion above or explicitly run `task dev:sync -- --resolve overwrite` to adopt MIT.
 
-Excluding `core.license-policy` removes its runtime task, pack requirement and gate requirement. Unlike `trivy`, the
-component itself is excludable (Trivy is a required tool while the component is selected).
+Excluding `core.license-policy` removes its runtime task, pack requirement and gate mapping. Keeping the task
+makes coverage visible. If Trivy is missing the audit reports incomplete coverage. A selected Trivy vulnerability
+check still fails when the tool is missing.
 
-The pack reads `[license.policy] allow/deny` and `[[license.policy.exceptions]]` from `.devbase/config.toml`. These
-overrides are documented in [Choose license policy](choose-license-policy.md) and
-[License policy reference](../reference/license-policy.md).
+See [Migrate the license audit](choose-license-policy.md) for old configurations and
+[License audit reference](../reference/license-policy.md) for coverage limits.
 
 ## Base source and reproducibility
 

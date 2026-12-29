@@ -387,7 +387,7 @@ class RustStackContractTests(unittest.TestCase):
             "clap",
             "core.license-policy",
             "dev:check-core-license-policy",
-            "authoritative",
+            "advisory report",
             "pre-push",
             "full",
             "offline",
@@ -517,9 +517,9 @@ class RustStackContractTests(unittest.TestCase):
                 "stacks/rust/checks.toml",
                 "templates/hooks/rust.rustfmt.yml",
                 "packs/licenses/license_policy.py",
-                "packs/licenses/license-policy.toml",
             ):
                 self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
+            self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
 
         fake_bin = self.base / "bin-rust-preset"
         log = self.base / "rust-preset-invocations.log"
@@ -700,7 +700,7 @@ class RustStackContractTests(unittest.TestCase):
         self.assertNotIn("deny.toml", excluded_manifest["files"])
         excluded_runtime = self.runtime_dir(excluded)
         self.assertTrue((excluded_runtime / "packs/licenses/license_policy.py").is_file())
-        self.assertTrue((excluded_runtime / "packs/licenses/license-policy.toml").is_file())
+        self.assertFalse((excluded_runtime / "packs/licenses/license-policy.toml").exists())
         excluded_mapping = {
             key: task
             for key, task in {**CORE_PROFILE_CHECKS, **RUST_CHECK_KEYS}.items()
@@ -755,7 +755,7 @@ class RustStackContractTests(unittest.TestCase):
             self.assertNotIn(absent, manifest["files"])
         runtime = self.runtime_dir(project)
         self.assertTrue((runtime / "packs/licenses/license_policy.py").is_file())
-        self.assertTrue((runtime / "packs/licenses/license-policy.toml").is_file())
+        self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
         hook_text = self.render_hooks(project)
         self.assertNotIn("license-policy", hook_text)
 

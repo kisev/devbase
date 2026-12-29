@@ -9,10 +9,10 @@ required check from the selected components to a task that must appear in `full`
 
 - `fast` — inner-loop format, lint and type checks on changed surfaces; no heavy build, E2E, cross-platform or network
   work.
-- `pre-push` — scoped unit verification and fast static checks; heavy checks excluded by default. The offline license
-  policy check runs here.
+- `pre-push` — scoped unit verification and fast static checks. Heavy checks are excluded by default.
+  The selected advisory license report runs here.
 - `full` — the complete gate required before merge in CI or the merge queue; it includes every previously required check,
-  including the license policy check.
+  including the scheduled license report when selected.
 
 Moving a check to a heavier tier is allowed; dropping a required check is not. `full` remains mandatory before merge.
 
@@ -111,7 +111,7 @@ pins, add no hooks or artifacts and require a provisioned offline Trivy cache. S
 table rows and per-component IDs live in [Stack profiles and preferred dependencies](stacks.md), the
 [CI reference](ci.md) and the [Security profile and checks](security.md).
 
-## License policy gate
+## License audit scheduling
 
 Because `core` always applies, `core.license-policy` is selected by default unless excluded. The license domain lives in
 the separate `packs/licenses/` pack, and its check key `core.license-policy` maps to runtime task
@@ -134,8 +134,8 @@ python3 -I -B "$target_devbase/scripts/devbase.py" gates \
 ```
 
 This reads the target `stacks/*/checks.toml` and the project's `.devbase/gates.toml`, lists violations without
-rewriting gates, and does not execute mapped wrappers or tasks. A project wrapper is trusted by validation; verify it
-by executing it and confirm it still fails when the underlying policy fails. DevBase dogfooding places
+rewriting gates, and does not execute mapped wrappers or tasks. Verify the project wrapper by executing it.
+A license warning must leave tests runnable. A failing test must still fail the wrapper. DevBase places
 `dev:check-core-license-policy` in `required`, `pre-push` and `full`, and maps
 both mandatory CI checks `"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` with
 their tasks in `required`, `fast`, `pre-push` and `full`.
@@ -148,12 +148,12 @@ duplicates `core.license-policy`; when `core.license-policy` is selected, `dev:c
 in `full`. Excluding `rust.deny` removes only the bans/sources check and `deny.toml` artifact. Optional security
 components likewise never replace, weaken or duplicate `core.license-policy`: their commands do not run license scans
 (`--scanners license` is forbidden) or invoke the license pack, and selecting, excluding or failing a security component
-never removes or bypasses the selected license-policy task or its `pre-push`/`full` mapping. Missing
-Python `.venv` or Rust cargo cache metadata does not affect commit or `fast`; it fails `pre-push`/`full` with an
-explicit `uv sync`/`cargo fetch --locked` prerequisite and never reports a false green. Policy overrides in
-`[license.policy]` read by the pack can only tighten rules or explicitly exception individual packages with a reason and
-never remove the check from `full`. See [License policy](license-policy.md) and
-[Choose license policy](../how-to/choose-license-policy.md).
+never removes or bypasses the selected license-policy task or its `pre-push`/`full` mapping.
+
+The mapping is mandatory for a selected audit. A conflict or missing scanner produces a visible advisory
+report and returns success. Review missing evidence, coverage and actual release contents. Preserve the exit
+status of every other check. See [License audit](license-policy.md) and
+[Migrate the license audit](../how-to/choose-license-policy.md).
 
 ## DevBase itself
 

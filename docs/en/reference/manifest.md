@@ -58,7 +58,7 @@ Fields:
   - template and script sources;
   - selected hook snippets;
   - selected `stacks/<profile>/checks.toml` contracts;
-  - selected license pack sources and policy table (`packs/licenses/`);
+  - selected audit adapter and license template inputs (`packs/licenses/`);
   - `core/tools.toml`.
 - `base_revision` is the git HEAD of the DevBase source at sync time. It is diagnostic metadata only. Advancing git HEAD
   without changing base content does not change `base_fingerprint` and does not make a project stale.
@@ -66,7 +66,7 @@ Fields:
 `runtime_sha256` binds the exact commit to sorted paths and hashes of the verified inputs, including both
 remote entrypoints, engine, hook adapter, selected templates, checks, tools and pack files. It contains
 64 lowercase hexadecimal digits. Schema 3 without this field is outdated.
-`license_policy.py` and `license-policy.toml` remain together in the external runtime.
+The selected `license_policy.py` stays in the verified external runtime. Its retired policy table is excluded.
 `packs/licenses/LICENSE.tmpl` renders the root `LICENSE` and is not copied under `.devbase/`.
 
 ## Schema compatibility and explicit upgrade

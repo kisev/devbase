@@ -768,13 +768,22 @@ project_task "$1"
 
     @staticmethod
     def _normalize_elapsed_output(data: bytes) -> bytes:
-        normalized = re.sub(rb"(?:<1|\d+(?:\.\d+)?)ms", b"<elapsed>", data)
+        # Lefthook switches units at one second and pads per-job durations.
         return re.sub(
-            rb"( \xc2\xb7 <elapsed>)[ ]*$",
-            rb"\1",
-            normalized,
+            rb"( \xc2\xb7 )(?:<1ms|\d+(?:\.\d+)?m?s) *$",
+            rb"\1<elapsed>",
+            data,
             flags=re.MULTILINE,
         )
+
+    def test_only_elapsed_fields_change_units(self) -> None:
+        prefix = b"task output: 100ms and 1s\njob \xc2\xb7 "
+        for duration in (b"<1ms", b"862ms ", b"1s", b"1.34s"):
+            self.assertEqual(
+                self._normalize_elapsed_output(prefix + duration + b"\n"),
+                prefix + b"<elapsed>\n",
+            )
+        self.assertEqual(self._normalize_elapsed_output(b"error in 2s\n"), b"error in 2s\n")
 
     def _assert_output_matches(
         self,

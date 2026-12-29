@@ -107,6 +107,7 @@ EXPECTED_TOOLS = {
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
+    "aqua:jqlang/jq": "1.8.2",
     "aqua:rhysd/actionlint": "1.7.12",
     "aqua:zizmorcore/zizmor": "1.33.1",
     "node": "26.15.1",
@@ -927,7 +928,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertNotIn("spdx", config["license"])
             self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
             self.assertEqual(config["license"]["copyright_year"], "2026")
-            self.assertEqual(config["license"]["policy"], {"allow": [], "deny": []})
+            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
             self.assertEqual(config["overrides"]["exclude"], [])
             self.assertEqual(config["overrides"]["excluded_tools"], [])
             self.assertEqual(config["overrides"]["paths"], {"oxlint": [], "oxfmt": []})
@@ -1147,7 +1148,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "cargo deny --offline check bans sources",
                 "core.license-policy",
                 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
-                "authoritative",
+                "advisory",
                 "pre-push",
                 "never in `fast`",
                 "has no hook",
@@ -1212,7 +1213,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "cargo nextest run",
                 "cargo deny --offline check bans sources",
                 "core.license-policy",
-                "authoritative",
+                "advisory",
                 "profile_checks",
                 "full",
                 "conventional commits 1.0.0",

@@ -17,10 +17,10 @@ Task задаёт `DEVBASE_RUNTIME` для дочерних процессов. 
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
 ```
 
-CLI политики лицензий живёт в отдельном license pack, а не в `scripts/devbase.py`:
+Команда справочного аудита лицензий находится в отдельном пакете.
 
 ```text
-python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]
+python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
 ```
 
 Диагностика до Task `scripts/diagnose.py` отделена от `scripts/devbase.py`, не устанавливается автоматически и не
@@ -44,11 +44,8 @@ runtime, запуска движка или записи; прямые опер�
 Движок работает с переданной копией и сам не загружает `base_source` или конфигурацию. Хуки работают офлайн с
 локальной конфигурацией, а удалённые include используют управляемые инструментом кэши.
 
-У CLI license pack нет опции `--devbase`. Он принимает:
-
-- `--project DIR` (по умолчанию текущий каталог);
-- `--policy PATH` (по умолчанию `license-policy.toml` рядом со скриптом pack);
-- `--format text|json`.
+CLI пакета лицензий принимает `--project DIR` (по умолчанию текущий каталог). Опции `--devbase` у него нет.
+Прежние интерфейсы политики и JSON-вердиктов удалены.
 
 `dev:setup`, `dev:sync`, `dev:check`, `dev:gates` и `dev:measure` — управляемые задачи Taskfile. Аргументы после `--`
 передаются через `CLI_ARGS` Task.
@@ -281,53 +278,10 @@ TOML-экранирование), флаги, присваивания и пря
 
 ### `licenses` (только CLI license pack)
 
-CLI license pack оценивает лицензии зависимостей офлайн. Он использует:
-
-- каноническую таблицу политики pack, по умолчанию `license-policy.toml` рядом со скриптом pack;
-- `--policy PATH` для выбора другой таблицы;
-- проектные переопределения и исключения `[license.policy]` из `.devbase/config.toml`.
-
-Проектный `allow` и `allow` таблицы `--policy` отклоняют служебный маркер `UNKNOWN`, включая варианты с пробелами, до
-сканирования и называют неверное поле. Пользовательские таблицы сохраняют `schema_version = 1`.
-
-Он не записывает проектные файлы и не делает сетевых запросов.
-
-Текстовый вывод детерминирован и отсортирован по идентичности пакета. Он включает решения `ALLOWED`, `DENIED`,
-`UNKNOWN` или `EXCEPTION`, идентичность пакета, выражение лицензии, уровень и необязательную выбранную ветку или
-причину.
-
-JSON-вывод имеет `schema_version = 1`, `ok`, `no_manifest` и массив `findings`.
-
-Неподдерживаемые корневые манифесты падают fail-closed с кодом `1`. К ним относятся `bun.lock`, `bun.lockb`,
-`deno.lock`, `composer.json`, `composer.lock`, `Gemfile`, `Gemfile.lock`, `Package.resolved`, `mix.lock`, `go.work` и
-`package.json` без поддерживаемого JavaScript lockfile.
-
-- В текстовом режиме CLI печатает
-  `unsupported dependency manifest: <file>; license policy cannot verify this ecosystem yet` для каждого
-  отсортированного файла.
-- В JSON-режиме он печатает `schema_version = 1`, `ok = false`, `no_manifest = false`,
-  `error = "unsupported dependency manifests"`, `unsupported_manifests = [...]`, `findings = []`.
-
-Чистый путь без манифестов (`OK no dependency manifests found`, или JSON `ok = true`, `no_manifest = true`,
-`findings = []`, код `0`) применяется только когда нет ни распознаваемых, ни неподдерживаемых манифестов.
-
-Распознанные манифесты с нулём пакетов остаются чистыми для манифестов без зависимостей. Для них печатается
-`OK no dependency packages found`, код `0`. Они падают fail-closed для манифестов, объявляющих зависимости:
-
-- текст печатает
-  `dependency inventory is empty for manifest: <file>; license policy cannot verify dependencies`;
-- JSON печатает `schema_version = 1`, `ok = false`, `no_manifest = false`, `error = "dependency inventory is empty"`,
-  `inventory_manifests = [...]`, `findings = []`, код `1`.
-
-Офлайн-предусловия:
-
-- Trivy (`trivy = "0.77.0"`, upstream mise backend `aqua:aquasecurity/trivy`) для инвентаря Node `package-lock.json`;
-- Python `.venv` dist-info (`uv sync` при отсутствии);
-- Rust `cargo metadata --offline` или кэш реестра (`cargo fetch --locked` при отсутствии).
-
-Отсутствующие метаданные не влияют на commit или `fast`. Они валят `pre-push`/`full` явным предусловием и никогда не
-дают ложный зелёный результат. Отсутствующие, не-SPDX или неуказанные метаданные — `UNKNOWN` fail-closed. См.
-[Политику лицензий](license-policy.md).
+Справочный аудит использует локальный инвентарь Trivy и ищет пары лицензий через jq в снимке OSADL.
+Он показывает обнаруженную лицензию проекта, версии пакетов, применение и сведения о поставке,
+находки и пробелы в охвате. Команда не записывает файлы проекта. Читайте отчёт даже при успешном завершении.
+См. [Аудит лицензий](license-policy.md) и [переход с 0.3.0](../how-to/choose-license-policy.md).
 
 ## Контракт checkout источника в CI
 
@@ -361,19 +315,13 @@ sync или отдельный pull request обновления), но не aut
 
 ## Коды выхода
 
-`0` означает успех, чистый check или соответствующую политике проверку лицензий. Сюда входят чистые пути без
-манифестов и без зависимостей.
+Код `0` означает успешное завершение команды. В случае справочного аудита сюда входят конфликты,
+отсутствие или неподдерживаемый формат данных, недоступные инструменты и обработанные сбои сканера.
+Охват и полноту смотрите в отчёте.
 
-Ненулевой код означает:
-
-- провал валидации, дрейф либо устаревшее происхождение базы или несовпадение отпечатка;
-- конфликт заблокировал sync;
-- измеренная задача провалилась;
-- проверка лицензий нашла нарушения политики или `UNKNOWN`;
-- неподдерживаемые манифесты зависимостей или пустой инвентарь для объявляющих манифестов;
-- некорректная конфигурация или политика;
-- ошибка сканера;
-- отсутствие предусловия `uv sync`/`cargo fetch`.
+Некорректный вызов, отмена и ошибки проверенной среды исполнения по-прежнему прерывают работу.
+Ошибки конфигурации, дрейф, устаревшие сведения об источнике, несовпадение отпечатка, конфликт sync
+и сбои обязательных проверок сохраняют ненулевой код. Для сканеров безопасности действуют отдельные правила.
 
 `task dev:sync -- --dry-run` не должен изменять файлы. См. [Гейты](gates.md), [Политику лицензий](license-policy.md),
 [Манифест](manifest.md) и [Управление дрейфом](../how-to/manage-drift.md).

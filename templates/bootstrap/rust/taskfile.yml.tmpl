@@ -41,7 +41,7 @@ tasks:
       - task --offline dev:check-rust-rustfmt
 
   pre-push:
-    desc: Pre-push gate (fast checks, Rust lint/tests/policy and license policy)
+    desc: Pre-push gate (fast checks, Rust lint/tests/policy and advisory license audit)
     cmds:
       - task --offline fast
       - task --offline test

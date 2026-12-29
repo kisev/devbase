@@ -76,9 +76,9 @@ the `security` preset MUST equal selecting both components explicitly.
 
 ### Requirement: Security checks preserve license policy and gate integrity
 
-Security components MUST NOT modify `packs/licenses/`, `core.license-policy`, its tiers, overrides, no-hook rule or
+Security components MUST NOT modify `packs/licenses/`, `core.license-policy`, its reporting boundary, no-hook rule or
 `pre-push`/`full` placement, MUST NOT scan licenses or add license rules, and MUST NOT replace Trivy `0.77.0` as the
-sole scanner pin. Selected security checks MUST remain required in `full`; exclusions MUST remove only their own tasks.
+inventory scanner. Selected security checks MUST remain required in `full`; exclusions MUST remove only their own tasks.
 
 #### Scenario: License policy stays authoritative and unchanged
 
@@ -95,7 +95,8 @@ sole scanner pin. Selected security checks MUST remain required in `full`; exclu
 
 - **WHEN** a project excludes `security.secrets` or `security.vulnerabilities` with `exclude_components`
 - **THEN** only that component's generated task and gate requirement are omitted, while the other security component
-  and all selected core and license checks remain required
+  and selected core checks stay required, including scheduling the advisory report
+- **AND** on supporting revisions after 0.3.0 a license warning does not mask a failed security command
 
 ### Requirement: Security pack keeps CI and stack integration boundaries explicit
 

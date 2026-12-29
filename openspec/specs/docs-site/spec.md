@@ -40,8 +40,8 @@ unknown or unresolved placeholders, and compose project `AGENTS.md` from `templa
 
 The template MUST pin `vitepress` exactly `1.6.4` in `package.json` and matching `package-lock.json`, and MUST pin
 Node LTS `26.15.1` plus `"npm:vitepress" = "1.6.4"` in project-owned `mise.toml`. It MUST NOT ship Bun pins or
-lockfiles, Electron, Fumadocs or Docusaurus. DevBase core pins and license policy MUST remain unchanged and Bun
-manifests stay fail-closed.
+lockfiles, Electron, Fumadocs or Docusaurus. DevBase core pins MUST remain unchanged. After the 0.3.0 baseline the
+advisory audit MUST identify Bun manifests as unsupported without blocking.
 
 #### Scenario: Package, lockfile and mise pins agree
 
@@ -59,8 +59,7 @@ manifests stay fail-closed.
 #### Scenario: Core toolchain and license policy are untouched
 
 - **WHEN** DevBase `core/tools.toml`, `mise.toml`, `packs/licenses/` and `core.license-policy` are inspected
-- **THEN** no VitePress or Bun pin is added to core tools, the license policy contract is unchanged, and Bun lockfiles
-  remain unsupported and fail closed
+- **THEN** no VitePress or Bun pin is added to core tools, and unsupported Bun locks appear as incomplete coverage
 
 ### Requirement: Docs-site config is static bilingual EN/RU VitePress
 

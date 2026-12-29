@@ -28,7 +28,7 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 | --- | --- | --- | --- | --- |
 | `sync-check` | `core.sync` | `devbase-script` | `python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project . --devbase "$DEVBASE_RUNTIME"` | `fast`, `pre-push`, `full` |
 | `lefthook-validate` | `core.lefthook` | `lefthook` | `lefthook validate` | `fast`, `full` |
-| `license-policy` | `core.license-policy` | `trivy` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` | `pre-push`, `full` |
+| `license-policy` | `core.license-policy` | `devbase-script` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` | `pre-push`, `full` |
 
 The runtime resolves only selected checks as `dev:check-<profile>-<id>`. Unknown names fail.
 Map every selected check under `[profile_checks]` in `.devbase/gates.toml` to a task in `full`.
@@ -43,9 +43,8 @@ adds `secret-scan` and `whitespace`. Independent jobs use the selected snippets 
 
 ## License pack
 
-License scope is a separate optional pack under `packs/licenses/`: `license_policy.py` is a standalone Python 3.12+
-standard-library CLI evaluator, `license-policy.toml` is the canonical tiered policy table, and `LICENSE.tmpl` is the
-managed project license template. The selected policy and CLI stay together outside the project.
+The optional pack in `packs/licenses/` provides `license_policy.py` and the independent MIT
+template `LICENSE.tmpl`. The adapter stays in the verified runtime.
 
 ```bash
 task --offline dev:check-core-license-policy
@@ -59,24 +58,10 @@ project license source of truth. Rendering is deterministic with no wall-clock o
 `core.license` is excluded, `[license]` holder/year may be omitted and no `LICENSE` artifact is materialized; an existing
 unmanaged `LICENSE` is never overwritten without explicit `sync --resolve overwrite`.
 
-`core.license-policy` provides the offline dependency license check `dev:check-core-license-policy` only in
-`pre-push` and `full` (never `fast` and with no `pre-commit` hook). The standalone evaluator owns the policy decisions
-and is deliberately narrowed to standard-library parsing where reliable: Python `.venv` dist-info metadata, Rust
-`cargo metadata --offline` and registry-cache metadata, and a Trivy-provided dependency inventory for Node
-`package-lock.json`. Trivy is justified and pinned only as an offline inventory source for that lockfile format where a
-small standard-library parser is not practical; it is not a policy authority and no additional scanners (Grant, Syft
-or per-ecosystem scanners) are added. Trivy is pinned at `0.77.0` (`aqua:aquasecurity/trivy`, Apache-2.0). Python
-`.venv` metadata (prerequisite `uv sync`) and Rust cargo metadata/cache (prerequisite `cargo fetch --locked`) are needed
-only when the pre-push/full license check runs for those ecosystems; they are never commit-hook or fast-tier
-prerequisites.
-
-The canonical policy table `packs/licenses/license-policy.toml` (schema version 1) keeps `allow`, `deny_strong` and
-`deny_weak` tiers, SPDX expression `AND`/`OR`/`WITH` handling, project overrides from `[license.policy] allow`,
-`deny` and `exceptions` in `.devbase/config.toml`, and fail-closed `UNKNOWN` and GPL handling unchanged. Unsupported
-root dependency manifests, including both `bun.lock` and `bun.lockb`, remain unsupported and fail closed with a clear
-error rather than passing silently. Missing metadata or scanner errors also fail closed, and the evaluator makes no
-network calls. The license pack sources, policy table and selected license sources are included in the manifest
-`base_fingerprint`; any change requires an explicit `task dev:sync`.
+`core.license-policy` schedules a nonblocking report in pre-push and full. Trivy supplies package
+evidence. jq 1.8.2 looks up single identifiers in the bundled OSADL data. The report shows missing
+evidence and scanner failures. Do not equate process success with complete coverage. Preserve
+runtime verification and the independent security gates. See the [audit reference](../../docs/en/reference/license-policy.md).
 
 ## Base source and provenance
 

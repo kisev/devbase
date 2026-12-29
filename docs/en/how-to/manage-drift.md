@@ -84,11 +84,6 @@ writes and name the config path and placeholder.
 Core does not validate the `[license]` schema, non-empty or single-line holder text, or a four-digit `copyright_year`.
 `spdx` is ignored.
 
-`[license.policy]` validation is owned by `packs/licenses/license_policy.py`. It fails with clear errors when the
-license check runs in `pre-push`/`full`, not during sync. The reserved `UNKNOWN` marker in project or `--policy` table
-`allow` fails before scanning and names the field. Core `sync`/`check` do not validate policy shape, and invalid policy
-remains fail-closed.
-
 ## License file migration and conflicts
 
 An existing unmanaged `LICENSE` is never silently overwritten. `task dev:sync` reports `CONFLICT LICENSE` and leaves
@@ -101,25 +96,10 @@ the file unchanged. Choose one path:
 A managed `LICENSE` follows normal drift rules. A local edit conflicts. A change to `copyright_holder` or
 `copyright_year` in `[license]` updates the file on sync when the current file still matches the recorded manifest hash.
 
-The license pack reads `[license.policy]` overrides from `.devbase/config.toml`. They do not cause managed-file drift.
-
-The license check (`dev:check-core-license-policy` /
-`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`)
-runs only in `pre-push` and `full`, not `fast`,
-and has no `pre-commit` hook.
-
-It exits non-zero on:
-
-- denied or `UNKNOWN` dependencies;
-- invalid policy config;
-- unsupported manifests, including `bun.lock` and `bun.lockb`;
-- empty inventory for declaring manifests;
-- missing `uv sync`/`cargo fetch --locked` prerequisites.
-
-Errors name the package or prerequisite. The command writes no project files.
-
-Missing dependency metadata does not affect commit or `fast`. It fails `pre-push`/`full` with an explicit prerequisite
-and never reports a false green. See [License policy reference](../reference/license-policy.md).
+The scheduled `dev:check-core-license-policy` task reports incomplete data and compatibility findings without
+blocking tests. Its warnings are separate from sync conflicts. The adapter reports legacy `[license.policy]`
+settings and ignores them. Keep `[license.inventory]` required_locks for coverage checks.
+See [License audit reference](../reference/license-policy.md).
 
 ## Local edits and resolution
 

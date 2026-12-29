@@ -18,7 +18,6 @@ from tests.remote_target import target_args
 PACK_COMMAND = (
     'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
 )
-PACK_USAGE = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR] [--policy PATH] [--format text|json]'
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "devbase.py"
@@ -217,21 +216,34 @@ def tree_snapshot(project):
 
 
 class DocumentationContentTest(unittest.TestCase):
-    def test_license_preview_contract(self):
+    def test_license_audit_and_migration_examples(self):
         for locale in (EN, RU):
-            page = (locale / "reference/license-policy.md").read_text()
+            reference = read(locale / "reference/license-policy.md")
+            migration = read(locale / "how-to/choose-license-policy.md")
+            command = "task --offline dev:check-core-license-policy"
+            self.assertEqual(find_block(reference, "bash", command).strip(), command)
+            steps = find_block(migration, "bash", command).splitlines()
+            self.assertEqual(
+                steps,
+                [
+                    "task --offline dev:check",
+                    command,
+                    "task --offline pre-push",
+                    "task --offline full",
+                ],
+            )
             for term in (
-                "licenses --project . --prepare",
-                "NO_CONVEYANCE",
-                "REVIEW_REQUIRED",
-                "missing_evidence",
-                "unsupported_rule",
-                "license.compatibility",
-                "compliance/tool.log",
-                "review_sha256",
-                "LGPL-3.0-or-later",
+                "Trivy",
+                "jq",
+                "OSADL",
+                "matrixseqexpl.json.gz",
+                "release.spdx.json",
+                "STATIC_LINK",
+                "BUILD_TOOL_OF",
             ):
-                self.assertIn(term, page)
+                self.assertIn(term, reference)
+            for term in ("0.3.0", "core.license", "mit-v1", "required_locks"):
+                self.assertIn(term, migration)
 
     def _all_docs(self):
         paths = [README, AGENTS, DOCS_INDEX, EN_INDEX, RU_INDEX]
@@ -478,10 +490,7 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertNotIn("spdx", parsed_config["license"])
             self.assertEqual(parsed_config["license"]["copyright_holder"], "Example Organization")
             self.assertEqual(parsed_config["license"]["copyright_year"], "2026")
-            license_policy = parsed_config["license"].get("policy", {})
-            self.assertEqual(license_policy.get("allow", []), [])
-            self.assertEqual(license_policy.get("deny", []), [])
-            self.assertEqual(license_policy.get("exceptions", []), [])
+            self.assertNotIn("policy", parsed_config["license"])
             parsed_configs[path] = parsed_config
 
             gates = find_block(
@@ -564,12 +573,10 @@ class DocumentationContentTest(unittest.TestCase):
                 self.assertIn(
                     needle, text, f"remote adoption needle {needle!r} missing from tutorial"
                 )
-            self.assertIn(PACK_USAGE, text)
             self.assertIn("task --offline dev:check-core-license-policy", text)
             self.assertNotIn("license_policy.py licenses [--project DIR] [--devbase DIR]", text)
             self.assertIn("--project DIR", text)
             self.assertIn("--devbase DIR", text)
-            self.assertIn("--policy PATH", text)
             self.assertIn("--resolve overwrite", text)
             self.assertIn("STALE_BASE", text)
             self.assertIn("core.license", text)
@@ -820,11 +827,6 @@ class DocumentationContentTest(unittest.TestCase):
             "spdx",
             "copyright_holder",
             "copyright_year",
-            "[license.policy]",
-            "exceptions",
-            "package",
-            "reason",
-            "UNKNOWN",
             "@@CONFIG:",
             "packs/licenses/",
             "schema_version = 3",
@@ -857,7 +859,6 @@ class DocumentationContentTest(unittest.TestCase):
                 "[devbase]",
                 "profiles =",
                 "[license]",
-                "[license.policy]",
             )
         )
         self.assertNotIn("spdx", config_example["license"])
@@ -873,13 +874,8 @@ class DocumentationContentTest(unittest.TestCase):
         for needle in (
             "sync|check|measure|gates",
             PACK_COMMAND,
-            "licenses [--project DIR] [--policy PATH] [--format text|json]",
-            PACK_USAGE,
             "--project DIR",
-            "--policy PATH",
             "--devbase DIR",
-            "license-policy.toml",
-            "no `--devbase` option",
             "--dry-run",
             "--resolve overwrite",
             "STALE_BASE",
@@ -908,15 +904,7 @@ class DocumentationContentTest(unittest.TestCase):
             'source = "."',
             "non-fatal",
             "Exit codes",
-            "unsupported dependency manifest: <file>; license policy cannot verify this ecosystem yet",
-            "dependency inventory is empty for manifest: <file>; license policy cannot verify dependencies",
-            "OK no dependency manifests found",
-            "OK no dependency packages found",
             "dev:check-core-license-policy",
-            "uv sync",
-            "cargo fetch --locked",
-            "unsupported_manifests",
-            "inventory_manifests",
             "ci.actionlint",
             "ci.zizmor",
             "dev:check-ci-actionlint",
@@ -990,7 +978,6 @@ class DocumentationContentTest(unittest.TestCase):
             "components",
             "packs/licenses/",
             "license_policy.py",
-            "license-policy.toml",
             "renders the root `LICENSE`",
             "not copied under",
             "outdated",
@@ -1121,104 +1108,6 @@ class DocumentationContentTest(unittest.TestCase):
         ):
             self.assertIn(needle, flat(toolchain_page), f"{needle!r} missing from toolchain page")
 
-        license_reference = read(EN / "reference" / "license-policy.md")
-        ru_license_reference = read(RU / "reference" / "license-policy.md")
-        for text in (license_reference, ru_license_reference):
-            for needle in (
-                "core.license",
-                "core.license-policy",
-                "LICENSE.tmpl",
-                "[license]",
-                "spdx",
-                "copyright_holder",
-                "copyright_year",
-                "CONFLICT LICENSE",
-                "resolve overwrite",
-                "[license.policy]",
-                "[[license.policy.exceptions]]",
-                "ecosystem:name@version",
-                "AND",
-                "OR",
-                "WITH",
-                "allow",
-                "deny-strong",
-                "deny-weak",
-                "unknown",
-                "packs/licenses/license_policy.py",
-                PACK_COMMAND,
-                "--format text|json",
-                "--policy PATH",
-                "license-policy.toml",
-                "dev:check-core-license-policy",
-                "license-policy",
-                "fast",
-                "pre-push",
-                "full",
-                "0.77.0",
-                "Apache-2.0",
-                "uv sync",
-                "cargo fetch --locked",
-                "deno.lock",
-                "composer.json",
-                "composer.lock",
-                "Gemfile",
-                "Gemfile.lock",
-                "Package.resolved",
-                "mix.lock",
-                "go.work",
-                "package.json",
-                "package-lock.json",
-                "unsupported dependency manifest:",
-                "unsupported_manifests",
-                "OK no dependency manifests found",
-                "OK no dependency packages found",
-                "dependency inventory is empty for manifest:",
-                "inventory_manifests",
-                "no_manifest",
-            ):
-                self.assertIn(
-                    needle,
-                    text,
-                    f"{needle!r} missing from license policy reference {text[:40]!r}",
-                )
-            self.assertNotIn("python3 .devbase/devbase.py licenses", text)
-            self.assertNotIn("bun install", text)
-        self.assertNotIn("staged `license-policy`", license_reference)
-
-        for path in (
-            EN / "how-to" / "choose-license-policy.md",
-            RU / "how-to" / "choose-license-policy.md",
-        ):
-            choose = read(path)
-            for needle in (
-                "[license]",
-                "[license.policy]",
-                "allow",
-                "deny",
-                "[[license.policy.exceptions]]",
-                "reason",
-                "Unicode-3.0",
-                "Unicode-DFS-2016",
-                "npm:example-package@1.2.3",
-                "GPL-3.0-only",
-                "uv sync",
-                "cargo fetch --locked",
-                "dev:check-core-license-policy",
-                PACK_COMMAND,
-                "--format json",
-                "unsupported dependency manifest:",
-                "dependency inventory is empty for manifest:",
-                "package.json",
-                "pre-push",
-                "full",
-                "fast",
-            ):
-                self.assertIn(
-                    needle, flat(choose), f"{needle!r} missing from {path.relative_to(ROOT)}"
-                )
-            self.assertNotIn("python3 .devbase/devbase.py licenses", choose)
-            self.assertNotIn("bun install", choose)
-
         for text in (en_all, ru_all):
             for needle in (
                 "components",
@@ -1239,15 +1128,9 @@ class DocumentationContentTest(unittest.TestCase):
                 "core.license",
                 "core.license-policy",
                 "dev:check-core-license-policy",
-                "[license.policy]",
+                "[license.inventory]",
                 "packs/licenses/license_policy.py",
                 PACK_COMMAND,
-                "uv sync",
-                "cargo fetch --locked",
-                "unsupported dependency manifest:",
-                "OK no dependency manifests found",
-                "OK no dependency packages found",
-                "dependency inventory is empty for manifest:",
             ):
                 if needle in ("components", "exclude_components"):
                     continue
@@ -1291,7 +1174,6 @@ class DocumentationContentTest(unittest.TestCase):
                     needle, flat(text.lower()), f"{needle!r} missing from localized tutorial"
                 )
             self.assertIn("task --offline dev:check-core-license-policy", text)
-            self.assertIn(PACK_USAGE, text)
             self.assertNotIn("python3 .devbase/devbase.py licenses", text)
             self.assertNotIn('source = "../devbase"', text)
             self.assertNotIn("python3 ../devbase/scripts/devbase.py", text)
@@ -1419,7 +1301,6 @@ class DocumentationContentTest(unittest.TestCase):
             "dev:check-docs-ryl-format",
             ".markdownlint-cli2.jsonc",
             "core.license",
-            "[license.policy]",
             "Apache-2.0",
             "clean",
             "readiness gate",
@@ -2181,7 +2062,6 @@ class DocumentationContentTest(unittest.TestCase):
             "copyright_holder",
             "copyright_year",
             "spdx",
-            "[license.policy]",
             "[overrides]",
             "python.pytest",
             "exclude_components",
@@ -2201,7 +2081,6 @@ class DocumentationContentTest(unittest.TestCase):
             "LGPL",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             "clap",
             "nextest",
             "cargo nextest run",
@@ -2334,7 +2213,6 @@ class DocumentationContentTest(unittest.TestCase):
             "LGPL",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             "actionlint",
             "zizmor",
             "dev:check-core-license-policy",
@@ -2398,7 +2276,6 @@ class DocumentationContentTest(unittest.TestCase):
             "LGPL",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             "@tauri-apps/cli",
             "2.13.1",
             "tauri-build",
@@ -2449,6 +2326,8 @@ class DocumentationContentTest(unittest.TestCase):
                     f"Tauri docs needle {needle!r} missing from EN/RU bootstrap pages",
                 )
 
+        self.assertIn("no `pre-commit` hook", flat(reference_en))
+        self.assertIn("без хука `pre-commit`", flat(reference_ru))
         for text in (how_to_en, reference_en, toolchain_en):
             lowered_flat = flat(text).lower()
             for needle in (
@@ -2457,7 +2336,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "electron is not included",
                 "user-installed",
                 "no dedicated tauri agent",
-                "no hook",
+                "hook",
                 "binary placeholder",
                 "tauri 2-line version constraints",
                 "resolved via `cargo.lock`",
@@ -2651,7 +2530,6 @@ class DocumentationContentTest(unittest.TestCase):
             "allow-tier",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             ".oxlintrc.json",
             ".oxfmtrc.json",
             "exclude_components",
@@ -2715,7 +2593,6 @@ class DocumentationContentTest(unittest.TestCase):
             "permissive",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             ".oxlintrc.json",
             ".oxfmtrc.json",
             "exclude_components",
@@ -2830,7 +2707,6 @@ class DocumentationContentTest(unittest.TestCase):
                 ".oxlintrc.json",
                 ".oxfmtrc.json",
                 "exclude_components",
-                "fail-closed",
             ),
             "reference/cli.md": (
                 "typescript",
@@ -2844,6 +2720,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "typescript",
                 "go",
                 "NOASSERTION",
+                "LGPL",
                 "bun.lock",
                 "govulncheck",
                 "collision",
@@ -2875,19 +2752,6 @@ class DocumentationContentTest(unittest.TestCase):
                 "go",
                 "dev:sync",
                 "base_fingerprint",
-            ),
-            "how-to/choose-license-policy.md": (
-                "NOASSERTION",
-                "LGPL",
-                "bun.lock",
-                "cargo deny --offline check bans sources",
-            ),
-            "reference/license-policy.md": (
-                "NOASSERTION",
-                "LGPL",
-                "bun.lock",
-                "cargo deny --offline check bans sources",
-                "core.license-policy",
             ),
         }
         for relative, needles in page_needles.items():
@@ -3000,7 +2864,6 @@ class DocumentationContentTest(unittest.TestCase):
             "LGPL",
             "bun.lock",
             "bun.lockb",
-            "fail-closed",
             "Diátaxis",
             "tutorials/",
             "how-to/",
@@ -3147,114 +3010,34 @@ class DocumentationContentTest(unittest.TestCase):
                 self.assertNotIn(stale, lowered, f"stale docs-site claim {stale!r} in {locale}")
         self.assertIn("rejected and not shipped", reference_en)
         self.assertIn("отклонены и не поставляются", reference_ru)
-        self.assertIn("no duplicate license inventory helper", reference_en)
-        self.assertIn("дублирующий помощник инвентаризации лицензий", reference_ru)
+        self.assertIn("No duplicate inventory helper", reference_en)
+        self.assertIn("Дублирующий инструмент инвентаризации", reference_ru)
         self.assertIn("non-blocking", reference_en.lower())
         self.assertIn("не блокирует", reference_ru.lower())
         self.assertIn("least privilege", how_to_en.lower())
         self.assertIn("минимальные разрешения", how_to_ru.lower())
 
-    def test_license_docs_match_generic_placeholders_and_pack_validation(self):
-        pages = (
-            "reference/config.md",
-            "reference/license-policy.md",
-            "how-to/manage-drift.md",
-            "how-to/choose-license-policy.md",
-        )
-        en_needles = (
-            "@@CONFIG:",
-            "copyright_holder",
-            "copyright_year",
-            "spdx",
-            "[license.policy]",
-            "packs/licenses/license_policy.py",
-            "pre-push",
-            "full",
-            "fail-closed",
-            "not during sync",
-            "does not validate",
-            "four-digit",
-            "non-scalar",
-        )
-        ru_needles = (
-            "@@CONFIG:",
-            "copyright_holder",
-            "copyright_year",
-            "spdx",
-            "[license.policy]",
-            "packs/licenses/license_policy.py",
-            "pre-push",
-            "full",
-            "fail-closed",
-            "не во время sync",
-            "не валидирует",
-            "четырёх",
-            "нескаляр",
-        )
-        en_stale = (
-            "non-empty single-line string",
-            "non-empty four-digit",
-            "fails validation before",
-            "fails before writes and name",
-            "invalid exception field",
-            "missing key",
-            "migration options",
-            "migration choices",
-            "malformed `[license.policy]`",
-        )
-        ru_stale = (
-            "непустая однострочная строка",
-            "строкой года из четырёх цифр",
-            "валит валидацию до записи",
-            "завершаются ошибкой до записи файлов и называют",
-            "неверное поле исключения",
-            "отсутствующий ключ",
-            "варианты миграции",
-            "некорректные переопределения/исключения",
-        )
-        for relative in pages:
-            en_text = read(EN / relative)
-            ru_text = read(RU / relative)
-            self.assertEqual(
-                fenced_blocks(en_text),
-                fenced_blocks(ru_text),
-                f"license docs fenced blocks differ for {relative}",
-            )
-            en_flat = flat(en_text)
-            ru_flat = flat(ru_text)
-            for needle in en_needles:
-                self.assertIn(needle, en_flat, f"{needle!r} missing from EN {relative}")
-            for needle in ru_needles:
-                self.assertIn(needle, ru_flat, f"{needle!r} missing from RU {relative}")
-            for stale in en_stale:
-                self.assertNotIn(stale, en_flat, f"stale claim {stale!r} in EN {relative}")
-            for stale in ru_stale:
-                self.assertNotIn(stale, ru_flat, f"stale claim {stale!r} in RU {relative}")
+    def test_license_docs_match_generic_placeholders(self):
+        template = read(ROOT / "packs/licenses/LICENSE.tmpl")
+        for field in ("copyright_holder", "copyright_year"):
+            self.assertIn(f"@@CONFIG:license.{field}@@", template)
+        for locale in (EN, RU):
+            config = read(locale / "reference/config.md")
+            example = tomllib.loads(find_block(config, "toml", "[devbase]", "[license]"))
+            self.assertIn("copyright_holder", example["license"])
+            self.assertIn("copyright_year", example["license"])
+            self.assertNotIn("spdx", example["license"])
+            self.assertNotIn("policy", example["license"])
+            self.assertIn("@@CONFIG:", config)
 
     def test_license_pack_cli_and_base_source_docs_match_actual_behavior(self):
-        usage = PACK_USAGE
         wrong_usage = "license_policy.py licenses [--project DIR] [--devbase DIR]"
-        for relative in (
-            "reference/cli.md",
-            "reference/license-policy.md",
-            "tutorials/getting-started.md",
-        ):
-            for locale in (EN, RU):
-                text = flat(read(locale / relative))
-                self.assertIn(usage, text, f"missing pack CLI usage in {locale}/{relative}")
-                self.assertIn("--policy PATH", text)
-                self.assertIn("license-policy.toml", text)
-                self.assertNotIn(wrong_usage, text)
-        for path in (
-            EN / "reference" / "cli.md",
-            EN / "reference" / "license-policy.md",
-        ):
-            self.assertIn("no `--devbase` option", flat(read(path)))
-        for path in (
-            RU / "reference" / "cli.md",
-            RU / "reference" / "license-policy.md",
-        ):
-            self.assertIn("нет опции `--devbase`", flat(read(path)))
+        usage = PACK_COMMAND.removesuffix("--project .") + "[--project DIR]"
+        for locale in (EN, RU):
+            for relative in ("reference/cli.md", "tutorials/getting-started.md"):
+                text = read(locale / relative)
+                self.assertIn(usage, text)
+                self.assertIn("dev:check-core-license-policy", text)
 
         manifest_en = flat(read(EN / "reference" / "manifest.md"))
         manifest_ru = flat(read(RU / "reference" / "manifest.md"))
@@ -3262,17 +3045,12 @@ class DocumentationContentTest(unittest.TestCase):
             for needle in (
                 "runtime_sha256",
                 "license_policy.py",
-                "license-policy.toml",
                 "packs/licenses/LICENSE.tmpl",
                 "LICENSE",
             ):
                 self.assertIn(needle, text)
-        self.assertIn("`license_policy.py` and `license-policy.toml`", manifest_en)
-        self.assertIn("`license_policy.py` и `license-policy.toml`", manifest_ru)
         self.assertIn("renders the root `LICENSE`", manifest_en)
         self.assertIn("рендерит корневое управляемое назначение `LICENSE`", manifest_ru)
-        self.assertNotIn("(`LICENSE.tmpl` and the standalone `license_policy.py` CLI)", manifest_en)
-        self.assertNotIn("(`LICENSE.tmpl` и standalone CLI `license_policy.py`)", manifest_ru)
 
         for relative in ("reference/manifest.md", "reference/cli.md"):
             en_text = flat(read(EN / relative))
@@ -3304,8 +3082,15 @@ class DocumentationContentTest(unittest.TestCase):
             for path in locale.rglob("*.md"):
                 if path.name == "baseline.md":
                     continue
-                text = flat(read(path))
+                source = read(path)
+                text = flat(source)
                 self.assertNotIn(wrong_usage, text, f"stale pack CLI usage in {path}")
+                for _, example in fenced_blocks(source):
+                    self.assertNotRegex(
+                        example,
+                        r"(?:license_policy[.]py|dev:check-core-license-policy).*--(?:policy|prepare|format|devbase)\b",
+                        f"retired audit syntax in {path}",
+                    )
                 self.assertNotIn("older/unknown", text, f"stale schema wording in {path}")
                 self.assertNotIn(
                     "более старые/неизвестные", text, f"stale schema wording in {path}"
@@ -3864,8 +3649,8 @@ class DocumentationContentTest(unittest.TestCase):
             "no `bun` pin",
             "Node LTS",
             "package-lock.json",
-            "NOASSERTION",
-            "LGPL",
+            "bun.lock",
+            "incomplete coverage",
             "permissive",
             "collision",
             "core.license-policy",
@@ -3906,7 +3691,9 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertNotIn(
                 removed, agents.lower(), f"removed expansion needle {removed} in AGENTS"
             )
-        self.assertIn("stay unsupported fail-closed", agents.lower())
+        self.assertIn("OSADL", agents)
+        self.assertIn("jq", agents)
+        self.assertIn("required_locks", agents)
         self.assertNotIn("docs/adoption.md", agents)
         self.assertNotIn("docs/baseline.md", agents)
         self.assertNotIn("docs/governance.md", agents)
@@ -3956,9 +3743,9 @@ class DocumentationContentTest(unittest.TestCase):
             "pre-push",
             "trivy",
             "0.77.0",
-            "unknown",
-            "bun.lock",
-            "bun.lockb",
+            "osadl",
+            "jq",
+            "dev:check-core-license-policy",
             "permissive",
             "[profile_checks]",
             "full",
@@ -4527,7 +4314,7 @@ class DocumentationContentTest(unittest.TestCase):
             "missing database is never a pass",
             "materializes no CI workflow",
             "integration boundary",
-            "remain authoritative and unchanged",
+            "advisory",
             "single scanner pin",
             "do not run license scans",
             "removes only that component's runtime task",
@@ -4544,9 +4331,9 @@ class DocumentationContentTest(unittest.TestCase):
             "никогда не является успехом",
             "не материализует CI workflow",
             "граница интеграции",
-            "остаются авторитетными и не меняются",
+            "без блокировок",
             "единственный пин сканера",
-            "не запускают сканирование лицензий",
+            "не сканируют лицензии",
             "задачу проверки",
             "новые пины не добавляются и не меняются",
         ):
@@ -4594,16 +4381,6 @@ class DocumentationContentTest(unittest.TestCase):
                 "core.license-policy",
                 "--scanners license",
                 "ci-pack",
-                "security.md",
-            ),
-            "reference/license-policy.md": (
-                "security.secrets",
-                "security.vulnerabilities",
-                "core.license-policy",
-                "packs/licenses/",
-                "--scanners license",
-                "0.77.0",
-                "--scanners vuln",
                 "security.md",
             ),
             "how-to/adopt-components.md": (
@@ -4916,11 +4693,11 @@ class DocumentedExampleTest(unittest.TestCase):
         command = [sys.executable, "-I", "-B", str(SCRIPT), *args, "--project", "."]
         return self.run_command(command, expect=expect)
 
-    def run_pack_cli(self, *args, expect=0):
+    def run_pack_cli(self, *args, expect=0, env=None):
         pack = self.runtime(self.project) / "packs/licenses/license_policy.py"
         self.assertTrue(pack.is_file(), "verified license pack CLI is missing")
         command = [sys.executable, "-I", "-B", str(pack), *args, "--project", "."]
-        return self.run_command(command, expect=expect)
+        return self.run_command(command, expect=expect, env=env)
 
     def runtime(self, project):
         state = project / ".devbase"
@@ -4936,11 +4713,16 @@ class DocumentedExampleTest(unittest.TestCase):
             / manifest["base_source"]["commit"]
             / manifest["runtime_sha256"]
         )
-        for name in ("license_policy.py", "license-policy.toml"):
-            self.assertEqual(
-                (runtime / "packs/licenses" / name).read_bytes(),
-                (ROOT / "packs/licenses" / name).read_bytes(),
-            )
+        pack = runtime / "packs/licenses"
+        self.assertEqual(
+            (pack / "license_policy.py").read_bytes(),
+            (ROOT / "packs/licenses/license_policy.py").read_bytes(),
+        )
+        self.assertEqual(
+            (pack / "matrixseqexpl.json.gz").read_bytes(),
+            (ROOT / "packs/licenses/matrixseqexpl.json.gz").read_bytes(),
+        )
+        self.assertFalse((pack / "license-policy.toml").exists())
         return runtime
 
     def selected_checks(self, project, manifest):
@@ -5145,7 +4927,8 @@ class DocumentedExampleTest(unittest.TestCase):
             self.assertNotIn(removed, "\n".join(commands.values()))
         self.run_task("dev:check-shell-shfmt", expect=1)
         lefthook_text = devbase.render_hooks(runtime, manifest["components"])
-        self.assertNotIn("name: license-policy", lefthook_text)
+        self.assertNotIn("license_policy.py", lefthook_text)
+        self.assertNotIn("license-policy", lefthook_text)
         self.assertNotIn("devbase.py licenses", lefthook_text)
         self.assertIn("secret-scan", lefthook_text)
         self.assertIn("gitleaks protect --staged --redact --no-banner", lefthook_text)
@@ -5190,19 +4973,25 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertEqual(tree_snapshot(self.project), synced_bytes, "task dev:check changed files")
         self.assertTrue(task_check.stdout.strip() or task_check.stderr.strip())
 
-        license_check = self.run_pack_cli("licenses")
+        license_check = self.run_pack_cli("licenses", env={**self.env, "PATH": ""})
+        self.assertIn("Trivy unavailable", license_check.stdout)
         self.assertEqual(tree_snapshot(self.project), synced_bytes, "licenses changed files")
-        self.assertIn("OK no dependency manifests found", license_check.stdout)
-        license_json = self.run_pack_cli("licenses", "--format", "json")
-        self.assertEqual(
-            json.loads(license_json.stdout),
-            {"schema_version": 1, "ok": True, "no_manifest": True, "findings": []},
-        )
+        for args in (
+            ("--prepare",),
+            ("--policy", "table.toml"),
+            ("--format", "json"),
+            ("--devbase", "."),
+        ):
+            rejected = self.run_pack_cli("licenses", *args, expect=1)
+            self.assertIn("unrecognized arguments", rejected.stderr)
         task_license = self.run_task("dev:check-core-license-policy")
         self.assertEqual(
             tree_snapshot(self.project), synced_bytes, "license policy task changed files"
         )
-        self.assertIn("OK no dependency manifests found", task_license.stdout)
+        for result in (license_check, task_license):
+            self.assertIn("DevBase license audit (advisory)", result.stdout)
+            self.assertIn("WARNING: no package evidence", result.stdout)
+            self.assertIn("Coverage: incomplete", result.stdout)
 
         measure = self.run_project_cli("measure")
         self.assertEqual(tree_snapshot(self.project), synced_bytes, "measure changed files")
@@ -5291,6 +5080,9 @@ class DocumentedExampleTest(unittest.TestCase):
         )
         self.assertNotIn("core.license", manifest.get("components", []))
         self.assertNotIn("LICENSE", manifest_destinations(manifest))
+        self.assertIn("core.license-policy", manifest["components"])
+        audit = self.run_task("dev:check-core-license-policy")
+        self.assertIn("missing or ambiguous project grant", audit.stdout)
         self.assertEqual((self.project / "LICENSE").read_text(encoding="utf-8"), custom_license)
 
         (self.project / ".devbase" / "config.toml").write_text(self.config_toml, encoding="utf-8")
@@ -5456,7 +5248,7 @@ class DocumentedExampleTest(unittest.TestCase):
         for relative in (
             "stacks/python/checks.toml",
             "core/tools.toml",
-            "packs/licenses/license-policy.toml",
+            "packs/licenses/license_policy.py",
         ):
             target = source_copy / relative
             target.write_text(
@@ -5632,7 +5424,8 @@ class DocumentedExampleTest(unittest.TestCase):
             },
         )
         lefthook_text = devbase.render_hooks(self.runtime(single), manifest["components"])
-        self.assertNotIn("name: license-policy", lefthook_text)
+        self.assertNotIn("license_policy.py", lefthook_text)
+        self.assertNotIn("license-policy", lefthook_text)
         self.assertNotIn("devbase.py licenses", lefthook_text)
         self.assertIn("ryl", lefthook_text)
         self.assertNotIn("yamllint", lefthook_text)
