@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
 ### Security
 
 - **Breaking**. On POSIX, [repeat setup](../docs/en/how-to/update-base.md) to stop commits

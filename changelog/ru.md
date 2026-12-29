@@ -11,6 +11,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
 ### Security
 
 - **Несовместимое изменение**. На POSIX [повторите setup](../docs/ru/how-to/update-base.md),
