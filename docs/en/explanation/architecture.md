@@ -2,6 +2,49 @@
 
 **Language:** English | [Русский](../../ru/explanation/architecture.md)
 
+## Product charter
+
+DevBase is a library of project templates and reusable engineering components. Improve a practice once in
+DevBase and each project can pick it up on its next explicit update. The examples below describe the target
+for future changes. They grant no permission to update a pinned project or bypass its checks.
+
+### What a project can choose
+
+The target has no mandatory bundle. A project adds a Task include and uses its tasks to install and update
+a preset, a list of components or a combination of both. Prefer native includes where available.
+
+- A project that wants only Ruff settings and a pre-commit hook needs Ruff, Git and a hook runner such as
+  Lefthook. It can leave out CI, license scanning and any prescribed check tiers.
+- A project can start with the Python preset, add a shell formatter and exclude pytest. An explicit update
+  uses the preset from the chosen revision, keeps the formatter and honors the exclusion.
+- If that preset gains a linter, the update lists and includes it by default. Projects that exclude it or
+  select only individual components do not inherit it. Running checks never advances the revision.
+
+### How local settings survive an update
+
+The project owns editable configuration. Before writing, list new paths and protect staged, unstaged,
+untracked and ignored work. A missing file may reflect a deliberate deletion. Keep unrelated files intact.
+
+Suppose the Ruff template set `line-length = 100` and the project committed `120`. The next template changes
+`target-version` from `py312` to `py313`. A maintainer or agent compares the two templates alongside
+`git diff` and the new paths, keeps `120` and checks compatibility with Python 3.13 before accepting the update.
+Repeating the same update leaves the result intact. A local difference alone is valid. Required checks and
+integrity checks on executable inputs still apply.
+
+### When to add custom logic
+
+Use Task, Lefthook, CI and the selected tools directly. If Task already runs a formatter with all required
+checks, another dispatcher or installer CLI adds no value. If a missing remote hook configuration silently
+skips a required job, reproduce that failure and show why the native tools miss it. A small presence check
+can qualify if it catches the missing file and lets the job run when present. Leave scheduling to Lefthook.
+Agent coordination and general skill distribution belong in Skills.
+
+## Current behavior
+
+Check `base_source.commit` in the project's `.devbase/manifest.json` for the synced revision. For example,
+a project pinned to DevBase 0.2.0 still inherits `core`. Editing a managed `ruff.toml` can fail
+`task --offline dev:check` and block setup. The current update command is `task dev:sync`.
+
 DevBase is a thin, spec-driven shared development layer, not an orchestrator. Consumers add remote GitHub Taskfile and
 lefthook includes and run `task dev:setup`. That task fetches the selected ref temporarily. No local DevBase checkout,
 symlink or `source` path is required.

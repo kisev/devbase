@@ -43,49 +43,40 @@ components; components MUST be individually selectable/excludable and unselected
 
 ### Requirement: actionlint and zizmor are mandatory selected-component checks
 
-`stacks/ci/checks.toml` MUST declare `actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`) for `ci.actionlint`
-and `zizmor` (`zizmor --offline --format plain --no-progress --color never .github/workflows`) for `ci.zizmor`, both in
-`fast`/`full` tiers, rendered as `dev:check-ci-actionlint` and `dev:check-ci-zizmor`. Selected checks MUST map via
-`[profile_checks]` to tasks in `full`; bootstrap gates and dogfooding MUST place both in `fast` and `full`. `ghalint`
-MUST NOT replace either.
+`stacks/ci/checks.toml` MUST expose `dev:check-ci-actionlint` and `dev:check-ci-zizmor` in fast and full
+via runtime dispatch. Each selected check MUST have a mapping in full. Bootstrap and DevBase MUST include
+both in fast and full. `ghalint` MUST NOT replace either.
 
 #### Scenario: Selected CI checks render exact tasks and tiers
 
-- **WHEN** a project selects `ci` and runs `dev:sync`
-- **THEN** `.devbase/taskfile.yml` contains `dev:check-ci-actionlint` and `dev:check-ci-zizmor` with the exact commands
-  and both checks declare `fast` and `full` tiers
+- **WHEN** CI is selected
+- **THEN** runtime tasks invoke `actionlint -no-color -shellcheck= -pyflakes=` and
+  `zizmor --offline --format plain --no-progress --color never .github/workflows` in fast and full
 
 #### Scenario: Missing check mapping or full-tier removal is rejected
 
-- **WHEN** a project omits `ci.actionlint` or `ci.zizmor` from `[profile_checks]` or removes
-  `dev:check-ci-actionlint` or `dev:check-ci-zizmor` from `full`
-- **THEN** gate validation exits non-zero and names the missing CI check and `full`
+- **WHEN** either selected CI mapping or its full task is omitted
+- **THEN** validation fails naming the check and full requirement
 
 #### Scenario: Generic validation enforces mapping and full membership only
 
-- **WHEN** generic gate validation checks a selected CI check's `[profile_checks]` mapping and declared tiers
-- **THEN** an absent mapping or mapped task missing from `full` fails naming the check, while membership in every
-  declared non-full tier such as `fast` is not required to be enforced generically
+- **WHEN** a project overrides non-full tiers
+- **THEN** generic validation still enforces the mapping and full membership
 
 #### Scenario: Generated and dogfooded gates map CI tasks in fast and full
 
-- **WHEN** DevBase dogfooding `.devbase/gates.toml` and the generated bootstrap gates templates that select `ci` are
-  inspected
-- **THEN** both `dev:check-ci-actionlint` and `dev:check-ci-zizmor` appear in `required`, `fast` and `full`, and
-  `[profile_checks]` maps `ci.actionlint` and `ci.zizmor` to them
+- **WHEN** generated and self-hosted gates are inspected
+- **THEN** both tasks appear in required, fast and full with matching profile mappings
 
 #### Scenario: ghalint cannot replace mandatory workflow gates
 
-- **WHEN** CI checks, hooks, pins and gates are inspected
-- **THEN** no `ghalint` pin, component, check, task or workflow job exists, and documentation describes `ghalint` only
-  as optional guidance that does not replace `actionlint` or `zizmor`
+- **WHEN** the gate implementation is inspected
+- **THEN** `ghalint` remains optional guidance without a pin, component, task, check, hook or job
 
 #### Scenario: actionlint and zizmor invoke deterministically offline
 
-- **WHEN** the generated CI check commands are executed
-- **THEN** `actionlint` is invoked without a directory argument and with `-no-color -shellcheck= -pyflakes=`, `zizmor`
-  is invoked with `--offline --format plain --no-progress --color never .github/workflows`, and both fail closed on
-  findings or missing workflow directories
+- **WHEN** workflow tools encounter findings or missing workflow directories
+- **THEN** both fail closed with the declared offline commands
 
 ### Requirement: CI tool pins use explicit permissive backends
 
@@ -108,27 +99,24 @@ added. Clean installation and binary starts MUST be verified and recorded in bot
 
 ### Requirement: CI hooks are deterministic file-scoped and offline
 
-Selected CI components MUST expand only `templates/hooks/ci.actionlint.yml` and `templates/hooks/ci.zizmor.yml`.
-`ci.actionlint.yml` MUST scope staged `.github/workflows/*.{yml,yaml}` files to
-`actionlint -no-color -shellcheck= -pyflakes= {staged_files}`; `ci.zizmor.yml` MUST scope staged workflow YAML and
-`.github/actions/*/action.yml` to `zizmor --offline --format plain --no-progress --color never {staged_files}`. Snippets
-MUST NOT access the network or invoke generative LLM/OCR review.
+Selected CI hooks MUST expand only the corresponding `templates/hooks/ci.actionlint.yml` and
+`templates/hooks/ci.zizmor.yml` snippets from the verified runtime. They MUST stay staged and offline.
 
 #### Scenario: Staged workflow files trigger scoped CI hooks
 
-- **WHEN** a project selects `ci.actionlint` and `ci.zizmor` and stages workflow/action YAML files
-- **THEN** the rendered lefthook contains file-scoped `actionlint` and `zizmor-workflows`/`zizmor-actions` jobs that
-  pass only staged files and do not run on unrelated staged files
+- **WHEN** workflow YAML or `.github/actions/*/action.yml` is staged
+- **THEN** `actionlint -no-color -shellcheck= -pyflakes=` receives only staged workflow YAML and
+  `zizmor --offline --format plain --no-progress --color never` receives matching staged workflows and actions
 
 #### Scenario: Hooks contain no network or generative review
 
-- **WHEN** CI hook snippets are inspected
-- **THEN** they contain no remote includes, no network-fetch command and no LLM/OCR/generative review command
+- **WHEN** CI snippets are inspected
+- **THEN** they contain no remote acquisition or generative review
 
 #### Scenario: Unselected CI components add no hook jobs
 
-- **WHEN** `ci.actionlint` or `ci.zizmor` is not selected or is excluded
-- **THEN** its hook jobs are absent from `.devbase/lefthook.yml`
+- **WHEN** a CI component is unselected
+- **THEN** its jobs are absent from the resolved configuration
 
 ### Requirement: ci.github materializes managed reusable workflows and setup action
 
@@ -184,43 +172,35 @@ local `full`.
 
 ### Requirement: Composite setup checks out the exact public base_source commit
 
-The composite setup action MUST resolve the manifest's `base_source.url` as public HTTPS
-`https://github.com/kisev/devbase.git` without a token or credentials, validate a full 40- or 64-character lowercase
-`base_source.commit`, check out exactly that commit into a cache/temp directory keyed by URL and commit, verify the
-checked-out commit, and pass `--devbase <checkout>` to `dev:check` and `dev:sync`. Malformed or legacy provenance MUST fail
-closed, and engine/hooks MUST NOT fetch.
+The composite action MUST validate canonical public HTTPS `https://github.com/kisev/devbase.git` and the
+full lower-case 40/64-character commit, acquire a clean exact checkout without credentials and verify its
+revision. Engine and Task include MUST come from that checkout. Setup MUST bind pinned check and sync
+with `--devbase <checkout>` and fail closed on invalid provenance.
 
 #### Scenario: Setup checks out exact commit into keyed cache
 
-- **WHEN** CI setup runs with a `schema_version = 3` manifest containing valid `base_source`
-- **THEN** it validates the canonical public HTTPS URL and full commit without a token, checks out that exact commit
-  into a cache/temp directory keyed by URL and commit, verifies `HEAD` equals the commit, and invokes check/sync with
-  `--devbase <checkout>`
+- **WHEN** schema 3 provenance and runtime evidence are valid
+- **THEN** setup verifies the checkout in a temporary location keyed by URL and commit before execution
 
 #### Scenario: Bad or legacy provenance fails closed before writes
 
-- **WHEN** the manifest is missing, uses legacy `schema_version = 1` or `2`, lacks `base_source`, has a non-canonical or
-  credential-bearing URL, or has a non-full/uppercase commit
-- **THEN** setup exits non-zero with an actionable message before fetching, syncing or writing project files
+- **WHEN** the manifest is missing, outdated, malformed or contains an unsafe URL or commit
+- **THEN** setup fails before fetching or writing project files
 
 #### Scenario: Pinned CI sync is clean no-op or fails closed
 
-- **WHEN** setup invokes pinned `dev:sync --devbase <checkout>` with matching commit/fingerprint and no planned changes,
-  or with a commit/fingerprint mismatch or any planned file/manifest change
-- **THEN** the matching clean state prints `No changes`, while any mismatch or drift fails closed before writes and
-  requires the explicit reviewed update flow instead of auto-sync
+- **WHEN** pinned sync runs
+- **THEN** only matching commit, fingerprints and zero changes yield `No changes`, otherwise it fails before writes
 
 #### Scenario: Commit verification and checkout reuse are strict
 
-- **WHEN** an existing cache/temp checkout does not match the recorded commit or the fetch checks out a different commit
-- **THEN** setup re-creates the checkout or fails closed on verification error and never falls back to a branch, tag or
-  `main`
+- **WHEN** an existing checkout is dirty at the correct HEAD or the wrong revision is obtained
+- **THEN** setup gets a fresh verified checkout or fails without falling back to a named ref
 
 #### Scenario: Hooks and engine stay offline
 
-- **WHEN** pre-commit/pre-push hooks or `check`/`sync`/`gates`/`measure` run
-- **THEN** they perform no network fetch of base source or configuration, and an offline manifest-only check remains
-  rejected
+- **WHEN** hooks, check, sync, gates or measurement execute
+- **THEN** they use local verified source inputs without network acquisition or manifest-only verification
 
 ### Requirement: Security workflow consumes optional security tasks with explicit offline boundary
 
@@ -388,3 +368,13 @@ It MUST verify `HEAD` before exporting `DEVBASE_SOURCE` and preserve pinned chec
 
 - **WHEN** the fetched checkout differs from the manifest commit
 - **THEN** setup fails before exporting the source and never retries a moving ref
+
+### Requirement: Security workflow verifies executable check selection
+
+The security workflow MUST verify both effective security components and their executable check keys
+against the validated runtime before online provisioning. Missing or excluded checks MUST fail closed.
+
+#### Scenario: Thin consumer runs security
+
+- **WHEN** both security components are selected at the synced revision
+- **THEN** the workflow verifies selection without a generated project Taskfile and runs both existing checks

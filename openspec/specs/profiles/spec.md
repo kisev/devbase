@@ -79,38 +79,39 @@ deviation MUST be recorded in the project's OpenSpec change.
 
 ### Requirement: Profiles define executable check contracts
 
-Each profile MUST declare its required checks, how they execute and their verification tiers. Every required profile
-check MUST be mapped to a tier and to `full`; configuration-only adoption that never invokes a selected tool is not a
-valid gate. `core.license` is artifact-only with no check, while `core.license-policy` declares check `license-policy`
-in `pre-push`/`full` only with the synced pack CLI.
+Each profile MUST declare required executable checks and tiers. Every selected check MUST map to a task
+in `full`. Runtime dispatch MUST resolve only selected check names and propagate failures. `core.license`
+is artifact-only. `core.license-policy` MUST run the verified standalone pack only in pre-push and full.
 
 #### Scenario: Python profile includes its declared checks
 
-- **WHEN** a project selects the Python profile and it declares lint, format and type checks
-- **THEN** the generated gate mapping contains executable invocations for each declared check, and `full` runs all of
-  them
+- **WHEN** Python declares lint, format and type checks
+- **THEN** the mapping invokes each check in full
 
 #### Scenario: Rust profile cannot omit clippy
 
-- **WHEN** a Rust profile declares lint coverage
-- **THEN** the generated gate mapping includes a clippy invocation rather than only rustfmt configuration
+- **WHEN** Rust declares lint coverage
+- **THEN** the mapping invokes clippy alongside formatting
 
 #### Scenario: License policy check contract is pre-push/full only
 
-- **WHEN** `core.license-policy` is selected and sync renders its check contract
-- **THEN** generated task `dev:check-core-license-policy` runs the synced pack CLI in `pre-push` and `full`, is absent
-  from `fast`, and has no staged hook job
+- **WHEN** license policy is selected
+- **THEN** `dev:check-core-license-policy` runs in pre-push and full without fast or staged hooks
 
 #### Scenario: Core license check contract declares exact command and tiers
 
-- **WHEN** `stacks/core/checks.toml` and generated tasks are inspected with `core.license-policy` selected
-- **THEN** `license-policy` declares tiers `["pre-push", "full"]` only and command
-  `python3 .devbase/packs/licenses/license_policy.py licenses --project .`, while `core.license` has no check
+- **WHEN** the core check contract is resolved
+- **THEN** the verified pack CLI receives `licenses --project .` in pre-push and full and `core.license` has no check
 
 #### Scenario: Profile check missing from full is rejected
 
-- **WHEN** a project mapping omits a required check supplied by a selected profile or component
-- **THEN** gate validation fails and names the missing profile or component check
+- **WHEN** a selected mapping or full entry is missing
+- **THEN** validation fails naming the check
+
+#### Scenario: Invalid request
+
+- **WHEN** a caller directly requests an unknown or unselected check
+- **THEN** dispatch fails without invoking a tool or treating a missing check as success
 
 ### Requirement: Toolchain pins are installable and comparable
 
@@ -128,6 +129,22 @@ silently rewriting it.
 
 - **WHEN** a project pins a tool version different from the canonical DevBase version
 - **THEN** `dev:check` reports the tool name, project version and canonical version, and writes no files
+
+#### Scenario: Exact string and table pins are compared identically
+
+- **WHEN** one project pins a tool as a string and another pins the same tool in a table with one exact `version` string
+  consisting of three dot-separated ASCII numeric components, including calendar-like versions and backend-qualified
+  keys
+- **THEN** both comparisons report the same `TOOL_DRIFT` warning when the versions differ, report no drift warning when
+  they match, exit with the normal check status and do not rewrite `mise.toml`
+
+#### Scenario: Ambiguous pin form is distinguished from a match
+
+- **WHEN** a project has an ambiguous or non-comparable string or table pin for a canonical tool, such as a version
+  range, `latest`, an incomplete version, an empty or multiline string, non-ASCII digits, a list of versions or a table
+  without one exact string version
+- **THEN** `dev:check` reports a separate `TOOL_AMBIGUOUS` warning naming the tool without echoing the pin value, does
+  not report `TOOL_DRIFT` for that tool, exits with the normal check status and does not rewrite `mise.toml`
 
 ### Requirement: Expanded stack presets are additive selected-component profiles
 

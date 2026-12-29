@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - A reviewed standalone standard-library `scripts/diagnose.py` can inspect known 0.2.0 project files before Task and
@@ -18,9 +20,14 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   automatically trusted; it is not auto-installed, does not prove full hook compatibility, perform repairs or provide
   OS isolation. See the [diagnose guide](../docs/en/how-to/diagnose.md) and
   [diagnostics reference](../docs/en/reference/diagnostics.md).
+- The [architecture guide](../docs/en/explanation/architecture.md) now distinguishes the current rules for managed
+  files and mandatory `core` from the proposed changes to component selection and local configuration.
 
 ### Changed
 
+- **Breaking:** When adopting or updating from a branch or tag, review the Task include checksum and supply
+  the full `--target-commit`. Without it, an existing project keeps its locked commit and a fresh setup stops.
+  Raw SHA includes require a matching Lefthook ref. See the [upgrade steps](../docs/en/how-to/update-base.md).
 - Runtime setup reuses valid cached records unchanged and serializes same-key publishers with a ten-second bounded lock.
   It strictly inventories records, repairs missing expected files/directories, and preserves unknown or unsafe damaged
   records without automatic cleanup. Replacing an
@@ -32,10 +39,6 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Fixed
 
-- Remote updates now bind one reviewed root include digest and exact target commit before launching candidate
-  code or writing files. Moving refs require an explicit target commit, raw SHA mode requires matching Lefthook ref,
-  old cached loaders are refused with migration guidance, and locked checks/setup restore/pinned CI no-op behavior
-  stay separate. See the [update guide](../docs/en/how-to/update-base.md).
 - Active stock Git hook migration now verifies separate backups of each old wrapper's bytes and mode and atomically
   replaces one tested Linux x86-64 path at a time after explicit maintenance-window confirmation, accepting only exact
   stock bytes with the independently verified pinned Lefthook 2.3.3 binary path, owner-only write modes and a hooks

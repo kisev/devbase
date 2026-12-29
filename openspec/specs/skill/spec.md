@@ -308,3 +308,34 @@ unchanged.
   change
 - **THEN** no profile/component/catalog/tool-pin addition is made for the skill, all existing required checks and
   `full` remain mapped, and the license pack and base-source contracts remain unchanged
+
+### Requirement: Agents reuse current verification evidence
+
+The skill MUST distinguish targeted iteration, mandatory final gates and diagnostic measurement.
+
+#### Scenario: Review of unchanged inputs
+
+- **WHEN** authoritative final results exist for the same synced revision, tree and environment
+- **THEN** agents cite them during review and rerun affected checks when evidence becomes stale
+
+### Requirement: Existing consumer update workflow
+
+The official skill MUST describe a permission-bound update from the recorded revision to a reviewed
+sync target and distinguish focused checks from final acceptance.
+
+#### Scenario: Coordinated update
+
+- **WHEN** updating an existing consumer
+- **THEN** verify both sources, shared worktrees, sync and setup, reproduce regressions, run required
+  gates once on final inputs and report centralized fixes and agent costs without line counts
+
+### Requirement: Independent evidence precedes pin promotion
+
+The skill MUST require independent regression results and authorization before
+advancing the live manifest or CI pins. It MUST explain physical links, stock
+template variants, safe WIP transfer and writable ignored paths.
+
+#### Scenario: Pending regression
+
+- **WHEN** any owner has an unresolved result despite a successful dry run
+- **THEN** the update stays in an independent clone and live pins remain frozen

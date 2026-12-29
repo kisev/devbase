@@ -244,3 +244,153 @@ durations for clean install/binary starts of new tools, stack checks, sync/check
 - **THEN** the advisory `openspec-verify-change` (`opsx verify`) result is recorded and CRITICAL findings are fixed;
   `task full` and `openspec validate --all` remain required and commit/archive still requires explicit operator
   approval
+
+### Requirement: Shell format checks share tracked file selection
+
+With `shell.shfmt` selected, `dev:check-shell-shfmt` in `fast` and `full` MUST check existing
+regular tracked `.sh` working copies once each. Both tree and staged checks MUST exclude
+`.git`, `.agents` and `.devbase` directories and honor `overrides.exclude` plus
+`overrides.paths.shfmt`. Explicit paths MUST only narrow the selection. Empty selections
+MUST pass without invoking shfmt. Git, configuration and tool failures MUST block the check.
+
+#### Scenario: Installation and explicit paths
+
+- **WHEN** `root.sh`, `a/b/c/two words.sh` and `vendor/tool.sh` are tracked with `vendor/**`
+  excluded and untracked scripts appear in `.venv` and `node_modules`
+- **THEN** only the first two scripts are checked, including when all paths are explicitly
+  supplied with duplicates
+
+#### Scenario: Project indentation
+
+- **WHEN** a consumer excludes `core.editorconfig`, uses four spaces in `.editorconfig`
+  and syncs twice at the same base revision
+- **THEN** the config bytes survive, the second sync makes no changes and two-space
+  indentation in a tracked conditional fails
+
+### Requirement: Shell hooks check staged script content
+
+The generated and remote hooks MUST work offline with both default and `doublestar` matchers,
+preserve the active index and check only added, changed or renamed eligible staged scripts
+using their indexed bytes. Unselected components MUST skip the formatter.
+
+#### Scenario: Partial staging in an alternate index
+
+- **WHEN** `a/b/c/two words.sh` is malformed only in the alternate index
+- **THEN** the hook fails even with a clean working copy and leaves both copies intact
+- **AND** the reverse case passes the hook and fails the tree check
+
+#### Scenario: Excluded changes only
+
+- **WHEN** staged paths contain only deletions, symlinks, excluded scripts and unrelated files
+- **THEN** neither hook invokes shfmt
+
+### Requirement: Tombi respects native per-check overrides
+
+Selected `docs.tombi` MUST retain both offline lint and format checks in fast and full. Tree and staged
+checks MUST honor native `[[overrides]]` and `[files]` exclusions in project-owned `tombi.toml`.
+Local and remote consumers MUST check each matching root and nested staged file once with either matcher.
+
+#### Scenario: Preserve vendored formatting
+
+- **WHEN** formatting is disabled for `vendor/**/pyproject.toml` and a matching file violates lint
+- **THEN** lint fails and format passes in both scopes without writes
+
+#### Scenario: Reverse the selection and mix files
+
+- **WHEN** a root file disables only lint and a commonly excluded file is staged with it
+- **THEN** the root file still fails formatting and the excluded path fails neither check
+
+#### Scenario: Remote advances before resync
+
+- **WHEN** the remote advances after setup with `doublestar` enabled
+- **THEN** the locked jobs handle nested paths with spaces offline and only valid deselection skips them
+
+### Requirement: Optional offline uv schema validation
+
+`overrides.tombi_uv` MUST accept only unique exact project-relative `pyproject.toml`
+paths with `docs.tombi` selected. Ordinary lint and format MUST retain their coverage.
+After successful lint the tree check and staged lint job MUST run at most one extra offline
+Tombi batch over selected working copies, respecting native file and lint exclusions.
+Absent or empty opt-in and empty staged intersections MUST add no invocation.
+
+#### Scenario: Explicit scope and filters
+
+- **WHEN** a root file and a nested path with spaces are opted in and format alone is disabled
+- **THEN** a string `tool.uv.package` fails and a Boolean passes regardless of cache state
+- **AND** files excluded from lint remain outside the extra validation
+
+#### Scenario: Partial stage
+
+- **WHEN** only the nested file is staged and its working copy differs from the index
+- **THEN** the staged job validates that working copy and ignores the unstaged root file
+
+### Requirement: Verified uv schema input
+
+The synced runtime MUST bind the original uv 0.14.0 schema, MIT notice and provenance to
+the DevBase revision and tool pin. Missing or corrupt evidence, unsafe paths and conflicting
+directives MUST fail closed without fetching replacements.
+
+#### Scenario: Broken evidence
+
+- **WHEN** the verified schema is removed or altered after sync
+- **THEN** offline validation fails even with a populated user cache
+
+#### Scenario: Conflicting schema
+
+- **WHEN** a selected file redirects validation to a permissive schema
+- **THEN** the check fails without accepting that schema as evidence
+
+### Requirement: Staged path readers see indexed content
+
+After sync from `d3c67ea` to this revision, native staged path readers MUST see
+the active index's regular file bytes and executable modes at their original relative
+paths. This supersedes the earlier working-copy rule for staged Tombi including
+`overrides.tombi_uv`. Tree jobs MUST retain working-copy semantics and native filters.
+
+#### Scenario: Split edits
+
+- **WHEN** a nested opted-in pyproject, TOML formatting, YAML or a project reader sees
+  invalid staged input and a valid working copy
+- **THEN** the commit fails
+- **AND** reversing the inputs passes the staged check while tree checks still see the edits
+
+### Requirement: Go formatting check propagates gofmt failures
+
+The generated `go.fmt` check MUST execute `files=$(gofmt -l .) && test -z "$files"` without redirecting stderr into
+stdout. It MUST succeed only when `gofmt -l .` exits zero and prints no unformatted file names. A non-zero `gofmt`
+status MUST fail the check with its diagnostic on stderr, and a non-empty formatted-file list at exit zero MUST fail the
+check.
+
+#### Scenario: Formatted sources pass
+
+- **WHEN** `gofmt -l .` exits zero with empty stdout and the generated `dev:check-go-gofmt` task runs through native
+  Task
+- **THEN** the task exits zero and reports no formatting failure
+
+#### Scenario: Unformatted sources fail
+
+- **WHEN** `gofmt -l .` exits zero and lists an unformatted Go file on stdout
+- **THEN** the task exits non-zero
+
+#### Scenario: Syntax error preserves failure and stderr
+
+- **WHEN** `gofmt -l .` exits with status 2, writes a syntax diagnostic to stderr and leaves stdout empty
+- **THEN** the task exits non-zero with the `gofmt` status and the diagnostic remains visible on stderr
+
+#### Scenario: Missing gofmt preserves failure and stderr
+
+- **WHEN** `gofmt` is absent from the task environment so the shell reports command not found on stderr with empty
+  stdout
+- **THEN** the task exits non-zero and the command-not-found diagnostic remains visible on stderr
+
+#### Scenario: Tiers preserve gofmt failures in a synthetic consumer
+
+- **WHEN** a synthetic project maps `go.gofmt` to `dev:check-go-gofmt` in `fast` and `full` and runs those tiers for
+  each of the four cases
+- **THEN** only the formatted case passes and every failing case exits non-zero with its stderr diagnostic preserved
+
+#### Scenario: Standard Go hook remains unchanged
+
+- **WHEN** the change is inspected for hook behavior
+- **THEN** `templates/hooks/go.fmt.yml` still runs on staged `*.go` files with its existing status-preserving command
+  and is not modified

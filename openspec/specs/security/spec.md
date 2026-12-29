@@ -35,54 +35,44 @@ the `security` preset MUST equal selecting both components explicitly.
 
 ### Requirement: Secret scanning uses pinned gitleaks with redaction in full tier
 
-`security.secrets` MUST declare check id `secrets` with tool `gitleaks`, command
-`gitleaks dir . --redact --no-banner --exit-code 1`, tiers `["full"]` only, and generated task
-`dev:check-security-secrets`. It MUST reuse `gitleaks = "8.30.1"` without adding a pin or duplicate hook.
+`security.secrets` MUST expose `dev:check-security-secrets` in full only, invoking
+`gitleaks dir . --redact --no-banner --exit-code 1` with Gitleaks `8.30.1`.
 
 #### Scenario: Gitleaks task contract and gate mapping
 
-- **WHEN** a project selects `security.secrets` and runs sync
-- **THEN** `.devbase/taskfile.yml` contains `dev:check-security-secrets` invoking the exact redacted command, and
-  `[profile_checks]` maps `"security.secrets"` to `dev:check-security-secrets` with that task present in `full`
+- **WHEN** the component is selected and synced
+- **THEN** the runtime resolves its mapped task in full to the exact redacted command
 
 #### Scenario: Secret check stays out of fast, pre-push and hooks
 
-- **WHEN** generated tasks and `.devbase/lefthook.yml` are inspected for a project selecting `security`
-- **THEN** `dev:check-security-secrets` appears only in `full` (not `fast` or `pre-push`), no `security.secrets` hook
-  snippet exists, and the existing `core.lefthook` staged `secret-scan` hook remains the only secret hook
+- **WHEN** security is selected
+- **THEN** no fast, pre-push or staged security job appears and core retains the sole staged secret scan
 
 #### Scenario: Redaction is mandatory and fixtures contain no secrets
 
-- **WHEN** the security check is exercised with a fake gitleaks binary on a finding and tests/docs are inspected
-- **THEN** the command arguments include `--redact`, `--no-banner` and `--exit-code 1`, findings fail non-zero, raw
-  secret values are not echoed, and fixtures/docs contain no secret material
+- **WHEN** a fake binary reports findings
+- **THEN** the redacted check fails without printing sensitive values or requiring secret material in fixtures or docs
 
 ### Requirement: Vulnerability scanning uses pinned Trivy offline in full tier
 
-`security.vulnerabilities` MUST declare check id `vulnerabilities` with tool `trivy`, command
-`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`,
-tiers `["full"]` only, and generated task `dev:check-security-vulnerabilities`. It MUST reuse `trivy = "0.77.0"`.
+`security.vulnerabilities` MUST expose `dev:check-security-vulnerabilities` in full only with Trivy `0.77.0`:
+`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`.
 
 #### Scenario: Trivy task contract, tiers and gate mapping
 
-- **WHEN** a project selects `security.vulnerabilities` and runs sync
-- **THEN** `.devbase/taskfile.yml` contains `dev:check-security-vulnerabilities` with the exact offline command,
-  `[profile_checks]` maps `"security.vulnerabilities"` to that task in `full`, and the check is absent from
-  `fast`/`pre-push` and has no hook
+- **WHEN** the component is selected and synced
+- **THEN** the runtime resolves its mapped task to the exact offline command in full only without a hook
 
 #### Scenario: Missing offline database fails closed
 
-- **WHEN** the check runs with the exact offline command and the Trivy vulnerability database/cache is missing or
-  unavailable
-- **THEN** the check exits non-zero with a database/cache error and is never reported as a clean scan; the check does
-  not download a database, and a cached-database fixture passes only when the simulated cache is present
+- **WHEN** Trivy lacks the required local database
+- **THEN** the check fails with a cache error without downloading anything and a provisioned fixture can pass
 
 #### Scenario: Offline prerequisite and provisioning are documented
 
-- **WHEN** a reader consults either security reference page
-- **THEN** both locales document the pre-populated Trivy cache prerequisite (for example `TRIVY_CACHE_DIR` with
-  `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` in a separate online setup step), fail-closed
-  missing-DB behavior, offline flags and that no hook or unit fixture fetches the database
+- **WHEN** either security reference is read
+- **THEN** it covers separate online provisioning, `TRIVY_CACHE_DIR`, offline flags and failure on missing data
+- **AND** neither hooks nor unit fixtures fetch a database
 
 ### Requirement: Security checks preserve license policy and gate integrity
 
