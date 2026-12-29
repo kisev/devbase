@@ -18,7 +18,8 @@ vars:
       project_owned_configs: [tombi.toml]
 ```
 
-`core` is implicit. This example adds Python and Tombi, keeps the project license and skips
+Replace the tutorial's `DEVBASE_PRESETS` with `DEVBASE_PROFILES`, which implies `core`.
+This example adds Python and Tombi, keeps the project license and skips
 DevBase tiers. Run the project's own tests separately. Excluding `python.pytest` removes only the
 shared pytest command. The Ruff path filter affects the offered defaults.
 Both Tombi checks use your original rules, including `[[overrides]]` and `[files]`.

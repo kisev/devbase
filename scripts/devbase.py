@@ -358,7 +358,10 @@ def _normalize_config(raw: Any) -> dict[str, Any]:
     if not isinstance(devbase, dict):
         raise DevbaseError("[devbase] table is required")
 
-    profiles = _str_list(devbase.get("profiles", ["core"]), "devbase.profiles")
+    if "profiles" in devbase and "presets" in devbase:
+        raise DevbaseError("choose either DEVBASE_PROFILES or DEVBASE_PRESETS")
+    selector = "presets" if "presets" in devbase else "profiles"
+    profiles = _str_list(devbase.get(selector, [CORE_PROFILE]), f"devbase.{selector}")
     components = _str_list(devbase.get("components", []), "devbase.components")
     exclude_components = _str_list(
         devbase.get("exclude_components", []), "devbase.exclude_components"
@@ -380,7 +383,7 @@ def _normalize_config(raw: Any) -> dict[str, Any]:
 
     cfg: dict[str, Any] = {
         "devbase": {
-            "profiles": profiles,
+            selector: profiles,
             "components": components,
             "exclude_components": exclude_components,
         },
@@ -472,7 +475,7 @@ def taskfile_config(root: dict[str, Any]) -> dict[str, Any]:
         {
             "devbase": {
                 name: variables["DEVBASE_" + name.upper()]
-                for name in ("profiles", "components", "exclude_components")
+                for name in ("profiles", "presets", "components", "exclude_components")
                 if "DEVBASE_" + name.upper() in variables
             },
             "license": mapping("DEVBASE_LICENSE"),
@@ -487,14 +490,11 @@ def validate_config(
 ) -> dict[str, Any]:
     del source_root
     cfg = _normalize_config(config)
-    unknown_profiles = [p for p in cfg["devbase"]["profiles"] if p not in PROFILES]
+    unknown_profiles = [p for p in _selected_profiles(cfg) if p not in PROFILES]
     if unknown_profiles:
         names = ", ".join(unknown_profiles)
-        raise DevbaseError(
-            f"unknown profile: {names}"
-            if len(unknown_profiles) == 1
-            else f"unknown profiles: {names}"
-        )
+        kind = "preset" if "presets" in cfg["devbase"] else "profile"
+        raise DevbaseError(f"unknown {kind}{'s' if len(unknown_profiles) > 1 else ''}: {names}")
 
     declared_components = cfg["devbase"]["components"] + cfg["devbase"]["exclude_components"]
     unknown_components = list(
@@ -547,18 +547,25 @@ def _check_project_configs(project: Path, config: dict[str, Any]) -> None:
         _validate_settings(_project_path(project, name))
 
 
+def _selected_profiles(cfg: dict[str, Any]) -> list[str]:
+    selection = cfg["devbase"]
+    if "presets" in selection:
+        return selection["presets"]
+    return [CORE_PROFILE, *selection["profiles"]]
+
+
 def canonical_profiles(config: dict[str, Any], source_root: str | Path | None = None) -> list[str]:
     del source_root
     cfg = _normalize_config(config)
-    selected = set(cfg["devbase"]["profiles"])
-    return [profile for profile in PROFILES if profile == CORE_PROFILE or profile in selected]
+    selected = _selected_profiles(cfg)
+    return [profile for profile in PROFILES if profile in selected]
 
 
 def _compute_effective_components(cfg: dict[str, Any]) -> list[str]:
-    profiles = {CORE_PROFILE, *cfg["devbase"]["profiles"]}
+    profiles = _selected_profiles(cfg)
     excluded_components = set(cfg["devbase"]["exclude_components"])
     excluded_tools = set(cfg["overrides"]["excluded_tools"])
-    selected: set[str] = set()
+    selected = set(MANDATORY_COMPONENTS)
     for component in COMPONENTS:
         if COMPONENT_PROFILE[component] in profiles:
             selected.add(component)
@@ -1336,13 +1343,56 @@ def _validate_settings(path: Path) -> None:
         raise DevbaseError(f"invalid {path.name}: {exc}") from exc
 
 
+def _required_tools(components: list[str], hooks: str) -> list[str]:
+    """Translate catalog categories to executables. License providers remain advisory."""
+    tools = {"git", "task", "python3"}
+    if hooks:
+        tools.add("prek")
+    binaries = {
+        "devbase-script": (),
+        "taskfile": (),
+        "editorconfig": (),
+        "github-actions": (),
+        "prek": ("prek", "gitleaks"),
+        "markdownlint": ("node", "markdownlint-cli2"),
+        "oxlint": ("node", "oxlint"),
+        "oxfmt": ("node", "oxfmt"),
+        "tsc": ("node", "tsc"),
+        "vitest": ("node", "vitest"),
+        "staticcheck": ("go", "staticcheck"),
+        "govulncheck": ("go", "govulncheck"),
+        "pytest": ("uv",),
+        "rustfmt": ("cargo", "cargo-fmt", "rustfmt"),
+        "clippy": ("cargo", "cargo-clippy"),
+        "cargo-nextest": ("cargo", "cargo-nextest"),
+        "cargo-deny": ("cargo", "cargo-deny"),
+    }
+    for component in components:
+        for tool in COMPONENT_TOOLS[component]:
+            tools.update(binaries.get(tool, (tool,)))
+    if "go.fmt" in components:
+        tools.add("gofmt")
+    return sorted(tools)
+
+
 def delivery_plan(
-    project: Path, source: Path, config: dict[str, Any], *, setup=False, check=False
+    project: Path, source: Path, config: dict[str, Any], *, setup=False, check=False, preview=False
 ) -> dict[str, bytes]:
     desired = build_desired(project, source, config, None)
-    hooks = render_hooks(source, effective_components(config), config)
+    components = effective_components(config)
+    hooks = render_hooks(source, components, config)
     if hooks:
         desired[HOOK_CONFIG] = {"content": hooks.encode()}
+    if "presets" in config["devbase"]:
+        tools = _required_tools(components, hooks)
+        if preview:
+            print("Components:", *components)
+            print("Tools:", *tools)
+            print("Destinations:", *desired)
+        if check:
+            missing = [tool for tool in tools if not shutil.which(tool)]
+            if missing:
+                raise DevbaseError("missing required tools: " + ", ".join(missing))
     plan = {}
     conflicts = []
     for name, info in desired.items():
@@ -1376,7 +1426,7 @@ def cmd_sync(project: Path, source: Path, config: dict[str, Any], args: argparse
         return 0
     setup = args.command == "setup"
     dry_run = getattr(args, "dry_run", False)
-    plan = delivery_plan(project, source, config, setup=setup)
+    plan = delivery_plan(project, source, config, setup=setup, preview=dry_run)
     if not plan:
         print("No changes")
     for name in plan:
@@ -1477,11 +1527,44 @@ def native_tiers(
             item = [item] if item.strip() else []
         return item if isinstance(item, list) else []
 
+    def task_call(command: Any, *, strict: bool = False) -> str | None:
+        if isinstance(command, dict):
+            if strict and set(command) != {"task"}:
+                return None
+            if "task" in command:
+                return command["task"]
+            command = command.get("cmd")
+        if isinstance(command, str) and (match := re.fullmatch(r"task --offline (\S+)", command)):
+            return match[1]
+        return None
+
     if "core.gates" not in components:
         if "ci.github" in components:
             for tier in TIERS:
                 if not commands(tier):
                     raise DevbaseError(f"devbase-{tier}.yml requires the {tier} task")
+        # Project-owned tiers can run arbitrary commands. Only follow explicit Task
+        # bindings to detect references left behind when deselecting a check.
+        pending = list(TIERS)
+        seen = set()
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name.startswith("dev:check-") and name not in selected and name not in tasks:
+                raise DevbaseError(f"unselected check in project verification: {name}")
+            item = tasks.get(name)
+            if isinstance(item, dict):
+                for dep in item.get("deps") or []:
+                    child = dep if isinstance(dep, str) else task_call(dep)
+                    if isinstance(child, str):
+                        pending.append(child)
+                item = item.get("cmds")
+            for command in item if isinstance(item, list) else [item]:
+                child = task_call(command)
+                if isinstance(child, str):
+                    pending.append(child)
         return {}
 
     sequences: dict[str, list[str]] = {}
@@ -1507,18 +1590,13 @@ def native_tiers(
         if not task:
             raise DevbaseError(f"{tier}: missing or unselected task {name}")
         for command in task:
-            child = None
             if isinstance(command, dict) and any(
                 k in command for k in ("platforms", "if", "ignore_error")
             ):
                 raise DevbaseError(f"{tier}: conditional or ignored command in {name}")
-            if isinstance(command, dict) and set(command) == {"task"}:
-                child = command["task"]
-            elif isinstance(command, str):
-                if match := re.fullmatch(r"task --offline (\S+)", command):
-                    child = match[1]
-                elif command == "prek validate-config .pre-commit-config.yaml":
-                    membership[tier].add("dev:check-core-prek-validate")
+            child = task_call(command, strict=True)
+            if command == "prek validate-config .pre-commit-config.yaml":
+                membership[tier].add("dev:check-core-prek-validate")
             if isinstance(child, str):
                 visit(child, (*parents, name), name in TIERS)
             elif name in TIERS:

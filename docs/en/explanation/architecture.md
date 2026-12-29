@@ -12,7 +12,7 @@ Agent coordination and general skill distribution belong in Skills.
 ## What projects choose
 
 The root `taskfile.yml` selects profiles, individual components and exclusions.
-Profiles are additive presets. This revision still includes `core` implicitly.
+With `DEVBASE_PRESETS`, only listed presets apply. Otherwise `core` is implicit.
 `core.sync` and `core.taskfile` are technical prerequisites. Excluding `core.gates` permits
 direct component checks without tiers. A project can add a Python preset, omit pytest and keep
 its existing test command. Check the [catalog](../reference/components.md) when changing a pin,

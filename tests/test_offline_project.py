@@ -14,7 +14,179 @@ from tests.test_ci_workflows import extract_step_run, read_template
 from tests.test_remote_includes import ROOT, GitConsumerFixture
 
 
+@pytest.mark.parametrize(
+    ("component", "missing"),
+    [
+        ("docs.markdownlint", "node"),
+        ("typescript.oxlint", "node"),
+        ("typescript.oxfmt", "node"),
+        ("typescript.tsc", "node"),
+        ("typescript.vitest", "node"),
+        ("go.staticcheck", "go"),
+        ("go.govulncheck", "go"),
+        ("rust.rustfmt", "cargo-fmt"),
+    ],
+)
+def test_explicit_checks_need_their_backend(tmp_path, monkeypatch, component, missing):
+    config = devbase.taskfile_config(
+        {"vars": {"DEVBASE_PRESETS": [], "DEVBASE_COMPONENTS": [component]}}
+    )
+    monkeypatch.setattr(shutil, "which", lambda tool: None if tool == missing else tool)
+    with pytest.raises(devbase.DevbaseError, match=f"missing required tools: {missing}$"):
+        devbase.cmd_check(tmp_path, ROOT, config)
+
+
 class TestOfflineProject(GitConsumerFixture):
+    def ruff_only(self, components=("python.ruff",), extra=""):
+        self.write_root(components=components, exclude=[], extra=extra)
+        self.taskfile.write_text(
+            self.taskfile.read_text().replace("DEVBASE_PROFILES:", "DEVBASE_PRESETS:")
+        )
+
+    def test_explicit_ruff_offline_from_first_setup_through_deselection(self):
+        self.ruff_only()
+        self.run_tool("task", "-y", "dev:setup")
+        assert self.run_tool("task", "dev:sync") == "No changes"
+        assert set(self.snapshot()) == {"taskfile.yml", "ruff.toml", devbase.HOOK_CONFIG}
+        assert (self.project / ".git/hooks/pre-commit").is_file()
+        assert not (self.project / ".git/hooks/pre-push").exists()
+        hooks = self.project / devbase.HOOK_CONFIG
+        assert hooks.read_text().count("- id:") == 2
+        settings = self.project / "ruff.toml"
+        settings.write_text(settings.read_text().replace("line-length = 100", "line-length = 120"))
+        hooks.write_text(
+            hooks.read_text()
+            + """
+      - id: local-check
+        name: local-check
+        language: unsupported
+        entry: git diff --cached --check
+        pass_filenames: false
+"""
+        )
+        before = self.snapshot()
+        self.run_tool("task", "dev:setup")
+        assert self.snapshot() == before
+        self.run_tool("task", "--offline", "dev:check")
+        self.run_tool(
+            "task", "--offline", "dev:check-core-license-policy", fail=True, error="unselected"
+        )
+        tools = self.project.parent / "without-ruff"
+        tools.mkdir()
+        for name in ("task", "git", "python3", "cat", "prek"):
+            (tools / name).symlink_to(shutil.which(name) or pytest.fail(name))
+        self.run_tool(
+            "task",
+            "--offline",
+            "dev:check",
+            env={"PATH": str(tools)},
+            fail=True,
+            error="missing required tools: ruff",
+        )
+        sample = self.project / "sample.py"
+        for code, fails in (("import os\nx=1\n", True), ("x = 1\n", False)):
+            sample.write_text(code)
+            self.run_tool(
+                "git", "add", "taskfile.yml", "ruff.toml", devbase.HOOK_CONFIG, "sample.py"
+            )
+            for job in ("ruff-check", "ruff-format"):
+                self.run_tool("task", "--offline", "dev:check-python-" + job, fail=fails)
+                self.run_tool("prek", "run", job, fail=fails)
+            self.run_tool("git", "commit", "-qm", "test: review project settings", fail=fails)
+
+        self.ruff_only(components=[])
+        preview = self.run_tool("task", "dev:sync", "--", "--dry-run")
+        assert "ruff" not in preview and "No changes" in preview
+        self.run_tool("task", "dev:sync")
+        self.run_tool(
+            "task", "--offline", "dev:check-python-ruff-check", fail=True, error="unselected"
+        )
+        assert self.run_tool("git", "diff", "--name-only") == "taskfile.yml"
+        assert "local-check" in hooks.read_text() and "line-length = 120" in settings.read_text()
+        self.ruff_only(
+            components=[],
+            extra="""tasks:
+  full:
+    cmds:
+      - task: dev:check-local
+  dev:check-local:
+    cmds:
+      - task --offline dev:check-python-ruff-check
+""",
+        )
+        self.run_tool(
+            "task", "--offline", "dev:check", fail=True, error="dev:check-python-ruff-check"
+        )
+
+    def test_explicit_tiers_require_native_coverage_without_a_push_hook(self):
+        tiers = """tasks:
+  fast:
+    cmds:
+      - task: dev:check
+      - task: dev:check-python-ruff-check
+      - task: dev:check-python-ruff-format
+  pre-push:
+    cmds:
+      - task: fast
+  full:
+    cmds:
+      - task: pre-push
+"""
+        self.ruff_only(("python.ruff", "core.gates"), tiers)
+        original = self.taskfile.read_text()
+        for tier in devbase.TIERS:
+            self.taskfile.write_text(original.replace(f"  {tier}:", "  other:"))
+            self.run_tool("task", "-y", "dev:setup", fail=True, error=tier)
+        self.taskfile.write_text(
+            original.replace("      - task: dev:check-python-ruff-format\n", "")
+        )
+        self.run_tool("task", "dev:setup", fail=True, error="dev:check-python-ruff-format")
+        assert set(self.snapshot()) == {"taskfile.yml"}
+        self.taskfile.write_text(original)
+        self.run_tool("task", "dev:setup")
+        self.run_tool("task", "--offline", "full")
+        assert not (self.project / ".git/hooks/pre-push").exists()
+        assert set(self.snapshot()) == {"taskfile.yml", "ruff.toml", devbase.HOOK_CONFIG}
+
+    @pytest.mark.parametrize(
+        "selector", ["", "  DEVBASE_PROFILES: []\n", "  DEVBASE_PRESETS: [core]\n"]
+    )
+    def test_migrated_profile_defaults_survive_remote_include(self, selector):
+        # A migrated 0.3.0 project retains its previous license exclusion and project gate.
+        self.write_root(
+            components=["python.ruff"],
+            exclude=["core.gates", "core.license"],
+            extra="""tasks:
+  full:
+    cmds:
+      - task: dev:check-local
+  dev:check-local:
+    cmds: [echo product]
+""",
+        )
+        self.taskfile.write_text(
+            self.taskfile.read_text().replace("  DEVBASE_PROFILES: []\n", selector)
+        )
+        self.run_tool("task", "-y", "dev:setup")
+        assert set(self.snapshot()) == {
+            "taskfile.yml",
+            "ruff.toml",
+            ".editorconfig",
+            devbase.HOOK_CONFIG,
+        }
+        assert "id: secret-scan" in (self.project / devbase.HOOK_CONFIG).read_text()
+        assert "product" in self.run_tool("task", "--offline", "full")
+        self.run_tool("task", "--offline", "dev:check")
+
+    def test_mixed_selectors_rejected_even_when_empty(self):
+        self.ruff_only()
+        self.taskfile.write_text(
+            self.taskfile.read_text().replace("vars:\n", "vars:\n  DEVBASE_PROFILES: []\n")
+        )
+        before = self.snapshot()
+        self.run_tool("task", "-y", "dev:setup", fail=True, error="DEVBASE_PRESETS")
+        assert self.snapshot() == before
+
     def test_customize_ruff_then_reconcile_a_new_reviewed_target_in_git(self):
         def publish(target):
             template = self.base / "stacks/python/files/ruff.toml.tmpl"

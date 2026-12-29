@@ -161,6 +161,7 @@ class TestSkillPackage:
         foundation = FOUNDATION_PATH.read_text()
         for token in (
             "DEVBASE_PROFILES",
+            "DEVBASE_PRESETS",
             "DEVBASE_COMPONENTS",
             "DEVBASE_EXCLUDE_COMPONENTS",
             "core.gates",
@@ -179,6 +180,12 @@ class TestSkillPackage:
             assert token in skill
         for token in (
             "DEVBASE_COMMIT",
+            "DEVBASE_PRESETS: []",
+            "DEVBASE_COMPONENTS: [python.ruff]",
+            "DEVBASE_COMPONENTS: [python.ruff, core.gates]",
+            "DEVBASE_EXCLUDE_COMPONENTS: [python.pytest]",
+            "dev:check-python-ruff-check",
+            "dev:check-python-ruff-format",
             "DEVBASE_TASKFILE_SHA256",
             "DEVBASE_REPO",
             "DEVBASE_REQUIRED_TASKS",

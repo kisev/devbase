@@ -3,8 +3,10 @@
 **Language:** English | [Русский](../../ru/reference/components.md)
 
 The root [Taskfile](config.md) selects additive presets and individual components.
-`core` is implicit. `core.sync` and `core.taskfile` are mandatory. Exclude `core.gates` for
-independent checks. All tier placements below apply when using the [native tiers](gates.md).
+`DEVBASE_PROFILES` or neither selector implies `core`. With `DEVBASE_PRESETS: []`, only
+`core.sync` and `core.taskfile` are mandatory. Selected jobs need prek independently of
+`core.prek`. Only the core hook bundle needs Gitleaks for staged secret scanning.
+All tier placements below apply when using the [native tiers](gates.md).
 The project owns delivered files. Removing a selection leaves its existing files and hooks intact.
 
 ## Component catalog

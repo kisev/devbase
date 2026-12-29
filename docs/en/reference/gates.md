@@ -2,13 +2,19 @@
 
 **Language:** English | [Русский](../../ru/reference/gates.md)
 
-The implicit `core` preset includes `core.gates`. Define `fast`, `pre-push` and `full` as native
+The `core` preset includes `core.gates`. Define `fast`, `pre-push` and `full` as native
 Task tasks. Projects using their own verification can set `DEVBASE_EXCLUDE_COMPONENTS: [core.gates]`.
 Their selected checks remain directly callable and keep their exit behavior. Existing verification,
 CI and Git hooks still apply. A project pre-push hook is independent of the tier. Workflows invoking
 tier names need real tasks even without `core.gates`.
 
 ## Native tiers
+
+For the [minimal Ruff project](../tutorials/getting-started.md), set
+`DEVBASE_COMPONENTS: [python.ruff, core.gates]` with `DEVBASE_PRESETS: []`. Call `dev:check`,
+`dev:check-python-ruff-check` and `dev:check-python-ruff-format` in `fast`, then call `fast` in
+`pre-push` and `pre-push` in `full`. Keep existing checks. Without `core.gates`, review explicit
+Task calls in project tiers when deselecting a check. Validation follows named bindings only.
 
 A project with the default core checks and a `test` task can use this fragment. Merge it with the
 [reviewed include](config.md), license settings and any existing requirements.

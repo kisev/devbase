@@ -4,7 +4,7 @@
 
 DevBase ships additive stack profiles over the centralized component catalog: `python` and `rust` are expanded presets
 over four components each, while `typescript` and `go` are optional profiles. The legacy `node` profile remains
-available. `core` always applies, and only selected components materialize artifacts, generated
+available. With `DEVBASE_PRESETS`, `core` is optional. Only selected components materialize artifacts, generated
 `dev:check-<profile>-<id>` tasks and per-component prek jobs. See [Components](components.md) for the full catalog
 and [Gates](gates.md) for tier rules.
 

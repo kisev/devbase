@@ -5,6 +5,7 @@
 DevBase shares tool settings, presets and checks through a Task include. It dogfoods those components
 and follows [Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions).
 This example adds Ruff to a Git project without requiring a local DevBase checkout or tier tasks.
+Use a revision supporting `DEVBASE_PRESETS`. Without it, the core preset remains enabled.
 
 In `taskfile.yml` replace both `<SHA>` values with the same reviewed full Git revision and `<SHA256>`
 with the SHA-256 of `remote/taskfile.yml` at that revision. See [configuration](docs/en/reference/config.md).
@@ -15,8 +16,8 @@ vars:
   DEVBASE_REPO: https://github.com/kisev/devbase.git
   DEVBASE_COMMIT: "<SHA>"
   DEVBASE_TASKFILE_SHA256: &digest "<SHA256>"
+  DEVBASE_PRESETS: []
   DEVBASE_COMPONENTS: [python.ruff]
-  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.license]
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml"}}'
@@ -24,7 +25,7 @@ includes:
     checksum: *digest
 ```
 
-Prepare Git, Python 3.12+, Task 3.55, prek 0.6.2 and the selected tools.
+Prepare Git, Python 3.12+, Task 3.55, prek 0.6.2 and Ruff 0.17.8.
 [Review existing hooks](docs/en/how-to/update-base.md) before `task dev:setup` installs local jobs.
 Run `task --offline dev:check` and `task --offline dev:check-python-ruff-check`.
 Edit `ruff.toml` in your project. Setup preserves it. To refresh committed defaults, preview with

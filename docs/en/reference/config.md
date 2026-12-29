@@ -3,8 +3,8 @@
 **Language:** English | [Русский](../../ru/reference/config.md)
 
 Use the root `taskfile.yml` to select shared components and the reviewed source. The project owns
-its native settings, tasks, hooks and CI caller. This example keeps the project's license and uses
-Ruff directly. The remaining `core` defaults still apply.
+its native settings, tasks, hooks and CI caller. For Ruff alone, prepare Git, Task, Python 3.12+,
+prek and Ruff. Use a reviewed revision supporting `DEVBASE_PRESETS` before switching selectors.
 
 ```yaml
 version: '3'
@@ -12,8 +12,8 @@ vars:
   DEVBASE_REPO: https://github.com/kisev/devbase.git
   DEVBASE_COMMIT: "<SHA>"
   DEVBASE_TASKFILE_SHA256: &digest "<SHA256>"
+  DEVBASE_PRESETS: []
   DEVBASE_COMPONENTS: [python.ruff]
-  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.license]
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml"}}'
@@ -31,13 +31,29 @@ the exact commit and checksum. A moving tag cannot select a new target for setup
 
 Use literal Task lists and maps. Avoid computed values for source and selection.
 
-- `DEVBASE_PROFILES` selects additive [presets](components.md). Omission or an empty list keeps `core`.
+- `DEVBASE_PRESETS` selects exactly the listed [presets](components.md). An empty list adds none.
+  `DEVBASE_PROFILES` alone (even empty) or neither selector keeps implicit `core`. Never mix them.
 - `DEVBASE_COMPONENTS` adds individual components. `DEVBASE_EXCLUDE_COMPONENTS` removes selections
   last. It cannot remove `core.sync` or `core.taskfile`. Unknown names and destination collisions fail.
-- `core.gates` is selected by default. Keep it with [native tier tasks](gates.md), or explicitly
-  exclude it to call checks directly. Exclusion leaves existing project duties and hooks intact.
+- `core` includes `core.gates`. Exclude it for direct checks or add it independently for
+  [native tier tasks](gates.md). Keep existing project duties and hooks intact.
 - `DEVBASE_REQUIRED_TASKS: [test]` requires an existing project task in `full` when using tiers.
   List all pre-existing project requirements and keep their implementations under review.
+
+For the Python preset plus shell formatting without pytest, replace the selection above with
+these entries under `vars`. The project supplies its own Python environment and lockfile.
+
+```yaml
+vars:
+  DEVBASE_PRESETS: [python]
+  DEVBASE_COMPONENTS: [shell.shfmt]
+  DEVBASE_EXCLUDE_COMPONENTS: [python.pytest]
+```
+
+Only a reviewed source update changes preset membership. Explicit components stay independent.
+With `DEVBASE_PRESETS`, `task dev:sync -- --dry-run` lists the resulting components, required
+executables and destinations, even when no files would change. Compare with the prior revision
+in Git when available. Reconcile existing hook entries and calls to deselected checks manually.
 
 ## Native settings
 

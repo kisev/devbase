@@ -63,8 +63,9 @@ Instructions for agents working in the DevBase repository.
   acceptance tests, serialization points and verification. Tasks are vertical, independently mergeable slices; parallel
   tasks must have disjoint write sets; shared/generated files have one owner or are sequenced. Small local fixes may use
   the minimal record.
-- The centralized catalog in `scripts/devbase.py` expands Taskfile lists `DEVBASE_PROFILES`,
-  `DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. Core is implicit. Preserve mandatory
+- The centralized catalog in `scripts/devbase.py` expands either `DEVBASE_PROFILES` (implicit core,
+  also when neither selector is set) or `DEVBASE_PRESETS` (only listed presets, including none).
+  Then apply `DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. Preserve mandatory
   `core.sync` and `core.taskfile`. DevBase selects CI and explicit docs and Python components.
   Changes to root settings and source templates under `stacks/<profile>/` are distinct.
 - `DEVBASE_OVERRIDES.map.project_owned_configs: [tombi.toml]` requires selected `docs.tombi`

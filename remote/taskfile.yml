@@ -21,7 +21,7 @@ tasks:
           url, root_file, root_json, command, arguments = sys.argv[1:]
           repo = "https://github.com/kisev/devbase.git"
           raw = "https://raw.githubusercontent.com/kisev/devbase/"
-          fingerprint = "0f1a70af260b42fc782149c8c8b271f8e31dd83ed85d1c6b1b0a860473dd0b82"
+          fingerprint = "83be29bbfbce4b8ef89b80deb9e8d8fa4fcce3a5be91e770193130e7c27f5499"
           sha = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
           ci = os.environ.get("CI")
           local = os.environ.get("DEVBASE_SOURCE")

@@ -64,13 +64,19 @@ def commit(project):
 
 
 @pytest.mark.parametrize("profile", db.PROFILES)
-def test_presets_are_additive_and_equivalent_to_explicit_components(project, profile):
+@pytest.mark.parametrize("selector", ["profiles", "presets"])
+def test_presets_are_additive_and_equivalent_to_explicit_components(project, profile, selector):
     items = [name for name in db.COMPONENTS if name.startswith(profile + ".")]
-    by_name = select(project, profiles=[profile], components=[], exclude_components=[])
-    explicit = select(project, components=items, exclude_components=[])
+    by_name = select(project, **{selector: [profile]}, components=[], exclude_components=[])
+    explicit = select(project, **{selector: []}, components=items, exclude_components=[])
     selected = db.effective_components(by_name)
     assert selected == db.effective_components(explicit)
-    assert set(selected) == set(items) | {c for c in db.COMPONENTS if c.startswith("core.")}
+    defaults = (
+        {c for c in db.COMPONENTS if c.startswith("core.")}
+        if selector == "profiles"
+        else set(db.MANDATORY_COMPONENTS)
+    )
+    assert set(selected) == set(items) | defaults
     assert db.load_profile_checks(ROOT, None, by_name) == db.load_profile_checks(
         ROOT, None, explicit
     )
@@ -82,9 +88,70 @@ def test_presets_are_additive_and_equivalent_to_explicit_components(project, pro
     )
 
 
+def test_legacy_defaults_and_explicit_core_agree(project):
+    for selector in ({}, {"profiles": []}, {"presets": ["core"]}):
+        config = select(project, **selector, components=[], exclude_components=[])
+        assert db.canonical_profiles(config) == ["core"]
+        assert db.effective_components(config) == [
+            c for c in db.COMPONENTS if c.startswith("core.")
+        ]
+
+
+def test_only_preset_users_inherit_new_members(project, monkeypatch):
+    pure = select(project, presets=["python"], components=[], exclude_components=[])
+    mixed = select(
+        project,
+        presets=["python"],
+        components=["shell.shfmt"],
+        exclude_components=["python.pytest"],
+    )
+    exact = select(project, presets=[], components=["python.ruff"], exclude_components=[])
+    assert db.canonical_profiles(exact) == []
+    assert db.effective_components(exact) == [*db.MANDATORY_COMPONENTS, "python.ruff"]
+    assert db.effective_components(mixed) == [
+        *db.MANDATORY_COMPONENTS,
+        "shell.shfmt",
+        "python.ruff",
+        "python.ty",
+        "python.uv",
+    ]
+    assert "python.pytest" in db.effective_components(pure)
+    # Simulate the earlier catalog, before the Python preset gained type checking.
+    with monkeypatch.context() as old:
+        old.setattr(db, "COMPONENTS", tuple(c for c in db.COMPONENTS if c != "python.ty"))
+        for config in (pure, mixed, exact):
+            assert "ty.toml" not in db.build_desired(project, ROOT, config, None)
+    for config in (pure, mixed, exact):
+        assert ("ty.toml" in db.build_desired(project, ROOT, config, None)) == (config != exact)
+        tasks = [c.key for c in db.load_profile_checks(ROOT, None, config)]
+        assert ("python.ty" in tasks) == (config != exact)
+        assert ("python.pytest" in tasks) == (config == pure)
+    preview = run(project, "sync", "--dry-run")
+    assert "Components: core.sync core.taskfile python.ruff" in preview
+    assert "Tools: git prek python3 ruff task" in preview
+    assert "Destinations: ruff.toml .pre-commit-config.yaml" in preview
+    select(
+        project,
+        presets=["python"],
+        components=["shell.shfmt"],
+        exclude_components=["python.pytest"],
+    )
+    run(project, "sync")
+    assert (project / "ty.toml").exists() and (project / "ruff.toml").exists()
+    hooks = (project / db.HOOK_CONFIG).read_text()
+    assert all(f"id: {job}" in hooks for job in ("ruff-check", "ruff-format", "uv-lock", "shfmt"))
+    assert "secret-scan" not in hooks
+    run(project, "run-check", "dev:check-python-pytest", error="unselected")
+
+
 @pytest.mark.parametrize(
     ("variables", "error"),
     [
+        ({"presets": [], "profiles": []}, "either DEVBASE_PROFILES or DEVBASE_PRESETS"),
+        ({"presets": ["not-real"]}, "unknown preset: not-real"),
+        ({"presets": None}, "array of strings"),
+        ({"presets": [], "exclude_components": ["bad"]}, "unknown component"),
+        ({"presets": [], "exclude_components": ["core.sync"]}, "mandatory"),
         ({"profiles": ["unknown"]}, "unknown profile"),
         ({"profiles": "python"}, "array of strings"),
         ({"components": ["bad"]}, "unknown component"),
@@ -97,7 +164,8 @@ def test_bad_inputs_before_writes(project, variables, error):
     with pytest.raises(db.DevbaseError, match=error):
         select(project, **variables)
     run(project, "sync", error=error)
-    assert not (project / ".editorconfig").exists()
+    run(project, "check", error=error)
+    assert {p.name for p in project.iterdir()} == {".git", db.CONFIG_REL}
 
 
 def test_preserve_override_across_explicit_refresh(project, tmp_path_factory):

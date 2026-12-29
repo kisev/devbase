@@ -27,8 +27,11 @@ its matching tools. Never mix loaders or silently change versions.
 1. Read the project's OpenSpec change and current Git status. Confirm scope and ownership before
    modifying anything. Consult [foundation](references/foundation.md) and
    [optional packs](references/optional-packs.md) for the applicable contracts.
-2. Identify the reviewed Taskfile source and selection. Check `DEVBASE_PROFILES`,
-   `DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. Core is implicit.
+2. Identify the reviewed Taskfile source and selection. With neither selector or with
+   `DEVBASE_PROFILES` alone (even empty), core is implicit. On a supporting revision,
+   `DEVBASE_PRESETS` selects only the listed presets. Never combine both selectors.
+   Apply `DEVBASE_COMPONENTS` additions and then `DEVBASE_EXCLUDE_COMPONENTS` exclusions.
+   See [minimal Ruff and mixed selection](references/foundation.md#explicit-presets).
    Keep the project's tests, native settings, Git hooks and CI requirements.
 3. For an approved fresh install, prepare selected tools and inspect existing hooks. Use
    `task dev:setup` to fill missing settings and provision the runtime. Repeated setup keeps

@@ -1,6 +1,6 @@
 # core profile
 
-`core` is a profile preset over seven components. Every project has the core preset; the mandatory runtime
+`core` is a preset over seven components. With `DEVBASE_PRESETS` it is optional. The mandatory runtime
 components `core.sync` and `core.taskfile` cannot be excluded. `core.prek`, `core.editorconfig`,
 `core.license` and `core.license-policy` plus `core.gates` are part of the preset but non-mandatory and can be
 removed with `DEVBASE_EXCLUDE_COMPONENTS`.

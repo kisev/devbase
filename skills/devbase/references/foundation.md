@@ -11,11 +11,58 @@ Verify those bytes independently, set `DEVBASE_TASKFILE_SHA256` to the lowercase
 anchor for `checksum` on the flattened `devbase` include. Keep the local `DEVBASE_TASKFILE` override for CI.
 A remote consumer needs no local checkout or private project directory.
 
-The centralized catalog in `scripts/devbase.py` expands Taskfile lists `DEVBASE_PROFILES`,
-`DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. The implicit core preset always includes
-`core.sync` and `core.taskfile`. Exclude `core.gates` for direct checks without tier tasks.
+The centralized catalog in `scripts/devbase.py` expands either `DEVBASE_PROFILES` (implicit core,
+also when neither selector is set) or `DEVBASE_PRESETS` (explicit presets only). Apply
+`DEVBASE_COMPONENTS` and then `DEVBASE_EXCLUDE_COMPONENTS`. Keep `core.sync` and `core.taskfile`
+as technical prerequisites. Exclude `core.gates` from core for direct checks without tier tasks.
 Use `DEVBASE_OVERRIDES.map` for path patterns, `project_owned_configs: [tombi.toml]` for a pre-existing
 Tombi file and `tombi_uv` for exact pyproject paths. Preserve local lint and format rules.
+
+## Explicit presets
+
+First migrate any 0.3.0 project-local manifest, settings and hooks in a separate reviewed step.
+Pin a supporting include before using the new selector. Older revisions may ignore it.
+For Ruff alone, prepare Git, Python 3.12+, Task 3.55.0, prek 0.6.2 and Ruff 0.17.8.
+Use the reviewed values above in the root Taskfile.
+
+```yaml
+version: '3'
+vars:
+  DEVBASE_REPO: https://github.com/kisev/devbase.git
+  DEVBASE_COMMIT: "<SHA>"
+  DEVBASE_TASKFILE_SHA256: &digest "<SHA256>"
+  DEVBASE_PRESETS: []
+  DEVBASE_COMPONENTS: [python.ruff]
+includes:
+  devbase:
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml"}}'
+    flatten: true
+    checksum: *digest
+```
+
+With permission, run `task dev:setup`. Inspect `ruff.toml` and `.pre-commit-config.yaml`.
+The initial local jobs `ruff-check` and `ruff-format` run on staged Python files via prek.
+Verify both on valid and invalid files. Run `task --offline dev:check`,
+`task --offline dev:check-python-ruff-check` and `task --offline dev:check-python-ruff-format`.
+This needs no tiers, core hook bundle, license, EditorConfig, CI or test runner.
+
+To adopt tiers independently, set `DEVBASE_COMPONENTS: [python.ruff, core.gates]`.
+Call `dev:check` and both Ruff tasks in `fast`, then call `fast` in `pre-push` and `pre-push` in
+`full`. Preserve existing project checks and any full gate. No push hook is implied.
+
+For the Python preset plus shell formatting with a separate test runner, replace the selection
+in the existing `vars` with these entries and keep running project tests.
+
+```yaml
+vars:
+  DEVBASE_PRESETS: [python]
+  DEVBASE_COMPONENTS: [shell.shfmt]
+  DEVBASE_EXCLUDE_COMPONENTS: [python.pytest]
+```
+
+Only explicit source updates advance preset membership. Preview the selected components, tools
+and paths. Review new checks, map missing duties and reconcile old hooks and settings in Git.
+Removing a component stops new delivery. Never silently drop existing checks.
 
 ## Installation and updates
 

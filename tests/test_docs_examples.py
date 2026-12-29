@@ -256,6 +256,7 @@ class TestDocumentationContent:
                 "DEVBASE_COMMIT",
                 "DEVBASE_TASKFILE_SHA256",
                 "DEVBASE_REPO",
+                "DEVBASE_PRESETS: []",
                 "core.gates",
                 "dev:setup",
                 "dev:check",
@@ -346,10 +347,10 @@ class TestExamples(GitConsumerFixture):
         assert (self.project / "ruff.toml").is_file()
         assert (self.project / ".git/hooks/pre-commit").is_file()
         assert not (self.project / "LICENSE").exists()
-        assert (
-            self.run_tool("task", "--offline", "dev:sync", "--", "--dry-run", env=self.pair)
-            == "No changes"
-        )
+        preview = self.run_tool("task", "--offline", "dev:sync", "--", "--dry-run", env=self.pair)
+        assert preview.endswith("No changes")
+        assert "Tools: git prek python3 ruff task" in preview
+        assert not (self.project / ".editorconfig").exists()
 
     def test_documented_bootstrap(self):
         guide = read(EN / "how-to/bootstrap-project.md")

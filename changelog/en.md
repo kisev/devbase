@@ -10,6 +10,11 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Added
+
+- Select individual practices without the core preset using [`DEVBASE_PRESETS: []`](../docs/en/reference/config.md).
+  Existing profile settings and projects without a selector keep their defaults.
+
 ### Changed
 
 - **Breaking**. Move selection, exact source pin and verification tasks to the root Taskfile.

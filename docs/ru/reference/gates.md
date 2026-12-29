@@ -10,6 +10,12 @@
 
 ## Уровни в Taskfile
 
+Для [минимального проекта с Ruff](../tutorials/getting-started.md) задайте
+`DEVBASE_COMPONENTS: [python.ruff, core.gates]` и `DEVBASE_PRESETS: []`. В `fast` вызовите
+`dev:check`, `dev:check-python-ruff-check` и `dev:check-python-ruff-format`. Затем вызовите `fast`
+в `pre-push`, а `pre-push` в `full`. Сохраните проверки проекта. Без `core.gates` при исключении
+компонента сверьте вызовы в задачах проекта. Валидатор отслеживает только явные вызовы именованных задач.
+
 Этот фрагмент подходит для стандартных проверок core и задачи `test`. Объедините его с
 [проверенным include](config.md), настройками лицензии и требованиями проекта.
 
