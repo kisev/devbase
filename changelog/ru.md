@@ -11,6 +11,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 
 - С [`DEVBASE_PRESETS: []`](../docs/ru/reference/config.md) можно выбрать отдельные практики без пресета core.

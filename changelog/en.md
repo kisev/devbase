@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 
 - Select individual practices without the core preset using [`DEVBASE_PRESETS: []`](../docs/en/reference/config.md).
