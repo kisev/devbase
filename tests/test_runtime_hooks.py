@@ -10,6 +10,105 @@ import pytest
 from tests import test_remote_includes as fixtures
 
 
+class TestLinkedHooks(fixtures.GitConsumerFixture):
+    @pytest.fixture
+    def linked(self, git_consumer):
+        self.write_root(
+            components=["python.ruff"], exclude=["core.gates", "core.license", "core.prek"]
+        )
+        self.run_tool("git", "add", "taskfile.yml")
+        self.run_tool("git", "commit", "-qm", "test: base")
+        main = self.project.rename(self.project.with_name("main repo"))
+        dev = main.with_name("linked checkout")
+        self.run_tool("git", "worktree", "add", "-qb", "dev", dev, cwd=main)
+        self.project = dev
+        hook = main / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\necho main >> "$HOME/calls"\n')
+        hook.chmod(0o755)
+        private = Path(self.run_tool("git", "rev-parse", "--absolute-git-dir")) / "hooks"
+        return main, private
+
+    def test_private_setup_preserves_sibling(self, linked):
+        main, private = linked
+        self.run_tool("git", "config", "--local", "core.hooksPath", main / ".git/hooks")
+        self.run_tool("git", "config", "extensions.worktreeConfig", "true")
+        self.run_tool("git", "config", "--worktree", "core.hooksPath", private)
+        shared = main / ".git/hooks/pre-commit"
+        files = [main / ".git/config", private.parent / "config.worktree", shared]
+        before = [f.read_bytes() for f in files]
+        index = self.run_tool("git", "ls-files", "--stage")
+        for _ in range(2):
+            self.run_tool("task", "-y", "dev:setup")
+            assert os.access(private / "pre-commit", os.X_OK)
+            assert {f.name for f in private.iterdir()} == {"pre-commit"}
+            assert [f.read_bytes() for f in files] == before
+            assert self.run_tool("git", "ls-files", "--stage") == index
+
+        self.run_tool("git", "hook", "run", "pre-commit", cwd=main)
+        example = self.project / "example.py"
+        example.write_text("print(missing)\n")
+        self.run_tool("git", "add", example.name, ".pre-commit-config.yaml")
+        self.run_tool("git", "commit", "-qm", "test: reject", fail=True, error="F821")
+        example.write_text("print(1)\n")
+        self.run_tool("git", "add", example.name)
+        self.run_tool("git", "commit", "-qm", "test: valid")
+        assert (main.parent / "calls").read_text() == "main\n"
+
+    def test_shared_config_is_not_private_consent(self, linked):
+        main, private = linked
+        self.run_tool("git", "config", "--local", "core.hooksPath", private)
+        assert fixtures.devbase._private_hook_git_dir(self.project) is None
+        self.run_tool("git", "config", "extensions.worktreeConfig", "true")
+        assert fixtures.devbase._private_hook_git_dir(self.project) is None
+        assert fixtures.devbase._private_hook_git_dir(main) is None
+
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            "shared",
+            "collision",
+            "home",
+            "relative",
+            "duplicate",
+            "override",
+            "directory-link",
+            "file-link",
+        ],
+    )
+    def test_refuse_unsafe_private_path(self, linked, kind):
+        main, private = linked
+        shared = main / ".git/hooks"
+        original = (shared / "pre-commit").read_bytes()
+        self.run_tool("git", "config", "extensions.worktreeConfig", "true")
+        target = shared if kind == "shared" else private
+        self.run_tool("git", "config", "--worktree", "core.hooksPath", target)
+        if kind in {"collision", "home", "relative"}:
+            path = {
+                "collision": private,
+                "home": Path("~") / private.relative_to(main.parent),
+                "relative": private.relative_to(main),
+            }[kind]
+            self.run_tool("git", "config", "--local", "core.hooksPath", path)
+        elif kind == "duplicate":
+            self.run_tool("git", "config", "--worktree", "--add", "core.hooksPath", private)
+        elif kind == "override":
+            self.env.update(
+                GIT_CONFIG_COUNT="2",
+                GIT_CONFIG_KEY_1="core.hooksPath",
+                GIT_CONFIG_VALUE_1=str(shared),
+            )
+        elif kind == "directory-link":
+            private.symlink_to(shared, target_is_directory=True)
+        elif kind == "file-link":
+            private.mkdir()
+            (private / "pre-commit").hardlink_to(shared / "pre-commit")
+        self.run_tool("task", "-y", "dev:setup", fail=True, error="private")
+        assert (shared / "pre-commit").read_bytes() == original
+        assert not (shared / "pre-commit.legacy").exists()
+        assert not (self.project / ".pre-commit-config.yaml").exists()
+
+
 class TestNativeHooks(fixtures.GitConsumerFixture):
     @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
     @pytest.mark.parametrize("event", ["pre-commit", "commit-msg"])

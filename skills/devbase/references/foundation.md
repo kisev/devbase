@@ -72,6 +72,14 @@ execution. On corruption, inspect the cache and repeat explicit setup. Never rem
 CI verifies the Taskfile pin, include digest, checkout and local pair before running checks.
 Pinned CI sync reports `No changes` or fails without applying templates.
 
+On revisions supporting private worktree hooks, rehearse in an independent clone. With owner
+approval, review existing registrations and shared Git settings before enabling
+`extensions.worktreeConfig`. Only in the linked checkout, set worktree-specific `core.hooksPath`
+to the absolute hooks directory under its private Git directory. Repeat `task dev:setup` and
+verify actual events once each, including failures and unchanged main hooks. Setup uses native
+`--git-dir` and preserves the POSIX check. On failure, restore the previous worktree setting and
+review the conflict. Never force a shared install.
+
 On POSIX revisions guarding j178/prek#3226, review active hooks and repeat approved
 `task dev:setup` after updating from 0.4.0. Only installed pre-commit and commit-msg hooks receive
 the check. Other events such as prepare-commit-msg and post-commit are outside its scope.

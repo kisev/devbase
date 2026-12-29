@@ -23,6 +23,12 @@ Python interpreter offline. It covers only pre-commit and commit-msg. Other even
 prepare-commit-msg, post-commit and pre-push, run without it.
 See [updating hooks](../how-to/update-base.md) for activation, recovery and limits.
 
+In a [prepared linked worktree](../how-to/update-base.md), set the worktree-specific
+`core.hooksPath` to the absolute hooks directory under that worktree's own Git directory.
+Setup then passes the Git directory to `prek install --git-dir` and keeps the POSIX check.
+This works with Git 2.53 and with newer clients. A shared setting alone does not opt in.
+Other checkouts keep native installation behavior. On failure, setup never retries in shared scope.
+
 ## Sync
 
 Preview then apply the same reviewed inputs.

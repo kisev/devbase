@@ -1477,6 +1477,62 @@ except OSError as error:
 """
 
 
+def _private_hook_git_dir(project: Path) -> Path | None:
+    """Use native shims only in an explicitly prepared linked worktree."""
+    paths = subprocess.run(
+        [
+            "git",
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            "--git-path",
+            "hooks",
+        ],
+        cwd=project,
+        capture_output=True,
+    )
+    lines = paths.stdout.splitlines()
+    if paths.returncode or len(lines) != 3:
+        raise DevbaseError("cannot determine Git hook destination")
+    git_dir, common, effective = (Path(os.fsdecode(line)) for line in lines)
+    if git_dir == common:
+        return None
+
+    # Without extensions.worktreeConfig, --worktree alone reads shared settings.
+    config = subprocess.run(
+        ["git", "config", "--path", "--null", "--show-scope", "--get-all", "core.hooksPath"],
+        cwd=project,
+        capture_output=True,
+    )
+    if config.returncode == 1 and not config.stdout:
+        return None
+    fields = config.stdout.split(b"\0")
+    if config.returncode or fields.pop() or len(fields) % 2:
+        raise DevbaseError("cannot inspect core.hooksPath")
+    selected, shared = [], [common / "hooks"]
+    for scope, value in zip(fields[::2], fields[1::2], strict=True):
+        targets = selected if scope == b"worktree" else shared
+        targets.append(Path(os.fsdecode(value)))
+    if not selected:
+        return None
+    hooks = git_dir / "hooks"
+    if (
+        selected != [hooks]
+        or effective != hooks
+        or hooks.resolve() != hooks
+        # A relative shared setting is evaluated from the main checkout for its commits.
+        or any((common.parent / path).resolve() == hooks for path in shared)
+    ):
+        raise DevbaseError(f"expected a private worktree core.hooksPath at {hooks}")
+    # prek rewrites existing native scripts in place. Never follow a link to a sibling.
+    if hooks.exists():
+        for entry in hooks.iterdir():
+            if entry.is_symlink() or (entry.is_file() and entry.stat().st_nlink != 1):
+                raise DevbaseError(f"unsafe link in private hooks directory: {entry}")
+    return git_dir
+
+
 def cmd_sync(project: Path, source: Path, config: dict[str, Any], args: argparse.Namespace) -> int:
     if os.environ.get("CI"):
         cmd_check(project, source, config, quiet=True)
@@ -1491,6 +1547,8 @@ def cmd_sync(project: Path, source: Path, config: dict[str, Any], args: argparse
         print("UPDATE" if (project / name).exists() else "CREATE", name)
     if dry_run:
         return 0
+    install_hooks = setup and bool(render_hooks(source, effective_components(config), config))
+    private_git_dir = _private_hook_git_dir(project) if install_hooks else None
     if args.remote:
         _publish_runtime(
             project,
@@ -1504,8 +1562,10 @@ def cmd_sync(project: Path, source: Path, config: dict[str, Any], args: argparse
         path = project / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    if setup and render_hooks(source, effective_components(config), config):
+    if install_hooks:
         install = ["prek", "install", "--config", HOOK_CONFIG]
+        if private_git_dir is not None:
+            install.extend(["--git-dir", str(private_git_dir)])
         if os.name == "posix":
             prek = shutil.which("prek")
             if not prek:

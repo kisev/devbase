@@ -10,6 +10,11 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Added
+
+- `task dev:setup` can install [private Git hooks](../docs/en/how-to/update-base.md) in a
+  prepared linked worktree, including on Git 2.53. The main checkout keeps its hooks.
+
 ## [0.4.1] - 2026-12-30
 
 ### Security

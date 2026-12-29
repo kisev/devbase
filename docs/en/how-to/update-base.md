@@ -65,6 +65,44 @@ Keep live pins frozen until all independent regression owners confirm success on
 including CI and partial staging. An interrupted or failed run or a preview alone is insufficient.
 Promote and commit only with explicit authorization.
 
+## Keep hooks private to a linked worktree
+
+Use this route if the main checkout needs to keep its current hooks. Leave shared Lefthook
+hooks installed and skip the uninstall instructions in the next section. Rehearse in an
+independent clone first. From the linked checkout, inspect Git's settings and record the
+previous values and hook scripts. An unset key normally returns status 1.
+
+```bash
+git worktree list --porcelain
+git config --show-origin --show-scope --get-all core.hooksPath
+git config --show-origin --get-regexp '^(extensions\.worktreeconfig|core\.(bare|worktree))$'
+git rev-parse --path-format=absolute --git-dir --git-common-dir --git-path hooks
+```
+
+Confirm the first two paths differ. Check the effective hooks of each checkout, including any
+registered through Git configuration. Use a private directory with no redirections, shared files
+or competing hooks. Enabling `extensions.worktreeConfig` affects the repository. Review
+`core.bare` and `core.worktree` with its owner before enabling it. If needed and approved, run
+`git config --local extensions.worktreeConfig true` once. DevBase never changes these settings.
+
+After approval, update the reviewed pin and pause other Git writes. Changing the path can
+temporarily leave the linked checkout without hooks. Run these commands there, stopping on error.
+
+```bash
+git config --worktree core.hooksPath "$(git rev-parse --absolute-git-dir)/hooks"
+git rev-parse --path-format=absolute --git-path hooks
+task dev:setup
+```
+
+Verify the path, repeat setup and test real Git events in the clone. Check partial commits,
+rejected messages and a push with an outgoing commit to a local bare remote. Confirm each selected
+job runs once, failures block Git and main still runs its original hooks. Test every Git client in use.
+
+If installation conflicts with a prior registration, stop and review ownership. Never force a shared
+install. To roll back, restore the previous worktree value or run `git config --worktree --unset core.hooksPath`
+if there was none. Restore the matching pins and verify Git events again. Leave the extension
+enabled if other worktrees depend on it.
+
 ## Move from Lefthook to prek
 
 Inspect active Git hooks before installing anything. An unset `core.hooksPath` normally returns status 1.
