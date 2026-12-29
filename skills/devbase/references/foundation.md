@@ -72,6 +72,15 @@ execution. On corruption, inspect the cache and repeat explicit setup. Never rem
 CI verifies the Taskfile pin, include digest, checkout and local pair before running checks.
 Pinned CI sync reports `No changes` or fails without applying templates.
 
+On POSIX revisions guarding j178/prek#3226, review active hooks and repeat approved
+`task dev:setup` after updating from 0.4.0. Only installed pre-commit and commit-msg hooks receive
+the check. Other events such as prepare-commit-msg and post-commit are outside its scope.
+Direct `prek run` and plain `prek install` bypass it. A pre-commit or commit-msg refusal may
+name an unrelated tracked edit whose permissions would change. Finish that edit separately
+or use an isolated checkout. Resolve inspection errors and Git warnings before proceeding.
+Filters and line-ending conversion can change restored bytes even when file modes are safe.
+Recheck real commits in a disposable clone, including safe and risky partial staging.
+
 On a reviewed local update, preview `task dev:sync -- --dry-run`, then run `task dev:sync` with approval.
 Check `git status --short` for new files and `git diff` for replacements. For a Ruff update, keep the
 new Python target but restore a custom 120-column line length. Verify the reconciled result with real

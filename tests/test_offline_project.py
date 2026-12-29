@@ -43,6 +43,39 @@ class TestOfflineProject(GitConsumerFixture):
             self.taskfile.read_text().replace("DEVBASE_PROFILES:", "DEVBASE_PRESETS:")
         )
 
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
+    def test_repeat_setup_upgrades_native_hooks_and_respects_the_active_index(self):
+        self.ruff_only()
+        self.run_tool("task", "-y", "dev:sync")
+        self.run_tool("prek", "install", "--config", devbase.HOOK_CONFIG)  # 0.4.0
+        notes = self.project / "notes.txt"
+        notes.write_text("base\n")
+        self.run_tool("git", "add", devbase.HOOK_CONFIG, notes.name)
+        self.run_tool("git", "commit", "-qm", "test: original hooks")
+        config = self.snapshot()
+        self.run_tool("task", "dev:setup")
+        self.run_tool("task", "dev:setup")
+        assert self.snapshot() == config
+
+        alternate = {"GIT_INDEX_FILE": str(self.project.parent / "alternate index")}
+        self.run_tool("git", "read-tree", "HEAD", env=alternate)
+        notes.write_text("pending\n")
+        notes.chmod(0o600)
+        self.run_tool("git", "add", notes.name)  # Unstaged only in the alternate index.
+        sample = self.project / "sample.py"
+        sample.write_text("print(1)\n")
+        self.run_tool("git", "add", sample.name, env=alternate)
+        self.env["GIT_ALLOW_PROTOCOL"] = "none"
+        commit = ("sh", "-c", 'umask 022 && exec git commit -qm "test: alternate index"')
+        self.run_tool(*commit, env=alternate, fail=True, error="notes.txt")
+        assert notes.stat().st_mode & 0o777 == 0o600
+        notes.chmod(0o644)
+        self.run_tool(*commit, env=alternate)
+        assert self.run_tool("git", "show", "HEAD:notes.txt") == "base"
+        assert self.run_tool("git", "show", ":notes.txt") == "pending"
+        assert self.run_tool("git", "show", "HEAD:sample.py") == "print(1)"
+        assert notes.read_text() == "pending\n"
+
     def test_explicit_ruff_offline_from_first_setup_through_deselection(self):
         self.ruff_only()
         self.run_tool("task", "-y", "dev:setup")

@@ -9,9 +9,19 @@ Use the [reviewed include](config.md) from the Git project root. Prepare Task, P
 
 `task dev:setup` fetches the exact commit, verifies the include and publishes a verified runtime in
 the external user cache. It fills missing defaults, preserves existing settings and runs
-`prek install --config .pre-commit-config.yaml` for selected local jobs. Review existing hooks before
-installation because prek can chain them. Only setup installs hooks. A clone needs setup again
+`prek install --config .pre-commit-config.yaml` with a POSIX `--hook-command` for selected local jobs.
+Review existing hooks before installation because prek can chain them.
+Only setup installs hooks. A clone needs setup again
 before offline use. A persistent DevBase checkout is unnecessary.
+
+On POSIX, the installed pre-commit and commit-msg hooks check tracked files with unstaged edits
+before prek runs. If recreating a file under the current umask could change its permissions,
+the commit stops and identifies the path. This includes files outside the job filters.
+Inspection errors and Git warnings, including line-ending conversion warnings, also stop
+the commit. Safe partial commits still use staged content. The check uses Git and the setup
+Python interpreter offline. It covers only pre-commit and commit-msg. Other events, including
+prepare-commit-msg, post-commit and pre-push, run without it.
+See [updating hooks](../how-to/update-base.md) for activation, recovery and limits.
 
 ## Sync
 

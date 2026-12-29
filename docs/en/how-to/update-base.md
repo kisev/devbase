@@ -86,7 +86,34 @@ Never force installation. Test accepted and rejected commits, partial staging an
 through Git in the clone. If enabled, test a rejected message and push an empty commit to a local bare remote.
 Confirm each check runs once, failures block Git and pending edits return.
 
+## Protect unstaged files on POSIX
+
+After upgrading from 0.4.0, review the active hooks as above and repeat `task dev:setup`
+in a prepared checkout. Updating the pin, sync, check and CI do not change installed hooks.
+Rehearse both supported and refused commits through Git. Direct `prek run` and a plain
+`prek install` bypass the temporary protection for [prek issue 3226](https://github.com/j178/prek/issues/3226).
+Only installed pre-commit and commit-msg hooks perform this check. Test other events such as
+prepare-commit-msg and post-commit independently.
+
+For example, restoring a tracked file with unstaged edits could change
+its mode from `0600` to `0664` under umask `002`. If the hook refuses the commit, inspect
+the reported path. Finish that edit separately or use an isolated checkout. Do not stage
+unrelated work or relax permissions to get past the check. Resolve inspection errors first.
+
+Git filters and line-ending conversion can change file contents during restoration even when
+permissions are safe. Warnings from the inspection command block the commit. Run `git diff`,
+review `.gitattributes` and `core.autocrlf`, and verify the restored bytes in the clone.
+
+The check covers ordinary Unix permission bits. ACLs, unusual filesystems, concurrent
+edits and changes by the jobs themselves can affect the outcome. It cannot repair existing changes.
+Before retiring the check, verify the upstream fix with native prek alone in a disposable clone.
+Test unrelated and partially staged edits on both accepted and rejected commits, checking file
+contents, modes and staged entries. After approval, update the pin and repeat setup.
+
 ## Roll back
+
+Restoring an older installation can reintroduce the permission issue. Keep affected commits
+on hold if the previous revision is unsafe.
 
 Restore the previous reviewed Git snapshot, matching Taskfile, CI pins, configurations and any older
 release files together. For a committed update use a reviewed `git revert`. Review new files separately.

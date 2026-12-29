@@ -10,6 +10,12 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking**. On POSIX, [repeat setup](../docs/en/how-to/update-base.md) to stop commits
+  before prek can change permissions on tracked files with unstaged edits. Safe partial
+  commits still work. Direct `prek run` is outside this protection.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

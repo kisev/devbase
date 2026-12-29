@@ -11,6 +11,76 @@ from tests import test_remote_includes as fixtures
 
 
 class TestNativeHooks(fixtures.GitConsumerFixture):
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
+    @pytest.mark.parametrize("event", ["pre-commit", "commit-msg"])
+    def test_refuse_mode_changes_before_prek(self, event, subtests):
+        config = self.project / ".pre-commit-config.yaml"
+        config.write_text(
+            f"""default_install_hook_types: [{event}]
+repos:
+  - repo: local
+    hooks:
+      - id: noop
+        name: Noop
+        entry: /bin/true
+        language: unsupported
+        stages: [{event}]
+        always_run: true
+"""
+        )
+        sample = self.project / "two words.txt"
+        sample.write_text("base\n")
+        self.run_tool("git", "add", config.name, sample.name)
+        self.run_tool("git", "commit", "-qm", "test: base")
+        self.include(expect_hooks=event == "pre-commit")
+        cache = self.project.parent / "unused-prek-home"
+        self.env.update(PREK_HOME=str(cache), GIT_ALLOW_PROTOCOL="none")
+        (self.project / "example.py").write_text("print(1)\n")
+        self.run_tool("git", "add", "example.py")
+        for mask, mode, expected, split in [
+            ("002", 0o600, "0664", False),
+            ("022", 0o640, "0644", False),
+            ("002", 0o644, "0664", True),
+            ("002", 0o755, "0775", True),
+            ("022", 0o664, "0644", True),
+        ]:
+            with subtests.test(mask=mask, mode=oct(mode), split=split):
+                sample.chmod(mode)
+                if split:
+                    sample.write_text("staged\n")
+                    self.run_tool("git", "add", sample.name)
+                sample.write_text("pending edit\n")
+                before = self.snapshot()
+                index = self.run_tool("git", "ls-files", "--stage")
+                self.run_tool(
+                    "sh",
+                    "-c",
+                    'umask "$1" && exec git commit -qm "test: unsafe mode"',
+                    "probe",
+                    mask,
+                    fail=True,
+                    error=f"prek could change '{sample.name}' from {mode:04o} to {expected}",
+                )
+                assert self.snapshot() == before and sample.stat().st_mode & 0o777 == mode
+                assert self.run_tool("git", "ls-files", "--stage") == index
+                assert not cache.exists()
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
+    def test_mode_inspection_failure_stops_before_prek(self):
+        self.include()
+        invalid = self.project.parent / "broken-index"
+        invalid.write_text("invalid\n")
+        self.run_tool(
+            "git",
+            "hook",
+            "run",
+            "pre-commit",
+            env={"GIT_INDEX_FILE": str(invalid)},
+            fail=True,
+            error="cannot inspect unstaged changes",
+        )
+        assert invalid.read_text() == "invalid\n"
+
     def test_selected_ruff_on_partially_staged_first_commit(self):
         # A separate native config must not shadow the file checked by our gate.
         (self.project / "prek.toml").write_text("repos = []\n")
@@ -35,6 +105,7 @@ class TestNativeHooks(fixtures.GitConsumerFixture):
         self.env.update(
             PATH=str(tools),
             GIT_ALLOW_PROTOCOL="none",
+            GIT_TRACE="1",
             RUFF=shutil.which("ruff") or pytest.fail("missing ruff"),
             LOG=str(log),
         )
@@ -97,6 +168,7 @@ repos:
   pre-push:
     cmds:
       - echo push >> "$HOME/calls"
+      - echo "$PRE_COMMIT_TO_REF" >> "$HOME/refs"
       - test ! -f "$HOME/reject"
 """
         )
@@ -106,7 +178,9 @@ repos:
         self.run_tool("task", "dev:setup")
         assert entry.read_bytes() == before
         assert taskfile.read_bytes() == tasks
-        self.run_tool("git", "add", ".pre-commit-config.yaml", "taskfile.yml")
+        notes = self.project / "notes.txt"
+        notes.write_text("base\n")
+        self.run_tool("git", "add", ".pre-commit-config.yaml", "taskfile.yml", notes.name)
         self.run_tool("git", "commit", "-qm", "invalid", fail=True, error="Project message")
         self.run_tool("git", "rev-parse", "--verify", "HEAD", fail=True)
         self.run_tool("git", "commit", "-qm", "test: declare project checks")
@@ -118,6 +192,10 @@ repos:
         assert calls.read_text() == "push\n"
         before_push = self.run_tool("git", "rev-parse", "HEAD")
         self.run_tool("git", "commit", "--allow-empty", "-qm", "test: empty update")
+        # A risky local edit must not consume push input or block the project job.
+        notes.write_text("pending edit\n")
+        notes.chmod(0o600)
+        next_push = self.run_tool("git", "rev-parse", "HEAD")
         reject = self.project.parent / "reject"
         reject.touch()
         assert "Project push" in self.run_tool(*push, fail=True)
@@ -136,6 +214,11 @@ repos:
         assert calls.read_text() == "push\npush\n"
         self.run_tool(*push)
         assert calls.read_text() == "push\npush\npush\n"
+        assert (self.project.parent / "refs").read_text().splitlines() == [
+            before_push,
+            next_push,
+            next_push,
+        ]
         assert self.run_tool("git", "rev-parse", "HEAD", cwd=remote) == self.run_tool(
             "git", "rev-parse", "HEAD"
         )
