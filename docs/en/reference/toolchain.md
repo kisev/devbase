@@ -48,7 +48,7 @@ staticcheck = "2026.2.2"
 
 ### Python
 
-- `python.ty` uses `ty = "1.5.0"`. Its generated `ty.toml` configures Python 3.12 and excludes `.devbase/`.
+- `python.ty` uses `ty = "1.5.0"` with Python 3.12 settings.
 - `python.uv` pins `uv = "0.14.0"` (mise registry, Apache-2.0 OR MIT).
 - `"pipx:pytest" = "9.2.0"` is the optional standalone pytest pin (pipx backend, MIT).
 - DevBase and the Python starter use a single uv environment with pytest 9.2.0 and pytest-xdist 3.9.0
@@ -103,7 +103,7 @@ The minimal TypeScript + Vite frontend uses Node LTS `26.15.1` + `npm` with comm
 
 The template:
 
-- selects `profiles = ["core", "ci", "rust", "typescript"]`;
+- selects `DEVBASE_PROFILES: ["core", "ci", "rust", "typescript"]`;
 - mirrors canonical CI pins `"aqua:rhysd/actionlint" = "1.7.12"` and `"aqua:zizmorcore/zizmor" = "1.33.1"` in
   `mise.toml`;
 - inherits core + Rust agent rules through `templates/bootstrap/tauri-rust-gui/.bootstrap.toml` with `agent = "rust"`;

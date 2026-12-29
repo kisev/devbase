@@ -1,34 +1,27 @@
-"""Runtime publication, migration and offline verification with native Task includes."""
+"""Runtime publication and offline verification with native Task includes."""
 
-import hashlib
-import json
 import os
 import shutil
 import stat
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 
-from scripts import devbase
 from tests import test_remote_includes as fixtures
 
 
 class TestRuntime(fixtures.GitConsumerFixture):
     def test_literal_tools_run_directly_after_runtime_checks(self):
         self.project = self.project.rename(self.project.with_name("consumer with spaces"))
-        config = self.project / devbase.CONFIG_REL
-        config.parent.mkdir()
-        config.write_text(
-            '[devbase]\ncomponents = ["python.ruff", "docs.tombi"]\n'
-            'exclude_components = ["core.license"]\n'
+        self.taskfile = self.project / "taskfile.yml"
+        self.include(
+            components=("python.ruff", "docs.tombi"), exclude=("core.gates", "core.license")
         )
-        self.include()
         task = shutil.which("task") or pytest.fail("missing task")
         tools = self.project.parent / "bin"
         tools.mkdir()
-        for name in ("python3", "git"):
+        for name in ("python3", "git", "cat"):
             (tools / name).symlink_to(shutil.which(name) or pytest.fail(name))
         for name in ("task", "ruff", "tombi"):
             tool = tools / name
@@ -73,19 +66,15 @@ class TestRuntime(fixtures.GitConsumerFixture):
         (tools / "ruff").unlink()
         assert "ruff" in invoke("python-ruff-check", error=True).stderr
         assert trace.read_text() == ""
-        (self.runtime() / "stacks/docs/checks.toml").write_text("broken")
+        (self.runtime_path() / "stacks/docs/checks.toml").write_text("broken")
         assert "dev:setup" in invoke("docs-tombi-format", error=True).stderr
         assert trace.read_text() == ""
 
-    def runtime(self):
-        manifest = json.loads((self.project / devbase.MANIFEST_REL).read_bytes())
-        cache = Path(self.env["XDG_CACHE_HOME"]) / "devbase"
-        return cache / manifest["base_source"]["commit"] / manifest["runtime_sha256"]
-
     def test_restore_exact_revision_and_reject_corruption_before_execution(self):
         self.include()
-        root = self.runtime()
-        old = (self.project / devbase.MANIFEST_REL).read_bytes()
+        root = self.runtime_path()
+        taskfile = self.project / "taskfile.yml"
+        pin = taskfile.read_bytes()
         marker = self.project / "executed"
         engine = root / "scripts/devbase.py"
         engine.write_text("open('executed', 'w').close()\n")
@@ -102,8 +91,6 @@ class TestRuntime(fixtures.GitConsumerFixture):
         adapter_target_bytes = adapter_target.read_bytes()
         adapter.unlink()
         adapter.symlink_to(adapter_target)
-        manifest = self.project / devbase.MANIFEST_REL
-        manifest_before_refusal = manifest.read_bytes()
         self.run_tool(
             "task", "--offline", "dev:check-core-license-policy", fail=True, error="task dev:setup"
         )
@@ -116,7 +103,7 @@ class TestRuntime(fixtures.GitConsumerFixture):
         assert adapter.is_symlink()
         assert adapter.resolve() == adapter_target.resolve()
         assert adapter_target.read_bytes() == adapter_target_bytes
-        assert manifest.read_bytes() == manifest_before_refusal
+        assert taskfile.read_bytes() == pin
         assert not marker.exists()
 
         # The fixture acts as the cache owner: remove the known-path symlink explicitly, then retry.
@@ -125,7 +112,7 @@ class TestRuntime(fixtures.GitConsumerFixture):
         assert not adapter.is_symlink()
         assert stat.S_ISREG(adapter.lstat().st_mode)
         assert adapter.read_bytes() == adapter_bytes
-        assert manifest.read_bytes() == manifest_before_refusal
+        assert taskfile.read_bytes() == pin
         assert not marker.exists()
         extra = root / "unexpected.py"
         extra.symlink_to(engine)
@@ -140,47 +127,44 @@ class TestRuntime(fixtures.GitConsumerFixture):
         assert extra.is_symlink()
         assert extra.resolve() == engine.resolve()
         assert engine.read_bytes() == extra_target_bytes
-        assert manifest.read_bytes() == manifest_before_refusal
+        assert taskfile.read_bytes() == pin
         assert not marker.exists()
         shutil.rmtree(root)
         self.run_tool("task", "--offline", "dev:check", fail=True, error="task dev:setup")
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         self.run_tool("task", "--offline", "dev:setup", fail=True)
         assert not root.exists()
-        assert (self.project / devbase.MANIFEST_REL).read_bytes() == old
+        assert taskfile.read_bytes() == pin
         self.env["GIT_ALLOW_PROTOCOL"] = "file"
         self.run_tool("task", "dev:setup")
         assert engine.is_file()
-        assert (self.project / devbase.MANIFEST_REL).read_bytes() == old
+        assert taskfile.read_bytes() == pin
+        assert not (self.project / ".devbase").exists()
         self.run_tool("task", "--offline", "dev:check-core-license-policy")
         self.run_tool("task", "--offline", "dev:check-python-ty", fail=True, error="unselected")
 
     def test_concurrent_publication(self):
         self.include()
-        root = self.runtime()
+        root = self.runtime_path()
         shutil.rmtree(root)
         projects = []
         for i in range(4):
             project = self.project.parent / f"project-{i}"
-            shutil.copytree(self.project / ".devbase", project / ".devbase")
+            self.run_tool("git", "init", "-qb", "main", project)
+            shutil.copyfile(self.project / "taskfile.yml", project / "taskfile.yml")
             projects.append(project)
 
         def publish(project):
-            self.run_tool(
-                "python3",
-                "-I",
-                "-B",
-                self.base / "scripts/devbase.py",
-                "sync",
-                "--remote",
-                "--devbase",
-                str(self.base),
-                "--expected-commit",
-                self.main,
-                "--expected-include-sha256",
-                hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest(),
-                cwd=project,
-            )
+            # Share only the runtime cache. Each Task process resolves its own Git include.
+            cache = project.with_name(project.name + "-cache")
+            env = {
+                "DEVBASE_ORIGINAL_CACHE_HOME": self.env["XDG_CACHE_HOME"],
+                "XDG_CACHE_HOME": str(cache),
+                "TASK_REMOTE_CACHE_DIR": str(cache / "remote"),
+            }
+            self.run_tool("task", "-y", "dev:sync", cwd=project, env=env)
+            self.run_tool("task", "--offline", "dev:check", cwd=project, env=env)
+            assert not (project / ".devbase").exists()
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(publish, projects))
@@ -194,50 +178,28 @@ class TestRuntime(fixtures.GitConsumerFixture):
         assert {path.name for path in root.parent.iterdir()} == {root.name, lock.name}
         self.run_tool("task", "--offline", "dev:check")
 
-    def test_migration_protects_modified_legacy_files_even_with_force(self, subtests):
-        self.include()
-        path = self.project / devbase.MANIFEST_REL
-        manifest = json.loads(path.read_bytes())
-        del manifest["runtime_sha256"]
-        for name, source in devbase.RETIRED.items():
-            file = self.project / name
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(b"old")
-            manifest["files"][name] = {
-                "profile": "core",
-                "source": source,
-                "tool": {
-                    ".devbase/lefthook.yml": "lefthook",
-                    ".devbase/taskfile.yml": "taskfile",
-                }.get(name, "devbase-script"),
-                "sha256": hashlib.sha256(b"old").hexdigest(),
-            }
-        unrelated = self.project / ".devbase/packs/local"
-        unrelated.write_bytes(b"mine")
-        path.write_text(json.dumps(manifest))
-        old = path.read_bytes()
-        for name in (".devbase/devbase.py", ".devbase/packs/licenses/license-policy.toml"):
-            with subtests.test(path=name):
-                edited = self.project / name
-                edited.write_bytes(b"edited")
-                self.run_tool(
-                    "task", "dev:sync", "--", "--resolve", "overwrite", fail=True, error="CONFLICT"
-                )
-                assert path.read_bytes() == old
-                assert edited.read_bytes() == b"edited"
-                edited.write_bytes(b"old")
-        self.run_tool("task", "dev:sync")
-        assert not any((self.project / name).exists() for name in devbase.RETIRED)
-        assert unrelated.read_bytes() == b"mine"
+    def test_legacy_state_requires_explicit_migration_even_with_overwrite(self):
+        self.write_root(components=("python.ruff",))
+        legacy = self.project / ".devbase"
+        legacy.mkdir()
+        files = {
+            "manifest.json": b'{"schema_version": 3}',
+            "config.toml": b'[devbase]\nprofiles = ["docs"]\n',
+            "devbase.py": b"open('executed', 'w').close()\n",
+            "local": b"mine",
+        }
+        for name, content in files.items():
+            (legacy / name).write_bytes(content)
+        for args in (("dev:setup",), ("dev:sync", "--", "--resolve", "overwrite")):
+            self.run_tool("task", "-y", *args, fail=True, error="legacy .devbase")
+            assert {p.name: p.read_bytes() for p in legacy.iterdir()} == files
+            assert not (self.project / "executed").exists()
+            assert not (self.project / "ruff.toml").exists()
 
-    def test_default_gates_pass_tombi_on_first_commit(self):
-        config = self.project / devbase.CONFIG_REL
-        config.parent.mkdir()
-        config.write_text(
-            '[devbase]\ncomponents = ["docs.tombi"]\n'
-            'exclude_components = ["core.prek", "core.license"]\n'
+    def test_native_tombi_checks_on_first_commit(self):
+        self.include(
+            components=("docs.tombi",), exclude=("core.gates", "core.prek", "core.license")
         )
-        self.include()
-        self.run_tool("tombi", "format", "--check", "--offline", devbase.GATES_REL)
+        self.run_tool("task", "--offline", "dev:check-docs-tombi-format")
         self.run_tool("git", "add", ".")
         self.run_tool("git", "commit", "-qm", "test: adopt DevBase")

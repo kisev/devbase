@@ -1,5 +1,33 @@
 version: '3'
 
+vars:
+  DEVBASE_PROFILES: [core, ci]
+  DEVBASE_COMPONENTS:
+    - docs.ryl
+    - docs.tombi
+    - docs.markdownlint
+    - docs.mdformat
+    - python.ruff
+    - python.ty
+  DEVBASE_REQUIRED_TASKS: [test, openspec-validate]
+  DEVBASE_PUBLISH_CI: 'true'
+  DEVBASE_LICENSE:
+    map:
+      copyright_holder: Kirill Sevriugin
+      copyright_year: '2026'
+  DEVBASE_OVERRIDES:
+    map:
+      paths:
+        markdownlint:
+          - '.claude/skills/openspec/**'
+          - '.claude/skills/openspec-apply-change/**'
+          - '.claude/skills/openspec-archive-change/**'
+          - '.claude/skills/openspec-explore/**'
+          - '.claude/skills/openspec-propose/**'
+          - '.claude/skills/openspec-sync-specs/**'
+          - '.claude/skills/openspec-update-change/**'
+          - '.claude/skills/openspec-verify-change/**'
+
 includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "remote/taskfile.yml"}}'
@@ -27,21 +55,36 @@ tasks:
       - prek validate-config .pre-commit-config.yaml
 
   devbase-check:
-    desc: Check DevBase managed files, fingerprint and gates for drift
+    desc: Verify native settings and required checks
     cmds:
       - task: dev:check
 
   fast:
     desc: Fast inner-loop gate (CI, docs, Python, sync and hook checks)
     cmds:
-      - task --offline dev:fast
+      - task --offline devbase-check
+      - task --offline prek-validate
+      - task --offline dev:check-ci-actionlint
+      - task --offline dev:check-ci-zizmor
+      - task --offline dev:check-docs-ryl-check
+      - task --offline dev:check-docs-ryl-format
+      - task --offline dev:check-docs-tombi-lint
+      - task --offline dev:check-docs-tombi-format
+      - task --offline dev:check-docs-markdownlint
+      - task --offline dev:check-docs-mdformat
+      - task --offline dev:check-python-ruff-check
+      - task --offline dev:check-python-ruff-format
+      - task --offline dev:check-python-ty
 
   pre-push:
     desc: Pre-push gate (fast checks, advisory license report, unit tests, OpenSpec validation)
     cmds:
-      - task --offline dev:pre-push
+      - task --offline fast
+      - task --offline dev:check-core-license-policy
+      - task --offline test
+      - task --offline openspec-validate
 
   full:
     desc: Full merge gate (all required checks and tests)
     cmds:
-      - task --offline dev:full
+      - task --offline pre-push

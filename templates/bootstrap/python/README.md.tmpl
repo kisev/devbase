@@ -15,10 +15,13 @@ Choose a Python project name distinct from all dependency names in `uv.lock`. Fo
 Install the pinned tools with `mise install` and make them available on PATH.
 Run `uv sync --locked` to prepare the development environment from `pyproject.toml` and `uv.lock`.
 This installs pytest and pytest-xdist for local tests and type checking. Repeat after dependency updates.
-Run `task dev:setup -- --target-commit <full-sha>` to prepare the external runtime and install offline hooks with prek.
-Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+Run `task dev:setup` to prepare the external runtime and install offline hooks with prek.
+Commit the project-owned `.pre-commit-config.yaml` created by the renderer. Reconcile hook changes on upgrades.
 On a clone, `task dev:setup` restores the locked revision.
-Use `task dev:sync -- --target-commit <full-sha>` to apply reviewed updates.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 Run the suite offline on two workers. For serial debugging, use the second command instead.
 
@@ -35,7 +38,7 @@ uv run --locked --offline pytest -n 0
 - `python.pytest` maps to `task test`, which calls `dev:check-python-pytest` in the locked environment.
   Keep tests out of `fast` and commit hooks. Each invocation of `pre-push` or `full` runs the suite once.
 - Keep `task full` as the merge gate and the advisory `dev:check-core-license-policy` in `pre-push` and `full`.
-  Preserve all selected checks under `[profile_checks]`. Do not add duplicate linters, formatters or type checkers.
+  Preserve all selected checks in `taskfile.yml`. Do not add duplicate linters, formatters or type checkers.
 
 ## Commit convention
 

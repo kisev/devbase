@@ -15,7 +15,8 @@ license policy, Rune-future-only and no-Electron/no-Bun boundaries, offline test
 DevBase MUST ship `templates/bootstrap/tauri-rust-gui/` rendered by `scripts/bootstrap.py` with `_common` and existing
 `core`/`ci`/`rust`/`typescript` profile contracts. The template MUST declare `.bootstrap.toml`
 (`schema_version = 1`, `agent = "rust"`) to compose `AGENTS.md` from core and Rust rules without materializing metadata,
-and MUST NOT define `AGENTS.md`. Tauri 2 MUST be the default Rust GUI stack, Electron MUST NOT be included, and Rune MUST
+and MUST NOT define `AGENTS.md`. Tauri 2 MUST be the default Rust GUI stack, Electron MUST NOT be included,
+and Rune MUST
 be future-only with no implementation.
 
 #### Scenario: Renderer produces a complete Tauri 2 project offline
@@ -23,7 +24,7 @@ be future-only with no implementation.
 - **WHEN** the bootstrap renderer renders `tauri-rust-gui` into a temporary project with the project name, holder,
   year and local DevBase source arguments offline
 - **THEN** the rendered project contains the common skeleton, Tauri 2 Rust workspace under `src-tauri/`, minimal
-  TypeScript + Vite frontend, `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`, `AGENTS.md`
+  TypeScript + Vite frontend, `taskfile.yml`, `.pre-commit-config.yaml`, `mise.toml`, `AGENTS.md`
   and bilingual docs indexes, `.bootstrap.toml` is absent from the output, and no unresolved `@@...@@` placeholders or
   `.tmpl` destination names remain
 
@@ -51,23 +52,23 @@ be future-only with no implementation.
 
 ### Requirement: Template selects current foundation profiles and preserves gate integrity
 
-The template MUST select `core`, `ci`, `rust` and `typescript` without a local source and retain license holder/year
-and overrides. Map every selected check under `[profile_checks]` to mandatory `full`, CI tasks to all tiers
-and `required`, and the advisory license task to `pre-push` and `full` only. Taskfile, mise and CI workflows MUST
-align. Sync and check MUST pass offline with schema v3 provenance.
+The root Taskfile MUST select core, CI, Rust and TypeScript, preserve license holder/year and project overrides,
+map every selected check to `full`, place CI tasks in `fast`/`pre-push`/`full`, keep `core.license-policy` in
+`pre-push`/`full` only, and keep `full` mandatory. Taskfile/mise/CI workflows MUST align, and sync/check MUST
+pass offline
+with the reviewed source pin.
 
 #### Scenario: Config selects profiles and license placeholders without spdx
 
-- **WHEN** rendered `.devbase/config.toml` is inspected
-- **THEN** profiles are `["core", "ci", "rust", "typescript"]`, `source` is absent,
-  `[license]` has `copyright_holder`/`copyright_year` only with no `spdx`, and project overrides remain present
-- **AND** the remote Task include supports initial `dev:setup` with a reviewed full target commit
+- **WHEN** rendered Taskfile selection is inspected
+- **THEN** profiles are `["core", "ci", "rust", "typescript"]`, the Task include is pinned,
+  the Taskfile supplies the license holder and year with no `spdx`, and project overrides remain present
 - **AND** new templates no longer configure license allow or deny tables
 
 #### Scenario: Selected component checks map under profile_checks and full
 
-- **WHEN** rendered `.devbase/gates.toml` is inspected
-- **THEN** `[profile_checks]` maps `core.sync-check`, `core.prek-validate`, `core.license-policy`, `ci.actionlint`,
+- **WHEN** rendered Taskfile tiers is inspected
+- **THEN** the Taskfile maps `core.sync-check`, `core.prek-validate`, `core.license-policy`, `ci.actionlint`,
   `ci.zizmor`, `rust.rustfmt`, `rust.clippy`, `rust.nextest`, `rust.deny`, `typescript.oxlint`,
   `typescript.oxfmt-format`, `typescript.tsc` and `typescript.vitest` to tasks in `full`, every required task appears in
   `full`, and `core.license-policy` has no hook
@@ -76,7 +77,7 @@ align. Sync and check MUST pass offline with schema v3 provenance.
 
 - **WHEN** the template gates/Taskfile/mise are parsed and compared with the selected profile checks
 - **THEN** every selected check maps to a task in `full`, `ci.actionlint`/`ci.zizmor` tasks appear in
-  `required`/`fast`/`pre-push`/`full`, `dev:check-core-license-policy` is absent from `fast` and present in
+  `fast`/`pre-push`/`full`, `dev:check-core-license-policy` is absent from `fast` and present in
   `pre-push`/`full`, no `license-policy` hook or `core.secrets`/`core.vulnerabilities` task exists, actionlint/zizmor
   pins match canonical versions, and the template claims no `spdx` field or legacy manifest schema
 
@@ -85,8 +86,8 @@ align. Sync and check MUST pass offline with schema v3 provenance.
 - **WHEN** the rendered project runs `dev:sync`, repeated `dev:sync`, `dev:check`, gates validation and sync dry-run
   against the local checkout with network disabled
 - **THEN** the first sync materializes only selected core/ci/rust/typescript managed files including managed
-  `devbase-*.yml` workflows and the setup action plus a `schema_version = 3` manifest with `base_source` exact commit
-  and `base_fingerprint`, repeated sync reports `No changes`, check and gates pass, dry-run leaves files unchanged,
+  `devbase-*.yml` workflows and the setup action without a delivery manifest,
+  repeated setup preserves project customizations, check and gates pass, dry-run leaves files unchanged,
   generated tasks/hooks cover only selected components, and project-owned files (including `.github/workflows/ci.yml`)
   remain unchanged
 
@@ -256,7 +257,7 @@ placeholders, Rust/TypeScript/CI markers, README quick-start sync order, offline
 - **WHEN** `tests/test_bootstrap_tauri.py` and its test environment are inspected
 - **THEN** pytest exercises standard-library rendering and YAML structural checks without optional `yq` skips,
   requires no network installs, uses unreachable proxies, creates no secrets, and covers package/lock pins, Node/npm
-  defaults, no binary icon placeholders and schema v3 provenance
+  defaults, no binary icon placeholders and the reviewed Taskfile source pin
 
 #### Scenario: Test suite renders and checks the template offline
 

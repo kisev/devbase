@@ -12,15 +12,11 @@ from tests import test_remote_includes as fixtures
 
 class TestNativeHooks(fixtures.GitConsumerFixture):
     def test_selected_ruff_on_partially_staged_first_commit(self):
-        config = self.project / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text(
-            '[devbase]\ncomponents = ["python.ruff"]\n'
-            'exclude_components = ["core.prek", "core.license"]\n'
-        )
         # A separate native config must not shadow the file checked by our gate.
         (self.project / "prek.toml").write_text("repos = []\n")
-        self.include()
+        self.include(
+            components=("python.ruff",), exclude=("core.gates", "core.prek", "core.license")
+        )
         for event in ("pre-push", "commit-msg"):
             assert not (self.project / ".git/hooks" / event).exists()
         hooks = (self.project / ".pre-commit-config.yaml").read_text()
@@ -28,7 +24,7 @@ class TestNativeHooks(fixtures.GitConsumerFixture):
         assert "tombi" not in hooks
 
         # The installed lint jobs need just the local config and prepared tools.
-        shutil.rmtree(config.parent)
+        assert not (self.project / ".devbase").exists()
         shutil.rmtree(Path(self.env["XDG_CACHE_HOME"]))
         (self.project / "taskfile.yml").unlink()
         tools = self.project.parent / "bin"
@@ -106,7 +102,7 @@ repos:
         )
         taskfile = self.project / "taskfile.yml"
         tasks = taskfile.read_bytes()
-        self.run_tool("task", "dev:sync", "--", "--target-commit", self.main)
+        self.run_tool("task", "dev:sync")
         self.run_tool("task", "dev:setup")
         assert entry.read_bytes() == before
         assert taskfile.read_bytes() == tasks
@@ -145,21 +141,15 @@ repos:
         )
 
     def test_setup_without_selected_hooks(self):
-        config = self.project / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text('[devbase]\nexclude_components = ["core.prek", "core.license"]\n')
-        self.include(expect_hooks=False)
+        self.include(expect_hooks=False, exclude=("core.gates", "core.prek", "core.license"))
         assert not (self.project / ".pre-commit-config.yaml").exists()
         self.run_tool("task", "--offline", "dev:check")
 
     def test_no_selected_hooks_leaves_foreign_config_alone(self):
-        config = self.project / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text('[devbase]\nexclude_components = ["core.prek", "core.license"]\n')
         other = self.project / "other.yaml"
         other.write_text("repos: []\n")
         (self.project / ".pre-commit-config.yaml").symlink_to(other)
-        self.include(expect_hooks=False)
+        self.include(expect_hooks=False, exclude=("core.gates", "core.prek", "core.license"))
         self.run_tool("task", "--offline", "dev:check")
         assert other.read_text() == "repos: []\n"
 
@@ -177,7 +167,7 @@ repos:
         self.run_tool("prek", "uninstall")
         hook = self.project / ".git/hooks/pre-commit"
         assert not hook.exists()
-        self.run_tool("task", "dev:sync", "--", "--target-commit", self.main)
+        self.run_tool("task", "dev:sync")
         assert not hook.exists()
         pair = {
             "CI": "true",

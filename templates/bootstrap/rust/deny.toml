@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: rust). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# DevBase default. Review explicit updates with git diff.
 #
 # cargo-deny scope is bans and sources only. Dependency policy remains owned
 # by core.license-policy (`dev:check-core-license-policy`); this file

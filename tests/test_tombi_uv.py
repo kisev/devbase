@@ -1,10 +1,8 @@
 """Use real offline Tombi and the installed Git entrypoint with private caches."""
 
-import json
 import os
 import shlex
 import shutil
-import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,7 +18,7 @@ GOOD = "[tool.uv]\npackage = false\n"
 BAD = GOOD.replace("false", '"invalid"')
 RULES = """[files]
 include = ["**/*.toml"]
-exclude = [".devbase/**", "ignored/**"]
+exclude = ["ignored/**"]
 
 [[overrides]]
 files.include = ["vendor/**/pyproject.toml"]
@@ -43,12 +41,14 @@ class TestSchema:
 
     def test_exact_paths_and_round_trip(self, subtests):
         config = {"devbase": {"components": ["docs.tombi"]}, "overrides": {}}
-        original = devbase.dump_config(config)
         for paths in ([], [PY, NESTED]):
-            config["overrides"]["tombi_uv"] = paths
-            text = devbase.dump_config(devbase.validate_config(config))
-            assert tomllib.loads(text)["overrides"].get("tombi_uv", []) == paths
-            assert (text == original) == (not paths)
+            root = {
+                "vars": {
+                    "DEVBASE_COMPONENTS": ["docs.tombi"],
+                    "DEVBASE_OVERRIDES": {"map": {"tombi_uv": paths}},
+                }
+            }
+            assert devbase.taskfile_config(root)["overrides"].get("tombi_uv", []) == paths
         for invalid in (
             PY,
             [1],
@@ -72,19 +72,25 @@ class TestSchema:
             devbase.validate_config(config)
 
     def test_pin_and_inputs(self, tmp_path):
-        config = {"overrides": {"tombi_uv": [PY]}}
+        config = devbase.taskfile_config(
+            {
+                "vars": {
+                    "DEVBASE_COMPONENTS": ["docs.tombi"],
+                    "DEVBASE_OVERRIDES": {"map": {"tombi_uv": [PY]}},
+                }
+            }
+        )
         source = tmp_path
         for name in ("core/tools.toml", devbase.UV_SCHEMA, devbase.UV_LICENSE):
             (source / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, source / name)
-        inputs = devbase.runtime_inputs(source, {}, ["docs.tombi"], config)
+        inputs = devbase.runtime_inputs(source)
         assert devbase.UV_SCHEMA in inputs
-        assert devbase.UV_SCHEMA not in devbase.runtime_inputs(source, {}, ["docs.tombi"])
         for name in (devbase.UV_LICENSE, devbase.UV_SCHEMA, "core/tools.toml"):
             path = source / name
             path.write_text('[tools]\nuv = "changed"\n')
             with pytest.raises(devbase.DevbaseError, match="tombi_uv"):
-                devbase.runtime_inputs(source, {}, ["docs.tombi"], config)
+                devbase.build_desired(tmp_path, source, config, None)
             shutil.copyfile(ROOT / name, path)
 
     def test_native_filters_and_directives(self, tmp_path):
@@ -136,26 +142,33 @@ class TestTombiConsumer(fixtures.GitConsumerFixture):
     def prepare(self, enabled):
         rules = self.project / "tombi.toml"
         rules.write_text(RULES)
-        config = self.project / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text(
-            '[devbase]\ncomponents = ["docs.tombi"]\n'
-            'exclude_components = ["core.license", "core.prek"]\n'
-            '[overrides]\nproject_owned_configs = ["tombi.toml"]\n'
-            + (f'tombi_uv = ["{PY}", "{NESTED}", "fmt/sub/{PY}"]\n' if enabled else "")
-        )
         for name in (PY, NESTED, "fmt/sub/" + PY):
             p = self.project / name
             p.parent.mkdir(exist_ok=True, parents=True)
             p.write_text(GOOD)
-        self.include()
-        self.env["GIT_ALLOW_PROTOCOL"] = "none"
-        manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
-        runtime = (
-            Path(self.env["XDG_CACHE_HOME"]) / "devbase" / self.main / manifest["runtime_sha256"]
+        self.include(
+            components=["docs.tombi"],
+            exclude=["core.license", "core.license-policy", "core.prek"],
+            extra="""tasks:
+  fast:
+    cmds:
+      - task: dev:check
+      - task: dev:check-docs-tombi-lint
+      - task: dev:check-docs-tombi-format
+  pre-push:
+    cmds:
+      - task: fast
+  full:
+    cmds:
+      - task: fast
+""",
+            overrides={
+                "project_owned_configs": ["tombi.toml"],
+                "tombi_uv": [PY, NESTED, "fmt/sub/" + PY] if enabled else [],
+            },
         )
-        assert (runtime / devbase.UV_SCHEMA).exists() == enabled
-        return runtime
+        self.env["GIT_ALLOW_PROTOCOL"] = "none"
+        return self.runtime_path()
 
     def test_default_keeps_only_the_base_checks(self):
         self.prepare(False)

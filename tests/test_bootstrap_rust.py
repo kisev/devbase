@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,32 +13,27 @@ from scripts import devbase
 from tests.bootstrap_checks import (
     SECRET_PATTERNS,
     assert_commit_rule,
+    assert_tiers,
     assert_yaml_structure,
     combined,
     expand_tasks,
     offline_env,
+    reviewed_source,
     run_command,
     snapshot_tree,
     task_block,
     task_calls,
 )
-from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
-BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
-DEVBASE_SCRIPT = REPO / "scripts" / "devbase.py"
 BOOTSTRAP_ROOT = REPO / "templates" / "bootstrap"
-COMMON = BOOTSTRAP_ROOT / "_common"
 TEMPLATE_DIR = BOOTSTRAP_ROOT / "rust"
 RUST_AGENT = REPO / "templates" / "agents" / "rust.md"
-CORE_AGENT = REPO / "templates" / "agents" / "core.md"
 DENY_STACK_TEMPLATE = REPO / "stacks" / "rust" / "files" / "deny.toml.tmpl"
 CANONICAL_TOOLS = REPO / "core" / "tools.toml"
 
 TEMPLATE_FILES = {
     ".config/nextest.toml",
-    ".devbase/config.toml.tmpl",
-    ".devbase/gates.toml.tmpl",
     "Cargo.toml.tmpl",
     "README.md.tmpl",
     "deny.toml",
@@ -53,8 +45,6 @@ TEMPLATE_FILES = {
 }
 RUST_DESTINATIONS = {
     ".config/nextest.toml",
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
     "Cargo.toml",
     "README.md",
     "deny.toml",
@@ -65,8 +55,7 @@ RUST_DESTINATIONS = {
     "tests/cli.rs",
 }
 COMMON_DESTINATIONS = {
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
+    ".pre-commit-config.yaml",
     ".github/workflows/ci.yml",
     "CHANGELOG.md",
     "changelog/en.md",
@@ -123,27 +112,11 @@ FAST_TASKS = {
 }
 PRE_PUSH_TASKS = REQUIRED_TASKS
 FULL_TASKS = REQUIRED_TASKS
-EXPECTED_COMPONENTS = [
-    "core.sync",
-    "core.taskfile",
-    "core.prek",
-    "core.editorconfig",
-    "core.license",
-    "core.license-policy",
-    "rust.rustfmt",
-    "rust.clippy",
-    "rust.nextest",
-    "rust.deny",
-    "ci.actionlint",
-    "ci.zizmor",
-    "ci.github",
-]
 CRATES_IO_INDEX = "https://github.com/rust-lang/crates.io-index"
-BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
-FULL_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@DEVBASE_TASKFILE_SHA256@@",
+    "@@DEVBASE_COMMIT@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -151,7 +124,6 @@ LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout
 
 
 def render_args(
-    script: Path,
     output: Path,
     *,
     devbase_source: str = LONG_SOURCE,
@@ -161,7 +133,7 @@ def render_args(
 ) -> list[str]:
     return [
         sys.executable,
-        str(script),
+        str(reviewed_source() / "scripts/bootstrap.py"),
         "render",
         "rust",
         "--project",
@@ -180,12 +152,11 @@ def render_args(
 def render_rust(
     output: Path,
     *,
-    script: Path = BOOTSTRAP_SCRIPT,
     cwd: Path = REPO,
     devbase_source: str = LONG_SOURCE,
 ) -> subprocess.CompletedProcess[str]:
     return run_command(
-        render_args(script, output, devbase_source=devbase_source),
+        render_args(output, devbase_source=devbase_source),
         cwd,
         offline_env(),
     )
@@ -204,62 +175,6 @@ def assert_no_stale_claims(text: str, where: str) -> None:
     lowered = text.lower()
     for stale in ("core.secrets", "core.vulnerabilities", "spdx", "core/license-policy.toml"):
         assert stale not in lowered, f"stale reference {stale!r} in {where}"
-
-
-def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
-    source = root / "fixture-source"
-    (source / "scripts").mkdir(parents=True)
-    shutil.copytree(REPO / "remote", source / "remote")
-    (source / "core").mkdir(parents=True)
-    shutil.copy2(DEVBASE_SCRIPT, source / "scripts" / "devbase.py")
-    shutil.copy2(BOOTSTRAP_SCRIPT, source / "scripts" / "bootstrap.py")
-    shutil.copy2(CANONICAL_TOOLS, source / "core" / "tools.toml")
-    for relative in (
-        "stacks/core",
-        "stacks/ci",
-        "stacks/rust",
-        "packs/licenses",
-        "templates/hooks",
-    ):
-        shutil.copytree(
-            REPO / relative,
-            source / relative,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-    shutil.copytree(COMMON, source / "templates" / "bootstrap" / "_common")
-    shutil.copytree(TEMPLATE_DIR, source / "templates" / "bootstrap" / "rust")
-    agents = source / "templates" / "agents"
-    agents.mkdir(parents=True)
-    shutil.copy2(CORE_AGENT, agents / "core.md")
-    shutil.copy2(RUST_AGENT, agents / "rust.md")
-
-    git = ["git", "-C", str(source)]
-    for args in (
-        ["init", "-q"],
-        ["add", "-A"],
-        [
-            "-c",
-            "user.name=DevBase Test",
-            "-c",
-            "user.email=devbase-test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "fixture source",
-        ],
-    ):
-        proc = run_command([*git, *args], root, env)
-        if proc.returncode != 0:
-            raise AssertionError(f"git {' '.join(args)} failed: {combined(proc)}")
-    revision = run_command([*git, "rev-parse", "HEAD"], root, env)
-    if revision.returncode != 0:
-        raise AssertionError(f"git rev-parse HEAD failed: {combined(revision)}")
-    commit = revision.stdout.strip()
-    if not FULL_COMMIT_RE.fullmatch(commit):
-        raise AssertionError(f"unexpected fixture commit: {commit!r}")
-    return source, commit
 
 
 class TestRustTemplateStatic:
@@ -329,7 +244,9 @@ class TestRustTemplateRender:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = offline_env()
-            listed = run_command([sys.executable, str(BOOTSTRAP_SCRIPT), "list"], REPO, env)
+            listed = run_command(
+                [sys.executable, str(reviewed_source() / "scripts/bootstrap.py"), "list"], REPO, env
+            )
             assert listed.returncode == 0, combined(listed)
             assert "rust" in listed.stdout.splitlines()
             assert "_common" not in listed.stdout.splitlines()
@@ -435,12 +352,11 @@ class TestRustTemplateRender:
             assert set(deny) == {"bans", "sources"}
             assert (project / "deny.toml").read_bytes() == DENY_STACK_TEMPLATE.read_bytes()
 
-            config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
+            config = devbase.load_config(project / "taskfile.yml")
             assert config["devbase"]["profiles"] == ["core", "ci", "rust"]
             assert config["devbase"]["components"] == []
             assert config["devbase"]["exclude_components"] == []
             assert "source" not in config["devbase"]
-            assert config["devbase"]["extensions"] == []
             assert "spdx" not in config["license"]
             assert config["license"]["copyright_holder"] == "Sample Holder"
             assert config["license"]["copyright_year"] == "2026"
@@ -448,31 +364,10 @@ class TestRustTemplateRender:
             assert config["overrides"].get("exclude") == []
             assert config["overrides"].get("excluded_tools") == []
 
-            gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-            assert set(gates["required"]) == REQUIRED_TASKS
+            gates = assert_tiers(project, EXPECTED_PROFILE_CHECKS)
             assert set(gates["fast"]) == FAST_TASKS
             assert set(gates["pre-push"]) == PRE_PUSH_TASKS
             assert set(gates["full"]) == FULL_TASKS
-            assert "dev:check-core-license-policy" not in gates["fast"]
-            assert "dev:check-core-license-policy" in gates["pre-push"]
-            assert "dev:check-core-license-policy" in gates["full"]
-            for task_name in REQUIRED_TASKS:
-                assert task_name in gates["full"]
-            for task_name in EXPECTED_PROFILE_CHECKS.values():
-                assert task_name in gates["full"]
-            for check_key in ("rust.clippy", "rust.nextest", "rust.deny"):
-                assert EXPECTED_PROFILE_CHECKS[check_key] not in gates["fast"]
-            assert "test" not in gates["fast"]
-            for check_key in ("rust.rustfmt", "rust.clippy", "rust.nextest", "rust.deny"):
-                assert EXPECTED_PROFILE_CHECKS[check_key] in gates["pre-push"]
-            for stale in ("core.secrets", "core.vulnerabilities"):
-                assert stale not in gates["profile_checks"]
-                assert stale not in gates["required"]
-            raw_gates = tomllib.loads(
-                (TEMPLATE_DIR / ".devbase/gates.toml.tmpl").read_text(encoding="utf-8")
-            )
-            assert raw_gates == gates
 
             mise_text = (project / "mise.toml").read_text(encoding="utf-8")
             assert "bun" not in mise_text.lower()
@@ -485,10 +380,6 @@ class TestRustTemplateRender:
             assert raw_mise["tools"] == EXPECTED_TOOLS
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            assert (
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
-                in taskfile
-            )
             assert "flatten: true" in taskfile
             assert ".devbase/taskfile.yml" not in taskfile
             assert "remotes:" not in taskfile
@@ -624,7 +515,7 @@ class TestRustTemplateRender:
                 "core.license-policy",
                 "advisory",
                 "incomplete coverage",
-                "profile_checks",
+                "taskfile.yml",
                 "full",
                 "conventional commits 1.0.0",
                 "secrets",
@@ -655,8 +546,6 @@ class TestRustTemplateRender:
                 "Cargo.toml.tmpl",
                 ".config/nextest.toml",
                 "deny.toml",
-                ".devbase/config.toml.tmpl",
-                ".devbase/gates.toml.tmpl",
                 "mise.toml.tmpl",
             )
             for relative in raw_toml:
@@ -666,8 +555,6 @@ class TestRustTemplateRender:
                 "Cargo.toml",
                 ".config/nextest.toml",
                 "deny.toml",
-                ".devbase/config.toml",
-                ".devbase/gates.toml",
                 "mise.toml",
             )
             for relative in rendered_toml:
@@ -687,229 +574,3 @@ class TestRustTemplateRender:
             ):
                 with subtests.test(yaml=path.name):
                     assert_yaml_structure(path, root_keys)
-
-
-class TestRustFixture:
-    def test_isolated_fixture_sync_check_gates_offline_without_cargo(self, subtests) -> None:
-        assert shutil.which("git") is not None, "git must be installed for the offline fixture"
-        env = offline_env()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            env["XDG_CACHE_HOME"] = str(root / "cache")
-            source, commit = make_isolated_source(root, env)
-            project = root / "project"
-            render = render_rust(
-                project,
-                script=source / "scripts" / "bootstrap.py",
-                cwd=source,
-                devbase_source=str(source),
-            )
-            assert render.returncode == 0, combined(render)
-            assert set(snapshot_tree(project)) == EXPECTED_RENDERED_FILES
-            project_owned_before = snapshot_tree(project)
-            deny_before = (project / "deny.toml").read_bytes()
-            assert deny_before == (source / "stacks/rust/files/deny.toml.tmpl").read_bytes()
-
-            sync = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert sync.returncode == 0, combined(sync)
-            assert "CONFLICT" not in combined(sync)
-            assert "conflict" not in combined(sync).lower()
-
-            for relative, content in project_owned_before.items():
-                assert (project / relative).read_bytes() == content, (
-                    f"project-owned file changed during sync: {relative}"
-                )
-            assert (project / "deny.toml").read_bytes() == deny_before
-
-            for destination in (
-                ".devbase/manifest.json",
-                ".editorconfig",
-                ".github/actions/devbase-setup/action.yml",
-                ".github/workflows/devbase-fast.yml",
-                ".github/workflows/devbase-pre-push.yml",
-                ".github/workflows/devbase-full.yml",
-                ".github/workflows/devbase-security.yml",
-                ".github/workflows/devbase-docs-site.yml",
-                "LICENSE",
-                "clippy.toml",
-                "deny.toml",
-                "rustfmt.toml",
-            ):
-                assert (project / destination).is_file(), f"missing synced file {destination}"
-
-            manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            assert manifest["schema_version"] == 3
-            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "config.toml",
-                "gates.toml",
-                "manifest.json",
-            }
-            assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
-            assert manifest["base_revision"] == commit
-            assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
-            assert set(manifest["profiles"]) == {"core", "ci", "rust"}
-            assert manifest["components"] == EXPECTED_COMPONENTS
-            assert "core.secrets" not in manifest["components"]
-            assert "core.vulnerabilities" not in manifest["components"]
-            assert "deny.toml" in manifest["files"]
-            deny_entry = manifest["files"]["deny.toml"]
-            assert deny_entry["source"] == "stacks/rust/files/deny.toml.tmpl"
-            assert deny_entry["tool"] == "cargo-deny"
-            assert (
-                deny_entry["sha256"]
-                == hashlib.sha256((project / "deny.toml").read_bytes()).hexdigest()
-            )
-            for managed in (
-                ".editorconfig",
-                "LICENSE",
-                "rustfmt.toml",
-                "clippy.toml",
-                "deny.toml",
-                ".github/workflows/devbase-fast.yml",
-                ".github/actions/devbase-setup/action.yml",
-            ):
-                assert managed in manifest["files"]
-
-            license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            assert license_text.startswith("MIT License\n\n")
-            assert "Copyright (c) 2026 Sample Holder\n" in license_text
-
-            config = devbase.load_config(project / ".devbase/config.toml")
-            commands = {
-                check.task_name: check.command
-                for check in devbase.load_profile_checks(source, None, config)
-            }
-            for task_name, command in (
-                ("dev:check-rust-rustfmt", "cargo fmt --all -- --check"),
-                (
-                    "dev:check-rust-clippy",
-                    "cargo clippy --all-targets --all-features -- -D warnings",
-                ),
-                ("dev:check-rust-nextest", "cargo nextest run"),
-                ("dev:check-rust-deny", "cargo deny --offline check bans sources"),
-                (
-                    "dev:check-core-license-policy",
-                    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
-                ),
-            ):
-                with subtests.test(task=task_name):
-                    assert command in commands[task_name]
-            for stale in ("dev:check-core-secrets", "dev:check-core-vulnerabilities"):
-                assert stale not in commands
-
-            hooks = (project / ".pre-commit-config.yaml").read_text()
-            assert "id: rustfmt" in hooks
-            assert "rustfmt --check" in hooks
-            for absent in ("id: nextest", "id: deny", "cargo nextest", "cargo deny"):
-                assert absent not in hooks
-
-            after_sync = snapshot_tree(project)
-
-            repeat = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert repeat.returncode == 0, combined(repeat)
-            assert "No changes" in repeat.stdout
-            assert snapshot_tree(project) == after_sync
-
-            check = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "check",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert check.returncode == 0, combined(check)
-            assert check.stdout.strip() == "OK"
-            assert snapshot_tree(project) == after_sync
-
-            dry_run = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                    "--dry-run",
-                ],
-                project,
-                env,
-            )
-            assert dry_run.returncode == 0, combined(dry_run)
-            assert "No changes" in dry_run.stdout
-            assert snapshot_tree(project) == after_sync
-
-            pinned = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                ],
-                project,
-                env,
-            )
-            assert pinned.returncode == 0, combined(pinned)
-            assert "No changes" in pinned.stdout
-            assert snapshot_tree(project) == after_sync
-
-            gates = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "gates",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert gates.returncode == 0, combined(gates)
-            assert gates.stdout.strip() == "ok"
-            assert snapshot_tree(project) == after_sync

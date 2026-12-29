@@ -1,11 +1,8 @@
-"""Verified target arguments for direct remote-engine test fixtures."""
+"""Disposable project environments for native Task and hook checks."""
 
 from __future__ import annotations
 
-import hashlib
 import os
-import subprocess
-from pathlib import Path
 
 
 def fixture_env() -> dict[str, str]:
@@ -15,11 +12,3 @@ def fixture_env() -> dict[str, str]:
     }
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return env
-
-
-def target_args(source: Path) -> list[str]:
-    commit = subprocess.check_output(
-        ["git", "-C", str(source), "rev-parse", "HEAD"], text=True, env=fixture_env()
-    ).strip()
-    digest = hashlib.sha256((source / "remote" / "taskfile.yml").read_bytes()).hexdigest()
-    return ["--expected-commit", commit, "--expected-include-sha256", digest]

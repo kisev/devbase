@@ -6,24 +6,24 @@ is included or used.
 
 ## Setup
 
-The root Taskfile includes DevBase from `https://github.com/kisev/devbase.git` on the `main` ref by default.
+The root Taskfile includes DevBase from `https://github.com/kisev/devbase.git` at a reviewed commit.
 In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
 Install the pinned tools with `mise install` and make them available on PATH before setup.
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 task dev:check
 npm ci
 ```
 
 Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
-Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+Commit the project-owned `.pre-commit-config.yaml` created by the renderer. Reconcile hook changes on upgrades.
 
-Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
-After review, omit `--dry-run` to update the docs configuration and selected `ci` GitHub Actions workflows.
-Use `task dev:check` to verify managed files and drift. The project owns the site content and configuration
-and pins VitePress in `package.json` and `package-lock.json`.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 ## Commands
 
@@ -103,15 +103,14 @@ commit SHA without weakening required gates; do not edit managed action pins by 
 ## Gate checks
 
 ```bash
-task dev:sync
 task dev:check
 task fast
 task pre-push
 task full
 ```
 
-`full` remains the mandatory merge gate and includes the generated core, docs and ci component checks mapped under
-`[profile_checks]` in `.devbase/gates.toml`. `task fast` runs the DevBase drift check (`task dev:check`), hook
+`full` remains the mandatory merge gate and includes the generated core, docs and ci component checks mapped in
+`taskfile.yml`. `task fast` runs the DevBase drift check (`task dev:check`), hook
 validation, docs checks and CI checks; `task pre-push` and `task full` add the static build `test` and
 `core.license-policy`. The docs profile lints Markdown, YAML and TOML; the ci profile runs `actionlint` and `zizmor`;
 `npm run docs:build` remains the project static build test.

@@ -4,9 +4,9 @@
 
 This project is bootstrapped with DevBase.
 
-The root Taskfile includes DevBase from `https://github.com/kisev/devbase.git` on `main` by default.
-You can pin a release tag or a full commit SHA. For a SHA use
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and verify the include checksum.
+The root Taskfile pins a full commit from `https://github.com/kisev/devbase.git` in `DEVBASE_COMMIT`.
+Review the raw include URL and its checksum at that revision before adoption or updates.
+Use `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
 
 Replace the starter notes below as the project documentation grows.
 
@@ -14,12 +14,13 @@ Replace the starter notes below as the project documentation grows.
 
 - Review existing Git hooks before setup. Resolve conflicts first because prek can chain an existing hook
   and run a check twice. Run `mise install` and put the pinned tools on PATH.
-- Run `task dev:setup -- --target-commit <full-sha>` inside a Git repository for fresh adoption.
-  On a clone, `task dev:setup` restores the revision in `.devbase/manifest.json`.
+- Run `task dev:setup` inside a Git repository for fresh adoption.
+  On a clone, `task dev:setup` restores the revision in `taskfile.yml`.
   Only setup installs offline hooks with prek. No local DevBase checkout is required.
-- The first sync creates `.pre-commit-config.yaml` if missing. Commit it alongside `taskfile.yml`, `mise.toml`
+- The renderer provides `.pre-commit-config.yaml`. Commit it alongside `taskfile.yml`, `mise.toml`
   and `.github/workflows/ci.yml`. The project owns these files. Reconcile hook changes manually on upgrades.
-- Use `task dev:sync -- --target-commit <full-sha>` for updates, `task dev:check` to verify drift and
+- Preview defaults with `task dev:sync -- --dry-run`. Run `task dev:sync` to refresh committed settings.
+  Reconcile customizations in `git diff`, then run `task dev:check`. Use
   `task full` as the mandatory merge gate.
 
 ## Commit convention

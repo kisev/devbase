@@ -3,10 +3,25 @@
 version: '3'
 
 vars:
+  DEVBASE_REPO: https://github.com/kisev/devbase.git
+  DEVBASE_COMMIT: "@@DEVBASE_COMMIT@@"
   DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "@@DEVBASE_TASKFILE_SHA256@@"
+  DEVBASE_PROFILES: ["core", "ci", "go"]
+  DEVBASE_COMPONENTS: []
+  DEVBASE_EXCLUDE_COMPONENTS: []
+  DEVBASE_REQUIRED_TASKS: [test]
+  DEVBASE_LICENSE:
+    map:
+      copyright_holder: "@@COPYRIGHT_HOLDER@@"
+      copyright_year: "@@COPYRIGHT_YEAR@@"
+  DEVBASE_OVERRIDES:
+    map:
+      paths: {}
+
 includes:
   devbase:
-    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
+    taskfile: '{{.DEVBASE_TASKFILE | default
+      "https://raw.githubusercontent.com/kisev/devbase/@@DEVBASE_COMMIT@@/remote/taskfile.yml"}}'
     flatten: true
     checksum: *devbase_include_sha256
 
@@ -22,7 +37,7 @@ tasks:
       - go test ./...
 
   devbase-check:
-    desc: Check DevBase managed files, content fingerprint and gates
+    desc: Validate selected settings, reviewed source and verification tasks
     cmds:
       - task --offline dev:check
 

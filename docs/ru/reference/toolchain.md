@@ -48,8 +48,7 @@ staticcheck = "2026.2.2"
 
 ### Python
 
-- `python.ty` использует `ty = "1.5.0"`. Его сгенерированный `ty.toml` настраивает Python 3.12 и исключает
-  `.devbase/`.
+- `python.ty` использует `ty = "1.5.0"` с настройками для Python 3.12.
 - `python.uv` закрепляет `uv = "0.14.0"` (mise registry, Apache-2.0 OR MIT).
 - `"pipx:pytest" = "9.2.0"` позволяет установить pytest отдельно (backend pipx, MIT).
 - DevBase и шаблон Python используют одно окружение uv с pytest 9.2.0 и pytest-xdist 3.9.0
@@ -107,7 +106,7 @@ Tauri 2 — стек Rust GUI по умолчанию. Electron не включ�
 
 Шаблон:
 
-- выбирает `profiles = ["core", "ci", "rust", "typescript"]`;
+- выбирает `DEVBASE_PROFILES: ["core", "ci", "rust", "typescript"]`;
 - зеркалирует канонические CI-пины `"aqua:rhysd/actionlint" = "1.7.12"` и `"aqua:zizmorcore/zizmor" = "1.33.1"` в
   `mise.toml`;
 - наследует правила агентов core + Rust через `templates/bootstrap/tauri-rust-gui/.bootstrap.toml` с

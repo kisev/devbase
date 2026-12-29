@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: python). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# DevBase default. Review explicit updates with git diff.
 target-version = "py312"
 line-length = 100
 indent-width = 4

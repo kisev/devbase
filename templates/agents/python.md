@@ -13,7 +13,7 @@
   in the starter unless the project explicitly records that dependency choice.
 - Never write secrets into source, tests, fixtures, docs or logs; secrets belong only in environment variables.
 - Preserve `fast`, `pre-push` and `full` gate semantics. `full` remains the merge gate, and every selected Python
-  component check must stay mapped under `[profile_checks]` to a task in `full`. Keep `dev:check-core-license-policy`
+  component check must stay mapped in `taskfile.yml` to a task in `full`. Keep `dev:check-core-license-policy`
   in `pre-push`/`full` only, never `fast`. Review the advisory `core.license-policy` report for missing evidence.
 - Follow the Conventional Commits 1.0.0 rule from the core rules for Python changes, for example
   `feat(python): add greeting option`; never weaken the commit rule or add commit automation.

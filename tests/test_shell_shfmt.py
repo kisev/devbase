@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import devbase
-from tests.remote_target import fixture_env, target_args
+from tests.remote_target import fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = (sys.executable, "-I", "-B", str(ROOT / "scripts/devbase.py"), "check-shfmt")
@@ -18,14 +18,19 @@ DEEP = "a/b/c/two words.sh"
 GOOD = "if true; then\n    echo ok\nfi\n"
 BAD = GOOD.replace("    ", "  ")
 EDITOR = "root = true\n[*.sh]\nindent_style = space\nindent_size = 4\n"
-CONFIG = """[devbase]
-profiles = ["core"]
-components = ["shell.shfmt"]
-exclude_components = ["core.editorconfig", "core.license"]
-[overrides]
-exclude = ["**/generated/*.sh"]
-[overrides.paths]
-shfmt = ["vendor/**", "a[!x]b.sh", "[.]test.sh", "x.sh/**", "a*.*.sh"]
+CONFIG = """version: '3'
+includes:
+  devbase:
+    taskfile: '{{.DEVBASE_TASKFILE}}'
+    flatten: true
+vars:
+  DEVBASE_COMPONENTS: [shell.shfmt]
+  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.editorconfig, core.license]
+  DEVBASE_OVERRIDES:
+    map:
+      exclude: ["**/generated/*.sh"]
+      paths:
+        shfmt: ["vendor/**", "a[!x]b.sh", "[.]test.sh", "x.sh/**", "a*.*.sh"]
 """
 
 
@@ -36,12 +41,6 @@ class TestShfmt:
         path.write_text(text)
 
     def call(self, *args: str, fails: bool = False) -> str:
-        if (
-            any(part in ("setup", "sync") for part in args)
-            and "--remote" in args
-            and "--expected-commit" not in args
-        ):
-            args = (*args, *target_args(Path(__file__).resolve().parents[1]))
         proc = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, text=True)
         output = proc.stdout + proc.stderr
         assert (proc.returncode != 0) == fails, f"{args}: {output}"
@@ -59,20 +58,16 @@ class TestShfmt:
             XDG_CACHE_HOME=str(tmp_path / "cache"),
             DEVBASE_RUNTIME=str(ROOT),
             DEVBASE_SOURCE=str(ROOT),
+            DEVBASE_TASKFILE=str(ROOT / "remote/taskfile.yml"),
         )
         self.call("git", "init", "-q")
         self.call("git", "config", "user.name", "Fixture")
         self.call("git", "config", "user.email", "fixture@example.org")
         self.call("git", "commit", "-qm", "test: initialize fixture", "--allow-empty")
-        self.put(".devbase/config.toml", CONFIG)
+        self.put("taskfile.yml", CONFIG)
         self.put(".editorconfig", EDITOR)
-        self.put(
-            "taskfile.yml",
-            f"version: '3'\nincludes:\n  dev:\n    taskfile: {ROOT}/remote/taskfile.yml\n    flatten: true\n",
-        )
-        source = (sys.executable, str(ROOT / "scripts/devbase.py"))
-        self.call(*source, "setup", "--remote", "--devbase", str(ROOT))
-        repeat = self.call(*source, "sync", "--remote", "--devbase", str(ROOT))
+        self.call("task", "--offline", "dev:sync")
+        repeat = self.call("task", "--offline", "dev:sync")
         assert repeat.strip() == "No changes"
         assert (self.root / ".editorconfig").read_text() == EDITOR
         self.env["GIT_INDEX_FILE"] = str(self.root / ".git/alternate")
@@ -88,7 +83,6 @@ class TestShfmt:
             "x/generated/b.sh",
             "generated/c.sh",
             ".agents/a.sh",
-            ".devbase/q.sh",
             "notes.txt",
         ]
         for path in [*ignored, ".venv/script.sh", "node_modules/a.sh"]:
@@ -159,7 +153,7 @@ class TestShfmt:
         self.call("git", "add", DEEP)
         self.call(*HOOK, fails=True)
         assert (self.root / "calls").read_text() == "invoked\n"
-        self.put(".devbase/config.toml", CONFIG.replace("vendor/**", "../vendor/**"))
+        self.put("taskfile.yml", CONFIG.replace("vendor/**", "../vendor/**"))
         self.call(*ENGINE, fails=True)
         assert (self.root / "calls").read_text() == "invoked\n"
 

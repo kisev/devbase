@@ -9,27 +9,33 @@ exceptions explicit and reviewable.
 
 ### Requirement: Profiles are additive and explicit
 
-A consuming repository MUST declare which DevBase profiles it uses in `.devbase/config.toml`. The `core` profile MUST
-always apply; `docs`, `shell`, `python`, `rust` and `node` MUST be optional. Artifacts belonging to an unselected
-profile MUST NOT be materialized into the repository.
+A consuming project MUST declare its profile selection in the root Taskfile through
+`DEVBASE_PROFILES`. Historical selections and omission MUST retain implicit core.
+Only the resulting selection and technical prerequisites may be delivered.
 
 #### Scenario: Selecting a subset of profiles
 
-- **WHEN** a project selects `core`, `docs` and `python` in `.devbase/config.toml`
-- **THEN** sync materializes only `core`, `docs` and `python` artifacts, and no `rust` or `node` artifacts appear
+- **WHEN** the project selects core, docs and Python
+- **THEN** no Rust or Node defaults are delivered
 
 #### Scenario: Unknown profile is rejected
 
-- **WHEN** `.devbase/config.toml` names a profile that DevBase does not provide
-- **THEN** sync and check fail before writing any file and report the unknown profile name
+- **WHEN** a Taskfile selects an unknown profile
+- **THEN** setup, sync and check name the error before writing project files
 
 ### Requirement: Templates and checks are independently selectable components
 
 Each profile MUST be composed of named components bundling template artifacts, checks or both.
-`.devbase/config.toml` MUST allow selecting presets and/or components and excluding non-mandatory components;
-unselected components MUST NOT materialize artifacts, hook jobs or check tasks, and mandatory runtime components MUST
+The root Taskfile MUST accept `DEVBASE_PROFILES`, `DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`.
+Unselected components MUST NOT materialize artifacts, hook jobs or check tasks, and mandatory runtime components MUST
 NOT be excludable. `core` MUST include thin excludable descriptors `core.license` and `core.license-policy` pointing at
 `packs/licenses/` without core license domain logic.
+
+#### Scenario: Optional tier component
+
+- **WHEN** a project takes the core preset
+- **THEN** core.gates is included by default and can be excluded through DEVBASE_EXCLUDE_COMPONENTS
+- **AND** exclusions never remove existing project checks or change merge policy automatically
 
 #### Scenario: Single component is attached
 
@@ -52,25 +58,26 @@ NOT be excludable. `core` MUST include thin excludable descriptors `core.license
 
 - **WHEN** `core.license` and `core.license-policy` catalog descriptors are inspected
 - **THEN** both point at `packs/licenses/`, `core.license` renders MIT `LICENSE` from `packs/licenses/LICENSE.tmpl`
-  with no check, `core.license-policy` is check-only with no artifact beyond synced pack files and no hook, and core
+  with no check, `core.license-policy` is check-only with no artifact beyond verified pack inputs and no hook, and core
   neither imports license domain logic nor validates `spdx`
 
 #### Scenario: DevBase dogfoods component selection
 
 - **WHEN** DevBase itself syncs its managed files
-- **THEN** its `.devbase/config.toml` selects only the components it uses, its license pack files are managed outputs
-  recorded in the manifest, and its materialized root configs are managed files rather than template sources
+- **THEN** its root Taskfile selects only the components it uses and its license pack uses verified inputs
+- **AND** delivered root settings remain distinct from the original templates
 
 ### Requirement: Project overrides cannot silently weaken shared gates
 
-A project MAY declare tool exclusions, path filters and project-specific extensions in `.devbase/config.toml`.
+A project MAY declare tool exclusions, path filters and project-specific extensions in the root Taskfile or
+native tool settings.
 Project configuration MUST NOT remove required checks or change shared gate semantics silently; any intentional
 deviation MUST be recorded in the project's OpenSpec change.
 
 #### Scenario: Path exclusion is preserved
 
-- **WHEN** a project excludes a vendored directory from a linter in `.devbase/config.toml`
-- **THEN** the rendered configuration excludes that path while retaining the profile's rule set
+- **WHEN** a project excludes a vendored directory from a linter in the root Taskfile or native tool settings
+- **THEN** the effective configuration excludes that path while retaining the profile's rule set
 
 #### Scenario: Attempt to drop a required check
 
@@ -79,35 +86,36 @@ deviation MUST be recorded in the project's OpenSpec change.
 
 ### Requirement: Profiles define executable check contracts
 
-Each profile MUST declare required executable checks and tiers. Every selected check MUST map to a task
-in `full`. Runtime dispatch MUST resolve only selected check names and propagate blocking failures. `core.license`
-is artifact-only. `core.license-policy` MUST run the verified report only in pre-push and full.
-On supporting revisions after 0.3.0 that task MUST report findings without a license veto.
+Profiles MUST declare executable checks and their placement when tiers are enabled.
+Selected checks MUST be directly callable and propagate blocking failures. Only tier adopters
+MUST map every selected check to full. Dispatch MUST reject unknown or unselected checks.
+core.license is artifact-only. The selected license report MUST remain advisory and its
+automatic tier placement is limited to pre-push and full.
 
 #### Scenario: Python profile includes its declared checks
 
-- **WHEN** Python declares lint, format and type checks
+- **WHEN** a tiered Python project declares lint, format and type checks
 - **THEN** the mapping invokes each check in full
 
 #### Scenario: Rust profile cannot omit clippy
 
-- **WHEN** Rust declares lint coverage
+- **WHEN** a tiered Rust project declares lint coverage
 - **THEN** the mapping invokes clippy alongside formatting
 
 #### Scenario: License policy check contract is pre-push/full only
 
-- **WHEN** license policy is selected
+- **WHEN** license reporting and tiers are selected
 - **THEN** `dev:check-core-license-policy` runs in pre-push and full without fast or staged hooks
 
 #### Scenario: Core license check contract declares exact command and tiers
 
-- **WHEN** the core check contract is resolved
+- **WHEN** the tiered core check contract is resolved
 - **THEN** the verified pack CLI receives `licenses --project .` in pre-push and full as an advisory report
 - **AND** `core.license` has no check
 
 #### Scenario: Profile check missing from full is rejected
 
-- **WHEN** a selected mapping or full entry is missing
+- **WHEN** a tier adopter lacks a required mapping or full entry
 - **THEN** validation fails naming the check
 
 #### Scenario: Invalid request
@@ -177,7 +185,7 @@ materialize artifacts, checks or hooks.
 Stack metadata MUST remain in `scripts/devbase.py` (`PROFILES`, `COMPONENTS`, `COMPONENT_TOOLS`, `CATALOG`),
 `stacks/<profile>/checks.toml`, `templates/hooks/<component>.yml`, `core/tools.toml` and `mise.toml`. No declarative
 `stacks/<profile>/profile.toml`, component fragments or `core/license-policy.toml` MAY be introduced. Every new check
-MUST be a selected-component check mapped under `[profile_checks]` to a task in `full`.
+MUST be directly available when selected and mapped to `full` for tier adopters.
 
 #### Scenario: Centralized catalog boundary is preserved
 
@@ -189,7 +197,7 @@ MUST be a selected-component check mapped under `[profile_checks]` to a task in 
 
 #### Scenario: Selected new checks cannot disappear from full
 
-- **WHEN** a project selects a new Python, TypeScript, Rust or Go component check and omits its `[profile_checks]`
+- **WHEN** a tiered project selects a new Python, TypeScript, Rust or Go component check and omits its Taskfile
   mapping or removes its task from `full`
 - **THEN** gate validation fails non-zero and names the missing component check, while excluding the component removes
   only its task and gate requirement
@@ -203,15 +211,17 @@ MUST be a selected-component check mapped under `[profile_checks]` to a task in 
 ### Requirement: Optional ci profile extends the centralized profile catalog
 
 The profile catalog MUST add optional profile `ci` as an additive preset over `ci.actionlint`, `ci.zizmor` and
-`ci.github` in `scripts/devbase.py`; `core` always applies and existing optional profiles stay unchanged. `ci` MUST equal
-selecting its components explicitly, components MUST be selectable/excludable, unselected components MUST NOT materialize
+`ci.github` in `scripts/devbase.py`; `core` always applies and existing optional profiles stay unchanged. `ci`
+MUST equal
+selecting its components explicitly, components MUST be selectable/excludable, unselected components MUST NOT
+materialize
 artifacts, checks or hooks, and unknown profiles MUST fail before writes. CI metadata MUST stay centralized without
 declarative manifests.
 
 #### Scenario: CI profile preset equals explicit components
 
 - **WHEN** a project selects the `ci` profile and another selects all three CI components explicitly
-- **THEN** both receive identical artifacts, generated tasks, hooks and manifest components
+- **THEN** both receive identical artifacts, generated tasks, hooks and effective components
 
 #### Scenario: CI components respect exclusion and unselected behavior
 
@@ -222,7 +232,7 @@ declarative manifests.
 
 - **WHEN** profiles, components and gates are inspected after adding `ci`
 - **THEN** existing profile presets (`docs`, `shell`, `python`, `rust`, `node`) and required gates stay intact, unknown
-  profiles still fail before writes, and selected CI checks are mapped in `full` without weakening existing checks
+  profiles still fail before writes, and tier adopters retain selected CI checks in `full`
 
 #### Scenario: CI metadata remains centralized
 

@@ -36,30 +36,30 @@ discoverable and installable with `npx skills` from DevBase. Optional English re
 
 ### Requirement: Skill describes foundation components, sync and provenance
 
-The skill MUST describe additive profiles and first-class components (`core` always applies; `components` and
-`exclude_components`; unselected components materialize nothing; centralized catalog, no declarative manifests), offline
-`dev:sync`/`dev:check`, and manifest `schema_version = 3`. It MUST cover public HTTPS `base_source` with exact full
-commit, content `base_fingerprint`, `base_revision`, legacy v1/v2 upgrade, unknown fail-closed and pinned CI clean no-op
-sync.
+The skill MUST show the root Taskfile selection and reviewed include, project-owned native
+settings and prek hooks. It MUST cover repeat setup, explicit refresh, Git reconciliation,
+read-only CI and verification of the pinned source. It MUST distinguish earlier releases that
+used a project-local manifest.
 
 #### Scenario: Foundation workflow needles are present
 
-- **WHEN** the skill and references are inspected by `tests/test_devbase_skill.py`
-- **THEN** they name additive profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`,
-  `security`), `components`, `exclude_components`, `core.sync`, `core.taskfile`, `task dev:sync`, `task dev:check`,
-  `schema_version = 3`, `base_source`, `base_fingerprint`, `base_revision` and `STALE_BASE`
+- **WHEN** a maintainer reads the skill for this release
+- **THEN** it shows implicit core with DEVBASE_PROFILES, additions with DEVBASE_COMPONENTS,
+  exclusions with DEVBASE_EXCLUDE_COMPONENTS and the centralized catalog
+- **AND** it preserves the project's checks, source review and any existing full gate
 
 #### Scenario: Offline and provenance rules are accurate
 
-- **WHEN** an agent reads the skill guidance before syncing or checking a project
-- **THEN** it learns that sync is an explicit reviewed update, check writes nothing and fails closed on drift,
-  hooks/engine never fetch, and pinned CI sync must be a clean no-op
+- **WHEN** a maintainer asks about repeated setup and explicit sync
+- **THEN** the skill distinguishes filling missing settings from refreshing selected templates,
+  checking without network or writes, and reconciling changes in Git
+- **AND** it explains that explicit refresh may offer the same template again
 
 #### Scenario: Declarative manifests are not presented as current
 
-- **WHEN** stale WIP wording is checked against the skill package
-- **THEN** the skill does not describe `stacks/<profile>/profile.toml` or declarative component fragments as the
-  current foundation contract
+- **WHEN** a reader checks which configuration files are required
+- **THEN** the guidance uses the Taskfile and native settings without a local DevBase directory,
+  a delivery manifest or declarative component registry
 
 ### Requirement: Skill describes the license pack and permissive-only rule
 
@@ -89,16 +89,15 @@ unsupported inputs, retired settings and remaining local policy.
 
 ### Requirement: Skill describes gates, planning rules and offline safety
 
-The skill MUST describe `fast`, `pre-push` and `full` with `full` as the mandatory merge gate, mapping selected
-required component checks under `[profile_checks]` to tasks in `full`, no gate weakening, and deterministic file-scoped
-offline hooks with no generative review in `pre-commit`/`pre-push`. It MUST cover OpenSpec planning fields, vertical
-slices, advisory `openspec-verify-change` (`opsx verify`), mandatory `task full`/`openspec validate --all`, and operator
-approval for commit/archive.
+The skill MUST describe optional core.gates, direct checks, required full coverage for
+adopters, project-owned checks and deterministic file-scoped offline hooks. It MUST cover
+OpenSpec planning, vertical slices, advisory verification, mandatory DevBase acceptance
+and explicit operator approval for commit and archive.
 
 #### Scenario: Gate and planning needles are present
 
 - **WHEN** the skill package is checked for gate and planning guidance
-- **THEN** it mentions `fast`, `pre-push`, `full`, `[profile_checks]`, `dev:check-`, owned paths, dependencies,
+- **THEN** it mentions `fast`, `pre-push`, `full`, Taskfile mappings, `dev:check-`, owned paths, dependencies,
   contracts, acceptance tests, serialization points, `templates/planning-rules/`, `openspec-verify-change`,
   `opsx verify`, `task full` and `openspec validate --all`
 
@@ -112,7 +111,7 @@ approval for commit/archive.
 
 - **WHEN** the skill explains commit hooks and verification
 - **THEN** it forbids network fetches and generative review in `pre-commit`/`pre-push`, states tests/fixtures must run
-  offline without secrets, and preserves `full` as mandatory
+  offline without secrets, and preserves `full` as mandatory for DevBase and tier adopters
 
 ### Requirement: Skill describes planned stack, CI and security packs accurately
 
@@ -132,7 +131,8 @@ pin), mandatory `ci` `actionlint` + `zizmor` with managed workflows/setup and gu
 #### Scenario: CI guidance keeps both mandatory checks
 
 - **WHEN** the skill describes the CI pack
-- **THEN** it states `ci.actionlint` and `ci.zizmor` are both mandatory in `fast`/`full`, managed workflows and the
+- **THEN** it states `ci.actionlint` and `ci.zizmor` are directly callable and mandatory in default tiers when adopted,
+  managed workflows and the
   base-source setup action are materialized only by selected components, the caller is project-owned, third-party
   actions are SHA-pinned, `ghalint` is optional guidance only, and release tags follow the release policy: immutable
   full `major.minor.patch` tags only after a green `full` gate, moving `major.minor` on each patch release, `main` as
@@ -312,7 +312,7 @@ unchanged.
 
 #### Scenario: Existing contracts remain intact
 
-- **WHEN** profiles, catalog, manifest schema, license pack, gates and optional-pack behavior are inspected after the
+- **WHEN** profiles, catalog, Taskfile selection, license pack, gates and optional-pack behavior are inspected after the
   change
 - **THEN** no profile/component/catalog/tool-pin addition is made for the skill, all existing required checks and
   `full` remain mapped, and the license pack and base-source contracts remain unchanged
@@ -340,7 +340,7 @@ sync target and distinguish focused checks from final acceptance.
 ### Requirement: Independent evidence precedes pin promotion
 
 The skill MUST require independent regression results and authorization before
-advancing the live manifest or CI pins. It MUST explain safe WIP transfer and writable ignored paths. It MUST
+advancing the Taskfile or CI pins. It MUST explain safe WIP transfer and writable ignored paths. It MUST
 cover identifying existing hooks, reviewing their removal and testing that each migrated check runs once.
 
 #### Scenario: Pending regression

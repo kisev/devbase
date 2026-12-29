@@ -1,520 +1,179 @@
-# Include with flatten: true. This reviewed include verifies cached bytes before execution.
+# The reviewed include authenticates the external runtime before executing it.
 version: '3'
 
 tasks:
   dev:setup: &entry
-    desc: Initialize or restore the locked DevBase runtime and install Git hooks
+    desc: Restore the reviewed runtime, fill missing settings and install selected hooks
     dir: "{{.ROOT_DIR}}"
     silent: true
+    vars:
+      ROOT_DATA:
+        sh: cat {{.ROOT_TASKFILE | shellQuote}}
     cmds:
       - |
-          python3 -I -B - {{.TASKFILE | shellQuote}} \
-            {{.ROOT_TASKFILE | shellQuote}} \
-            {{.DEVBASE_TASKFILE_SHA256 | default "" | shellQuote}} \
+          python3 -I -B - {{.TASKFILE | shellQuote}} {{.ROOT_TASKFILE | shellQuote}} \
+            {{.ROOT_DATA | fromYaml | toJson | shellQuote}} \
             {{if .MATCH}}check-{{index .MATCH 0 | shellQuote}}{{else}}{{.TASK | trimPrefix "dev:"}}{{end}} \
-            {{.CLI_ARGS}} <<'PY'
+            {{.CLI_ARGS_LIST | toJson | shellQuote}} <<'PY'
           import hashlib, json, os, re, subprocess, sys, tempfile
           from pathlib import Path
 
-          url, root_taskfile_arg, declared_include, command, *raw_args = sys.argv[1:]
+          url, root_file, root_json, command, arguments = sys.argv[1:]
           repo = "https://github.com/kisev/devbase.git"
-          sha = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
-          digest_re = re.compile(r"[0-9a-f]{64}")
-          full_sha = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-          manifest = Path(".devbase/manifest.json")
-          if not digest_re.fullmatch(declared_include or ""):
-              declared_include = ""
+          raw = "https://raw.githubusercontent.com/kisev/devbase/"
+          fingerprint = "0f1a70af260b42fc782149c8c8b271f8e31dd83ed85d1c6b1b0a860473dd0b82"
+          sha = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+          ci = os.environ.get("CI")
+          local = os.environ.get("DEVBASE_SOURCE")
+          override = os.environ.get("DEVBASE_TASKFILE")
 
-          def fail(message):
-              sys.exit(message)
+          def require(condition, message):
+              if not condition:
+                  sys.exit(message)
 
-          def strip_comment(line):
-              quote = None
-              escaped = False
-              for index, char in enumerate(line):
-                  if escaped:
-                      escaped = False
-                      continue
-                  if quote and char == "\\":
-                      escaped = True
-                      continue
-                  if quote:
-                      if char == quote:
-                          quote = None
-                  elif char in ("'", '"'):
-                      quote = char
-                  elif char == "#":
-                      return line[:index].rstrip()
-              return line.rstrip()
-
-          def root_path():
-              if not root_taskfile_arg:
-                  fail("Cannot verify root Taskfile: missing ROOT_TASKFILE")
-              path = Path(root_taskfile_arg)
-              if not path.is_absolute():
-                  path = Path.cwd() / path
-              if path.is_symlink() or not path.is_file():
-                  fail("Cannot verify root Taskfile: not a regular file")
-              return path
-
-
-          def root_lines():
-              lines = []
-              for raw in root_path().read_text(encoding="utf-8").splitlines():
-                  line = strip_comment(raw)
-                  if not line.strip():
-                      continue
-                  prefix = line[: len(line) - len(line.lstrip())]
-                  if "\t" in prefix:
-                      fail("Cannot verify root Taskfile: tabs in indentation")
-                  lines.append((len(prefix), line.strip()))
-              return lines
-
-
-          def unquote(value):
-              value = value.strip()
-              if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-                  return value[1:-1]
-              return value
-
-
-          def canonical_taskfile(value):
-              raw = unquote(value)
-              match = re.fullmatch(
-                  r"\{\{\s*\.DEVBASE_TASKFILE\s*\|\s*default\s+(['\"])(.*?)\1\s*\}\}",
-                  raw,
-              )
-              if match:
-                  override = os.environ.get("DEVBASE_TASKFILE")
-                  return override if override else match.group(2)
-              if re.fullmatch(r"\{\{\s*\.DEVBASE_TASKFILE\s*\}\}", raw):
-                  override = os.environ.get("DEVBASE_TASKFILE")
-                  return override if override else None
-              if "{{" in raw or "}}" in raw:
-                  return None
-              return raw
-
-
-          def same_taskfile(value, actual, root_parent):
-              if value is None:
-                  return False
-              if "://" in actual:
-                  return value == actual
-              if "://" in value:
-                  return False
-              path = Path(value)
-              if not path.is_absolute():
-                  path = root_parent / path
-              try:
-                  return path.resolve() == Path(actual).resolve()
-              except OSError:
-                  return False
-
-
-          def verify_root_checksum(expected):
-              root = root_path()
-              lines = root_lines()
-              top = [(i, c) for i, (indent, c) in enumerate(lines) if indent == 0]
-              vars_indexes = [i for i, content in top if content == "vars:"]
-              includes_indexes = [i for i, content in top if content == "includes:"]
-              if len(vars_indexes) != 1 or len(includes_indexes) != 1:
-                  fail("Cannot verify root Taskfile: expected one vars and includes block")
-
-              def section(start):
-                  end = next((i for i, _ in top if i > start), len(lines))
-                  return lines[start + 1 : end]
-
-              def direct(block):
-                  if not block:
-                      return []
-                  lowest = min(indent for indent, _ in block)
-                  if lowest == 0:
-                      fail("Cannot verify root Taskfile: malformed nesting")
-                  result = []
-                  for indent, content in block:
-                      if indent != lowest:
-                          continue
-                      if ":" not in content:
-                          fail("Cannot verify root Taskfile: malformed mapping entry")
-                      key, _, value = content.partition(":")
-                      result.append((key.strip(), value.strip()))
-                  return result
-
-              vars_direct = direct(section(vars_indexes[0]))
-              anchor_name = anchor_digest = None
-              for key, value in vars_direct:
-                  if key != "DEVBASE_TASKFILE_SHA256":
-                      continue
-                  if anchor_name is not None:
-                      fail("Cannot verify root Taskfile: duplicate include digest variable")
-                  match = re.fullmatch(
-                      r"&([A-Za-z0-9_-]+)\s+[\"']?([0-9a-f]{64})[\"']?", value
-                  )
-                  if not match:
-                      fail("Cannot verify root Taskfile: digest variable needs one anchor")
-                  anchor_name, anchor_digest = match.group(1), match.group(2)
-              if anchor_name is None or anchor_digest != expected:
-                  fail("Root Taskfile digest variable does not match the verified digest")
-
-              include_block = section(includes_indexes[0])
-              if not include_block:
-                  fail("Cannot verify root Taskfile: missing devbase include")
-              lowest = min(indent for indent, _ in include_block)
-              if lowest == 0:
-                  fail("Cannot verify root Taskfile: malformed include nesting")
-              entries = []
-              index = 0
-              while index < len(include_block):
-                  indent, content = include_block[index]
-                  if indent != lowest or not content.endswith(":"):
-                      fail("Cannot verify root Taskfile: malformed include entry")
-                  name = content[:-1].strip()
-                  if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
-                      fail("Cannot verify root Taskfile: invalid include name")
-                  block = []
-                  index += 1
-                  while index < len(include_block) and include_block[index][0] > lowest:
-                      block.append(include_block[index])
-                      index += 1
-                  entries.append((name, block))
-              devbase_entries = [(name, block) for name, block in entries if name == "devbase"]
-              if len(devbase_entries) != 1:
-                  fail("Cannot verify root Taskfile: expected one devbase include")
-              dev_children = direct(devbase_entries[0][1])
-              values = {}
-              for key, value in dev_children:
-                  if key in ("taskfile", "flatten", "checksum"):
-                      if key in values:
-                          fail("Cannot verify root Taskfile: duplicate devbase include field")
-                      values[key] = value
-              if set(values) != {"taskfile", "flatten", "checksum"}:
-                  fail("Cannot verify root Taskfile: devbase include needs taskfile, flatten, checksum")
-              if unquote(values["flatten"]).lower() != "true":
-                  fail("Cannot verify root Taskfile: devbase include must set flatten: true")
-              taskfile_value = canonical_taskfile(values["taskfile"])
-              if not same_taskfile(taskfile_value, url, root.parent):
-                  fail("Root Taskfile include taskfile does not match the executed include")
-              checksum = unquote(values["checksum"])
-              if checksum.startswith("*"):
-                  if checksum[1:] != anchor_name or anchor_digest != expected:
-                      fail("Root Taskfile include checksum does not match the verified digest")
-              elif checksum != expected:
-                  fail("Root Taskfile include checksum does not match the verified digest")
-              for name, block in entries:
-                  if name == "devbase":
-                      continue
-                  for key, value in direct(block):
-                      if key == "taskfile" and same_taskfile(
-                          canonical_taskfile(value), url, root.parent
-                      ):
-                          fail("Root Taskfile has ambiguous includes for the executed taskfile")
-
-
-          def include_digest(root):
-              path = root / "remote/taskfile.yml"
-              if path.is_symlink() or not path.is_file():
-                  fail("Missing or unsafe DevBase include in target checkout")
-              return hashlib.sha256(path.read_bytes()).hexdigest()
-
-          target_arg = ""
-          args = []
-          if command in ("sync", "setup"):
-              index = 0
-              while index < len(raw_args):
-                  arg = raw_args[index]
-                  if arg == "--target-commit":
-                      if target_arg or index + 1 >= len(raw_args):
-                          fail("Expected one --target-commit full commit SHA")
-                      target_arg = raw_args[index + 1]
-                      index += 2
-                  elif arg.startswith("--target-commit="):
-                      if target_arg:
-                          fail("Expected one --target-commit full commit SHA")
-                      target_arg = arg.split("=", 1)[1]
-                      index += 1
-                  elif command == "sync" and arg in (
-                      "--dry-run", "--resolve", "overwrite", "--resolve=overwrite"
-                  ):
-                      args.append(arg)
-                      index += 1
-                  else:
-                      fail("Only supported dev:sync/dev:setup arguments are accepted")
-          elif raw_args:
-              fail("Only dev:sync and dev:setup accept arguments")
-          if target_arg and not full_sha.fullmatch(target_arg):
-              fail("Target commit must be a full 40- or 64-character lowercase commit SHA")
-
+          if ci:
+              require(local and override and "://" not in local + override + url,
+                      "CI requires a verified local DEVBASE_SOURCE and DEVBASE_TASKFILE pair")
+              require(command != "setup", "CI setup is disabled")
+          require(Path(root_file).is_file() and not Path(root_file).is_symlink(), "Invalid root Taskfile")
+          root = json.loads(root_json)
+          require(isinstance(root, dict), "Cannot parse root Taskfile")
+          includes = root.get("includes", {})
+          include = includes.get("devbase", {})
+          require(isinstance(include, dict) and include.get("flatten") is True,
+                  "Root devbase include needs flatten: true")
+          declared = include.get("taskfile", "")
+          default = re.fullmatch(r"""\{\{\s*\.DEVBASE_TASKFILE\s*\|\s*default\s+["']([^"']+)["']\s*\}\}""", declared)
+          origin = default[1] if default else declared
+          for name, entry in includes.items():
+              if name != "devbase":
+                  other = entry.get("taskfile") if isinstance(entry, dict) else entry
+                  require(other not in (declared, origin, url), "Ambiguous devbase include")
+          values = root.get("vars", {})
+          commit = values.get("DEVBASE_COMMIT")
+          digest = values.get("DEVBASE_TASKFILE_SHA256")
+          pinned = "://" in origin or any(k in values for k in (
+              "DEVBASE_REPO", "DEVBASE_COMMIT", "DEVBASE_TASKFILE_SHA256"
+          ))
+          if pinned:
+              require(values.get("DEVBASE_REPO") == repo, "Expected public DEVBASE_REPO")
+              require(isinstance(commit, str) and sha.fullmatch(commit), "Expected exact DEVBASE_COMMIT")
+              require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+                      and include.get("checksum") == digest, "Missing or mismatched native include checksum")
+              if origin.startswith(repo + "//remote/taskfile.yml?ref="):
+                  ref = origin.split("?ref=", 1)[1]
+                  require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", ref), "Invalid DevBase ref")
+                  require(not sha.fullmatch(ref) or ref == commit, "Ref does not match DEVBASE_COMMIT")
+              elif "://" in origin:
+                  require(origin == raw + commit + "/remote/taskfile.yml",
+                          "Raw URL does not match DEVBASE_COMMIT")
+          args = json.loads(arguments)
+          require(not args or (command == "sync" and all(arg in (
+              "--dry-run", "--resolve", "overwrite", "--resolve=overwrite"
+          ) for arg in args)), "Only dev:sync accepts --dry-run or --resolve overwrite")
           if command.startswith("check-"):
-              args = ["dev:" + command, *args]
+              args = ["dev:" + command]
               command = "run-check"
 
-          def require_verified_ci_pair():
-              source_env = os.environ.get("DEVBASE_SOURCE") or ""
-              taskfile_env = os.environ.get("DEVBASE_TASKFILE") or ""
-              if not source_env or not taskfile_env:
-                  fail("CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair")
-              if "://" in source_env or "://" in taskfile_env or "://" in url:
-                  fail("CI requires local DEVBASE_SOURCE and DEVBASE_TASKFILE paths")
-              try:
-                  source_path = Path(source_env).resolve()
-                  expected = source_path / "remote/taskfile.yml"
-                  pair_matches = (
-                      Path(taskfile_env).resolve() == expected
-                      and Path(url).resolve() == expected
-                      and source_path.is_dir()
-                      and not expected.is_symlink()
-                      and expected.is_file()
-                  )
-              except (OSError, RuntimeError):
-                  pair_matches = False
-              if not pair_matches:
-                  fail("DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml")
-
-          if os.environ.get("CI"):
-              require_verified_ci_pair()
-
-          ref = ""
-          raw_mode = False
-          if url.startswith(repo + "//remote/taskfile.yml?ref="):
-              ref = url.split("?ref=", 1)[1]
-              if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", ref):
-                  fail("Invalid DevBase ref")
-          elif "://" in url:
-              ref = url.rsplit("/", 3)[-3]
-              if not sha.fullmatch(ref) or not url.endswith(f"/kisev/devbase/{ref}/remote/taskfile.yml"):
-                  fail("Expected a full DevBase SHA")
-              raw_mode = True
-          def launch(source, *options):
-              engine = source / "scripts/devbase.py"
-              if not engine.is_file() or engine.is_symlink():
-                  fail("Missing DevBase engine: run task dev:setup")
-              result = subprocess.call([sys.executable, "-I", "-B", str(engine), command, *options, *args])
-              if not result and command == "setup" and not os.environ.get("CI"):
-                  selected = json.loads(manifest.read_bytes())["components"]
-                  if any((source / "templates/hooks" / f"{name}.yml").is_file() for name in selected):
-                      result = subprocess.call(["prek", "install", "--config", ".pre-commit-config.yaml"])
-              sys.exit(result)
-
-          def launch_verified(source, commit, digest):
-              if not commit or not full_sha.fullmatch(commit):
-                  fail("Missing verified target commit for remote apply")
-              if not digest or not digest_re.fullmatch(digest):
-                  fail("Missing verified include digest for remote apply")
-              if include_digest(source) != digest:
-                  fail("DevBase target include digest mismatch; review the include checksum")
-              launch(
-                  source,
-                  "--devbase", str(source),
-                  "--remote",
-                  "--expected-commit", commit,
-                  "--expected-include-sha256", digest,
-              )
-
-          def manifest_commit():
-              data = json.loads(manifest.read_bytes())
-              base = data["base_source"]
-              commit = base["commit"]
-              if (data["schema_version"] != 3 or base["url"] != repo or not sha.fullmatch(commit)
-                      or (sha.fullmatch(ref) and commit != ref)):
-                  fail("Invalid DevBase provenance: run task dev:sync")
-              return commit
-
-          def locked():
-              data = json.loads(manifest.read_bytes())
-              base = data["base_source"]
-              commit = base["commit"]
-              digest = data["runtime_sha256"]
-              if (data["schema_version"] != 3 or base["url"] != repo or not sha.fullmatch(commit)
-                      or not re.fullmatch(r"[0-9a-f]{64}", digest) or (sha.fullmatch(ref) and commit != ref)):
-                  fail("Invalid DevBase provenance: run task dev:sync")
-              return commit, digest
-
-          # Retain the consumer index for working-tree checks only.
+          # Git invocations must address the selected checkout, even in a project hook.
+          index = os.environ.get("GIT_INDEX_FILE")
           for name in ("DIR COMMON_DIR WORK_TREE INDEX_FILE IMPLICIT_WORK_TREE OBJECT_DIRECTORY "
                        "ALTERNATE_OBJECT_DIRECTORIES QUARANTINE_PATH PREFIX GRAFT_FILE SHALLOW_FILE "
                        "REPLACE_REF_BASE NAMESPACE").split():
-              if name != "INDEX_FILE" or command in ("setup", "sync"):
-                  os.environ.pop("GIT_" + name, None)
-          source = os.environ.get("DEVBASE_SOURCE")
-          if source:
-              path = Path(source).resolve()
-              if ref or Path(url).resolve() != path / "remote/taskfile.yml":
-                  fail("DEVBASE_TASKFILE must match DEVBASE_SOURCE")
-              if declared_include:
-                  verify_root_checksum(declared_include)
-              try:
-                  local_digest = include_digest(path)
-              except SystemExit:
-                  raise
-              except Exception:
-                  fail("Missing or unsafe DevBase include in DEVBASE_SOURCE")
-              if declared_include and local_digest != declared_include:
-                  fail("DEVBASE_TASKFILE digest does not match the verified include digest")
-              if command in ("sync", "setup", "check"):
-                  proc = subprocess.run(
-                      ["git", "-C", str(path), "rev-parse", "--verify", "HEAD^{commit}"],
-                      capture_output=True, text=True, check=False,
-                  )
-                  commit = proc.stdout.strip()
-                  if proc.returncode or not full_sha.fullmatch(commit):
-                      fail("Verified local DevBase input must be an exact Git checkout")
-                  if target_arg and target_arg != commit:
-                      fail("Local DevBase input commit does not match --target-commit")
-                  if os.environ.get("CI"):
-                      if command == "setup":
-                          fail("CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE")
-                      launch(path, "--devbase", str(path))
-                  if command == "setup" and manifest.exists():
-                      try:
-                          manifest_target = manifest_commit()
-                      except (OSError, KeyError, TypeError, ValueError, SystemExit):
-                          fail("Invalid or outdated DevBase manifest: run task dev:sync")
-                      if manifest_target != commit:
-                          fail("Local DevBase input commit does not match the manifest")
-                      launch(path, "--devbase", str(path), "--remote")
-                  if command in ("sync", "setup"):
-                      launch_verified(path, commit, local_digest)
-                  launch(path, "--devbase", str(path), "--remote")
-              if os.environ.get("CI"):
-                  if command == "setup":
-                      fail("CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE")
-                  launch(path, "--devbase", str(path))
-              launch(path, "--devbase", str(path), "--remote")
-          if not ref:
-              if Path(url).resolve() != Path.cwd() / "remote/taskfile.yml":
-                  fail("Unsupported DevBase include: supply DEVBASE_SOURCE")
-              launch(Path.cwd())
+              os.environ.pop("GIT_" + name, None)
+          os.environ.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
+                            DEVBASE_ROOT_JSON=root_json)
 
+          def launch(source, *options):
+              engine = source / "scripts/devbase.py"
+              require(engine.resolve() == engine and engine.is_file(), "Missing or unsafe DevBase engine")
+              if index and command == "run-check":
+                  os.environ["GIT_INDEX_FILE"] = index
+              sys.exit(subprocess.call([sys.executable, "-I", "-B", str(engine), command,
+                                        "--devbase", str(source), *options, *args]))
+
+          def git(source, *args):
+              result = subprocess.run(["git", "--no-optional-locks", "-C", str(source), *args], stdout=subprocess.PIPE)
+              require(not result.returncode, "Cannot acquire or verify DevBase target")
+              return result.stdout.strip()
+
+          def verify_checkout(source):
+              path = source / "remote/taskfile.yml"
+              require(path.resolve() == path and path.is_file(), "Missing or unsafe DevBase include")
+              if pinned:
+                  require(git(source, "rev-parse", "HEAD").decode() == commit, "Wrong DevBase commit")
+                  require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, "DevBase include mismatch")
+              require(not git(source, "status", "--porcelain", "--untracked-files=no"), "Dirty DevBase checkout")
+              # Filters and index flags can hide modified bytes from Git status.
+              for name in ("scripts/devbase.py", "remote/taskfile.yml"):
+                  file = source / name
+                  require(file.resolve() == file and file.is_file() and
+                          git(source, "hash-object", "--no-filters", name) ==
+                          git(source, "rev-parse", "HEAD:" + name), "Changed DevBase input: " + name)
+
+          if local or override or "://" not in url:
+              source = Path(local or ".").resolve()
+              path = source / "remote/taskfile.yml"
+              require(not local or override, "DEVBASE_SOURCE needs DEVBASE_TASKFILE")
+              require(not override or local, "DEVBASE_TASKFILE needs DEVBASE_SOURCE")
+              require(Path(url).absolute() == path and (not override or Path(override).absolute() == path),
+                      "DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml")
+              require("://" not in origin or default, "Wrong executed DevBase include")
+              require(pinned or not ci or source == Path.cwd(), "CI requires a reviewed DEVBASE_COMMIT")
+              if ci or pinned:
+                  verify_checkout(source)
+              launch(source)
+
+          require(pinned and origin == url, "Expected reviewed DevBase include")
           if command not in ("setup", "sync"):
+              home = os.environ.get("DEVBASE_ORIGINAL_CACHE_HOME") or os.environ.get("XDG_CACHE_HOME")
+              cache = Path(home or Path.home() / ".cache") / "devbase"
+              runtime = cache / commit / fingerprint
+              recovery = "Missing or invalid DevBase runtime: run task dev:setup"
               try:
-                  commit, digest = locked()
-                  home = os.environ.get("DEVBASE_ORIGINAL_CACHE_HOME") or os.environ.get("XDG_CACHE_HOME")
-                  cache = Path(home or Path.home() / ".cache") / "devbase"
-                  root = cache / commit / digest
-                  if root.resolve() != root or root.is_relative_to(Path.cwd()):
-                      raise ValueError
-                  for directory in (cache, root.parent, root):
+                  require(runtime.resolve() == runtime and not runtime.is_relative_to(Path.cwd()), recovery)
+                  for directory in (cache, runtime.parent, runtime):
                       info = directory.stat()
-                      if info.st_mode & 0o077 or info.st_uid != os.getuid():
-                          raise ValueError
+                      require(not info.st_mode & 0o077 and info.st_uid == os.getuid(), recovery)
                   sums = hashlib.sha256()
-                  for name in sorted(p.relative_to(root).as_posix() for p in root.rglob("*")):
-                      path = root / name
-                      if path.is_symlink() or not (path.is_dir() or path.is_file()):
-                          raise ValueError
-                      if path.is_dir() and not any(path.iterdir()):
-                          raise ValueError
-                      if path.is_file():
-                          if path.stat().st_nlink != 1:
-                              raise ValueError
+                  for name in sorted(p.relative_to(runtime).as_posix() for p in runtime.rglob("*")):
+                      path = runtime / name
+                      require(not path.is_symlink(), recovery)
+                      if path.is_dir():
+                          require(any(path.iterdir()), recovery)
+                      else:
+                          require(path.is_file() and path.stat().st_nlink == 1, recovery)
                           sums.update(f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
-                  if hashlib.sha256(f"{commit}\0{sums.hexdigest()}".encode()).hexdigest() != digest:
-                      raise ValueError
-                  if declared_include:
-                      verify_root_checksum(declared_include)
-              except SystemExit:
-                  raise
-              except (OSError, KeyError, TypeError, ValueError):
-                  fail("Missing or invalid DevBase runtime: run task dev:setup")
-              launch(root, "--devbase", str(root), "--remote")
-
-          os.environ["GIT_TERMINAL_PROMPT"] = "0"
-          if declared_include:
-              verify_root_checksum(declared_include)
-          if raw_mode and command in ("setup", "sync"):
-              if not declared_include:
-                  fail("Raw SHA apply requires a verified include checksum")
+                  require(sums.hexdigest() == fingerprint, recovery)
+              except (OSError, RuntimeError):
+                  sys.exit(recovery)
+              launch(runtime, "--remote")
 
           with tempfile.TemporaryDirectory(prefix="devbase.") as tmp:
-              def git(*argv):
-                  try:
-                      return subprocess.check_output(["git", "-C", tmp, *argv], text=True).strip()
-                  except (OSError, subprocess.CalledProcessError) as exc:
-                      fail(f"Cannot acquire DevBase target: {exc}")
-
-              def fetch_exact(target):
-                  fmt = "sha1" if len(target) == 40 else "sha256"
-                  git("init", "-q", "--object-format=" + fmt)
-                  git("fetch", "-q", "--depth=1", "--no-tags", repo, target)
-                  git("checkout", "-q", "--detach", "FETCH_HEAD")
-                  if git("rev-parse", "HEAD") != target:
-                      fail("DevBase checkout does not match the requested commit")
-
-              if command == "setup" and manifest.exists():
-                  if not declared_include:
-                      fail("Unverified include origin: review checksum or use verified local input")
-                  try:
-                      target = locked()[0]
-                  except (OSError, KeyError, TypeError, ValueError, SystemExit):
-                      fail("Invalid or outdated DevBase manifest: run task dev:sync")
-                  if target_arg and target_arg != target:
-                      fail("--target-commit does not match the manifest restore target")
-                  fetch_exact(target)
-                  candidate_digest = include_digest(Path(tmp))
-                  if candidate_digest != declared_include:
-                      fail("DevBase restore include digest mismatch; review the include checksum")
-                  launch(Path(tmp), "--devbase", tmp, "--remote")
-
-              if command not in ("setup", "sync"):
-                  fail("Unsupported DevBase command")
-
-              if raw_mode:
-                  target = ref
-                  if target_arg and target_arg != target:
-                      fail("--target-commit does not match the raw SHA URL")
-              elif target_arg:
-                  if not declared_include:
-                      fail("Unverified include origin: review checksum or use verified local input")
-                  target = target_arg
-              elif manifest.exists():
-                  if not declared_include:
-                      fail("Unverified include origin: review checksum or use verified local/raw SHA input")
-                  try:
-                      target = manifest_commit()
-                  except (OSError, KeyError, TypeError, ValueError, SystemExit):
-                      fail("Invalid or outdated DevBase manifest: run task dev:sync")
-              else:
-                  fail("Fresh adoption requires an explicit --target-commit full commit SHA")
-
-              if not declared_include:
-                  fail("Unverified include origin: review checksum or use verified local input")
-              fetch_exact(target)
-              target_digest = include_digest(Path(tmp))
-              if target_digest != declared_include:
-                  fail("DevBase target include digest mismatch; review the include checksum")
-              launch_verified(Path(tmp), target, target_digest)
+              source = Path(tmp).resolve()
+              fmt = "sha1" if len(commit) == 40 else "sha256"
+              git(source, "init", "-q", "--object-format=" + fmt)
+              git(source, "-c", "credential.helper=", "fetch", "-q", "--depth=1", "--no-tags", repo, commit)
+              git(source, "checkout", "-q", "--detach", "FETCH_HEAD")
+              verify_checkout(source)
+              launch(source, "--remote", "--expected-commit", commit, "--expected-include-sha256", digest)
           PY
 
   dev:sync:
     <<: *entry
-    desc: Sync selected managed files and refresh the runtime
+    desc: Refresh selected project settings for Git review
 
   dev:check:
     <<: *entry
-    desc: Verify the locked base, managed files and gates
+    desc: Validate the reviewed source, project settings and selected checks
 
   dev:gates:
     <<: *entry
-    desc: Validate the project gate mapping
+    desc: Validate project verification tasks
 
   dev:measure:
     <<: *entry
     desc: Measure verification tiers
-
-  dev:fast:
-    <<: *entry
-    aliases: [fast]
-    desc: Run the fast tier
-
-  dev:pre-push:
-    <<: *entry
-    aliases: [pre-push]
-    desc: Run the pre-push tier
-
-  dev:full:
-    <<: *entry
-    aliases: [full]
-    desc: Run the full merge gate
 
   dev:check-*:
     <<: *entry

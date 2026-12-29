@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: ci). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# Managed by DevBase (profile: ci). Review explicit updates with git diff.
 name: DevBase docs site
 
 on:

@@ -86,10 +86,10 @@ unrelated project files.
 
 #### Scenario: Existing files require explicit force
 
-- **WHEN** a rendered project has an edited `taskfile.yml`, a deleted `.devbase/config.toml`, an unrelated
+- **WHEN** a rendered project has an edited `taskfile.yml`, a deleted `mise.toml`, an unrelated
   `notes.txt`, and `render` is repeated without `--force`
 - **THEN** the command exits non-zero listing conflicts, leaves `taskfile.yml` and `notes.txt` unchanged and does not
-  recreate `.devbase/config.toml`
+  recreate `mise.toml`
 
 #### Scenario: Forced render overwrites planned files only
 
@@ -103,7 +103,7 @@ unrelated project files.
 
 ### Requirement: Common skeleton implements current foundation contracts
 
-The common skeleton MUST provide project-owned configuration, gates, Task and prek entrypoints,
+The common skeleton MUST provide a root Taskfile with selection and tier tasks, a prek configuration,
 mise pins, agents, a CI caller and bilingual guidance. Rendering MUST work offline without a mandatory
 checkout parameter. One setup MUST initialize the external runtime and install hooks from the root
 `.pre-commit-config.yaml` using native prek.
@@ -129,7 +129,7 @@ checkout parameter. One setup MUST initialize the external runtime and install h
 
 - **WHEN** config and mise are rendered
 - **THEN** defaults select core and CI without a local source, provide license holder/year without SPDX,
-  overrides and no license policy lists, and pin Task, prek, Python, Gitleaks, Trivy, actionlint and zizmor without Bun
+  project overrides, and pin Task, prek, Python, Gitleaks, Trivy, actionlint and zizmor without Bun
 
 #### Scenario: Common gates and task wiring preserve tiers
 
@@ -181,7 +181,8 @@ code and raw template H1s, so rendered `AGENTS.md` has one H1. Optional `.bootst
 - **WHEN** `templates/agents/core.md` and `templates/agents/{python,typescript,rust,go}.md` are inspected
 - **THEN** core rules cover OpenSpec workflow, owned paths/dependencies/contracts/tests/serialization, English artifacts
   and no secrets, mandatory `full` gates, deterministic offline hooks without generative review, license policy
-  boundary, `dev:sync`/`dev:check` managed-file ownership, project-owned boundaries and Conventional Commits 1.0.0; stack
+  boundary, `dev:sync`/`dev:check` managed-file ownership, project-owned boundaries and Conventional Commits
+  1.0.0; stack
   files add guidance without weakening required gates or the commit rule, contain no secrets and use only supported
   placeholders; and raw templates keep their H1
 
@@ -198,7 +199,7 @@ code and raw template H1s, so rendered `AGENTS.md` has one H1. Optional `.bootst
 
 - **WHEN** all agent templates are inspected in tests
 - **THEN** no secret patterns or unknown placeholders appear and each stack file preserves `full` as the merge gate and
-  `[profile_checks]` mapping
+  Taskfile mappings
 
 ### Requirement: Generated projects inherit Conventional Commits 1.0.0
 
@@ -258,7 +259,7 @@ document Conventional Commits 1.0.0.
 
 #### Scenario: Python template declares selected checks pins and exclusions
 
-- **WHEN** the rendered selection, gates, Taskfile, mise, uv files, README and agent rules are inspected
+- **WHEN** the rendered root Taskfile selection, gates, Taskfile, mise, uv files, README and agent rules are inspected
 - **THEN** core, ci and python include Ruff check and format, ty, uv lock and pytest,
   with Ruff 0.17.8, ty 1.5.0, uv 0.14.0, pytest 9.2.0 and a compatible locked pytest-xdist
 - **AND** `dev:check-python-pytest` and `task test` use the same project environment
@@ -304,7 +305,7 @@ TypeScript checks in their tiers plus core/CI checks, and MUST NOT pin, default 
 
 #### Scenario: TypeScript gates map selected checks and pins
 
-- **WHEN** rendered `.devbase/gates.toml`, `taskfile.yml` and `mise.toml` are inspected
+- **WHEN** rendered the tier tasks in `taskfile.yml` and `mise.toml` are inspected
 - **THEN** `typescript.oxlint`, `typescript.oxfmt-format` and `typescript.tsc` appear in `fast`/`full`,
   `typescript.vitest` appears in `pre-push`/`full`, core/CI checks and pins are present, license policy is absent from
   `fast`, and README surfaces Conventional Commits 1.0.0
@@ -328,8 +329,9 @@ Conventional Commits 1.0.0.
 
 - **WHEN** the rendered Rust project runs explicit local `dev:sync`, `dev:check` and `gates` with network proxies
   unreachable
-- **THEN** managed `rustfmt.toml`, `clippy.toml`, `deny.toml`, `LICENSE`, tasks and hooks materialize/record in manifest
-  schema v3, components/gates match `core` + `ci` + `rust`, project-owned files are unchanged and no cargo fetch occurs
+- **THEN** managed `rustfmt.toml`, `clippy.toml`, `deny.toml`, `LICENSE`, tasks and hooks are present without
+  a local DevBase directory,
+  components/gates match `core` + `ci` + `rust`, project-owned files are unchanged and no cargo fetch occurs
 
 #### Scenario: Rust template declares guidance checks pins and tiers
 
@@ -369,30 +371,6 @@ library. It MUST select profiles `core`, `ci` and `go`, map `go.gofmt`, `go.vet`
   without recorded reason and documents `gofmt`, `go vet ./...`, `staticcheck ./...` and that offline `govulncheck`
   needs a pre-populated module cache/local DB while an unreachable database fails rather than passes; no stale
   `core.secrets`/`core.vulnerabilities` checks exist and tests do not invoke `govulncheck`
-
-### Requirement: Rendered projects sync, check and validate gates offline with v3 provenance
-
-Each stack MUST exercise an isolated local fixture, explicit initial sync and strict pinned verification
-without requiring a source path in committed configuration. Hooks MUST remain deterministic and offline.
-
-#### Scenario: Isolated project fixture is idempotent and drift-free
-
-- **WHEN** a rendered fixture runs initial sync, repeated sync, dry run, check and gates
-- **THEN** all succeed, repeated sync reports `No changes`, dry run and check write nothing, project files
-  retain their bytes and only config, gates and manifest occupy `.devbase/`
-
-#### Scenario: Required gates and license boundary are preserved
-
-- **WHEN** rendered gates and runtime checks are inspected
-- **THEN** required and mapped checks appear in full, CI runs in fast and full, license runs only in pre-push
-  and full and no obsolete core security tasks appear
-
-#### Scenario: Fixture verifies provenance components and license metadata
-
-- **WHEN** the fixture checks manifest, tasks and license
-- **THEN** schema 3 records canonical public URL, full SHA, content and runtime digests and core, CI and
-  stack selection with Python pytest excluded where configured
-- **AND** pinned sync is a clean no-op and MIT text contains configured holder and year
 
 ### Requirement: Offline bootstrap smoke tests cover contract and all four templates
 
@@ -459,3 +437,28 @@ boundaries, and separate docs-site/Tauri/skill ownership. Baselines MUST record 
   exact commands, exit codes, durations and advisory verify results in both locales while `task fast`, `task pre-push`,
   `task full` and `openspec validate --all` remain mandatory and verify never authorizes commit or archive without
   explicit operator approval
+
+### Requirement: Rendered projects use pinned Task inputs and native files
+
+Each rendered stack MUST exercise setup and verification using its root Taskfile, native
+settings and reviewed source pin. No project-local DevBase directory or delivery manifest
+may be required. Hooks MUST remain deterministic and offline.
+
+#### Scenario: Repeated setup without hidden state
+
+- **WHEN** a fixture with installed tools repeats setup, previews sync and runs check
+- **THEN** existing configurations are unchanged and no `.devbase` tree appears
+- **AND** neither preview nor check modifies the project
+
+#### Scenario: Required gates and license boundary are preserved
+
+- **WHEN** a fixture with CI and license reporting runs the configured tiers
+- **THEN** full includes the mapped checks, CI runs in fast and full, and the advisory report runs
+  only in pre-push and full
+
+#### Scenario: Verify provenance, component selection and license metadata
+
+- **WHEN** the fixture verifies the source and selected practices
+- **THEN** the reviewed include identifies the exact base and CI uses the matching verified source
+- **AND** the Python starter includes pytest and xdist, explicit exclusions in other projects remain effective,
+  and the MIT template uses the supplied holder and year

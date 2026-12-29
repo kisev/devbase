@@ -12,6 +12,10 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- **Breaking**. Move selection, exact source pin and verification tasks to the root Taskfile.
+  [Migrate existing settings](../docs/en/how-to/update-base.md) before retiring `.devbase/`.
+  Setup preserves project edits. Explicit sync can replace committed defaults for review in Git.
+  Exclude `core.gates` to run selected checks directly with your own verification tasks.
 - **Breaking**. DevBase and new Python projects now run pytest in parallel with pytest-xdist.
   Run `uv sync --locked` before `task fast` or `task test`. For serial debugging, run
   `uv run --locked --offline pytest -n 0`. Existing projects keep their test settings.

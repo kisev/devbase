@@ -2,32 +2,33 @@
 
 **Language:** English | [Русский](docs/ru/README.md)
 
-DevBase shares tools, components, presets and gates, dogfoods its tools and follows
-[Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions). No local DevBase checkout, symlink
-or `source` path is required; add the remote include to your project `taskfile.yml`:
+DevBase shares tool settings, presets and checks through a Task include. It dogfoods those components
+and follows [Conventional Commits 1.0.0](docs/en/explanation/governance.md#commit-conventions).
+This example adds Ruff to a Git project without requiring a local DevBase checkout or tier tasks.
+
+In `taskfile.yml` replace both `<SHA>` values with the same reviewed full Git revision and `<SHA256>`
+with the SHA-256 of `remote/taskfile.yml` at that revision. See [configuration](docs/en/reference/config.md).
 
 ```yaml
 version: '3'
 vars:
-  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "<sha256-of-reviewed-remote-taskfile>"
+  DEVBASE_REPO: https://github.com/kisev/devbase.git
+  DEVBASE_COMMIT: "<SHA>"
+  DEVBASE_TASKFILE_SHA256: &digest "<SHA256>"
+  DEVBASE_COMPONENTS: [python.ruff]
+  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.license]
 includes:
   devbase:
-    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml"}}'
     flatten: true
-    checksum: *devbase_include_sha256
+    checksum: *digest
 ```
 
-Replace the digest with `sha256sum remote/taskfile.yml` for the reviewed target commit; `dev:setup` and `dev:sync`
-refuse an unconfirmed moving include. Local CI uses a verified `DEVBASE_TASKFILE`/`DEVBASE_SOURCE` pair.
-
-The default ref is `main`. Use release tags in `?ref=` or pin a full commit SHA with
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`. Keep tool caches out of Git.
-
-Prepare Git, Python 3.12+, Task 3.55, prek 0.6.2 and selected tools. [Review existing hooks](docs/en/how-to/update-base.md)
-first. Installing over them can run checks twice. On a prepared project run `task dev:setup -- --target-commit <full SHA>`
-for fresh adoption or `task dev:setup` to restore the manifest commit. Only setup runs `prek install`.
-Review the project-owned `.pre-commit-config.yaml`, then run `task --offline dev:check` and `task --offline full`.
-Update with `task dev:sync` and reconcile hook changes manually.
+Prepare Git, Python 3.12+, Task 3.55, prek 0.6.2 and the selected tools.
+[Review existing hooks](docs/en/how-to/update-base.md) before `task dev:setup` installs local jobs.
+Run `task --offline dev:check` and `task --offline dev:check-python-ruff-check`.
+Edit `ruff.toml` in your project. Setup preserves it. To refresh committed defaults, preview with
+`task dev:sync -- --dry-run`, apply with `task dev:sync` and reconcile changes in Git.
 
 ## What ships
 

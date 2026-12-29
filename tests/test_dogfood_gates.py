@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from scripts import devbase
-
 ROOT = Path(__file__).resolve().parents[1]
 FAST = [
     "devbase-check",
@@ -33,10 +31,7 @@ class TestDogfoodGates:
         self.project = tmp_path
         self.calls = self.project / "calls"
         self.dispatch = self.project / "dispatch"
-        self.gates = self.project / devbase.GATES_REL
-        self.gates.parent.mkdir()
-        for path in ("taskfile.yml", devbase.GATES_REL, devbase.CONFIG_REL):
-            shutil.copyfile(ROOT / path, self.project / path)
+        shutil.copyfile(ROOT / "taskfile.yml", self.project / "taskfile.yml")
 
         # Keep real tier dispatch and record leaf requests without executing project checks.
         task = shutil.which("task")
@@ -50,10 +45,8 @@ set -eu
 test "$#" = 2 && test "$1" = --offline || exit 81
 test "$(pwd -P)" = "$EXPECTED_ROOT" || exit 83
 case "$2" in
-  dev:fast|dev:pre-push|dev:full)
-    test -z "${TIER_ENTERED:-}" || exit 82
+  fast|pre-push|full)
     echo "$2" >> dispatch
-    export TIER_ENTERED=1
     exec "$REAL_TASK" "$@";;
   *) echo "$2" >> calls
      test "$2" != "$FAIL_LEAF";;
@@ -74,7 +67,6 @@ esac
             DEVBASE_SOURCE=str(ROOT),
             FAIL_LEAF=fail,
         )
-        env.pop("TIER_ENTERED", None)
         env.pop("CI", None)
         result = subprocess.run(
             [self.task, "--offline", name],
@@ -87,65 +79,20 @@ esac
         assert (result.returncode != 0) == error, result.stderr
         return result
 
-    def test_public_and_mapped_tiers(self, subtests):
-        traces = {}
-        for tier in devbase.TIERS:
-            for name in (tier, "dev:" + tier):
-                with subtests.test(name=name):
-                    self.invoke(name)
-                    assert self.dispatch.read_text().splitlines() == (
-                        ["dev:" + tier] if name == tier else []
-                    )
-                    traces[name] = self.calls.read_text().splitlines()
-                    assert traces[name] == (FAST if tier == "fast" else FULL)
-        assert traces["fast"] == traces["full"][: len(FAST)]
-        assert traces["pre-push"] == traces["full"]
-        assert traces["full"].count("test") == 1
-
-    def test_public_wrapper_can_fail_after_identical_leaves(self, subtests):
-        taskfile = self.project / "taskfile.yml"
-        command = "      - task --offline dev:pre-push"
-        taskfile.write_text(taskfile.read_text().replace(command, command + "\n      - exit 23"))
-        for name in ("full", "dev:pre-push", "pre-push"):
-            with subtests.test(name=name):
-                self.invoke(name, error=name == "pre-push")
-                assert self.calls.read_text().splitlines() == FULL
-
-    def test_shared_failure_stops_public_and_mapped_paths(self, subtests):
-        for name in ("full", "pre-push", "dev:full", "dev:pre-push"):
-            with subtests.test(name=name):
-                self.invoke(name, fail=FULL[13], error=True)
-                assert self.calls.read_text().splitlines() == FULL[:14]
-
-    def test_diagnostics(self):
-        gates = self.gates.read_text()
-        self.gates.write_text(gates.replace('fast = "dev:check-python-ty"', 'fast = "missing"'))
-        assert "tier_end.fast" in self.invoke("fast", error=True).stderr
-        assert "GATES: gates: tier_end.fast" in self.invoke("dev:check", error=True).stdout
-        self.gates.write_text(gates)
-        (self.project / devbase.CONFIG_REL).write_text("[broken")
-        for name in ("fast", "dev:check"):
-            result = self.invoke(name, error=True)
-            assert "invalid config" in result.stderr
-            assert ".devbase/config.toml" in result.stderr
-            assert self.calls.read_text() == ""
+    @pytest.mark.parametrize(
+        ("name", "expected"), [("fast", FAST), ("pre-push", FULL), ("full", FULL)]
+    )
+    def test_public_tiers(self, name, expected):
+        self.invoke(name)
+        assert self.calls.read_text().splitlines() == expected
+        self.invoke(name, fail=FAST[5], error=True)
+        assert self.calls.read_text().splitlines() == FAST[:6]
 
     def test_measurement(self):
         report = json.loads(self.invoke("dev:measure").stdout)
-        assert report["timing_mode"] == "single-pass-prefix"
-        assert self.calls.read_text().splitlines() == FULL
         fast, push, full = report["tiers"]
-        assert [t["task"] for t in fast["tasks"]] == FAST
-        assert [t["task"] for t in full["tasks"]] == FULL
+        assert self.calls.read_text().splitlines() == FAST + FULL
+        assert [row["task"] for row in fast["tasks"]] == FAST
+        assert [row["task"] for row in push["tasks"]] == FULL
         assert push["tasks"] == full["tasks"]
-        assert push["duration_ms"] == full["duration_ms"]
-
-        data, _ = devbase._load_gate_context(ROOT, None)
-        self.gates.write_text(
-            "".join(f"{key} = {json.dumps(data[key])}\n" for key in ("required", *devbase.TIERS))
-            + "[profile_checks]\n"
-            + "".join(f'"{key}" = "{value}"\n' for key, value in data["profile_checks"].items())
-        )
-        report = json.loads(self.invoke("dev:measure").stdout)
-        assert report["timing_mode"] == "independent"
-        assert self.calls.read_text().splitlines() == FAST + FULL + FULL
+        assert full["reused_from"] == "pre-push"

@@ -2,6 +2,9 @@
 
 **Language:** English | [Русский](../../ru/reference/license-policy.md)
 
+Invoke this report directly or include it in adopted tiers as shown below. [Taskfile settings](config.md)
+supply the audit inputs.
+
 On releases with the advisory audit, `core.license-policy` retains its task name and runs
 in `pre-push` and `full`, outside fast and commit hooks. Findings and scanner failures appear
 in the log and return success. Missing required tasks, corrupt runtime inputs, failing tests
@@ -32,12 +35,12 @@ install software, parse SPDX expressions or classify licenses by preference.
 
 Root LICENSE, LICENSE.md, LICENSE.txt and COPYING are sources for project terms. A project may
 exclude `core.license` to keep its own file. Selecting it renders the MIT template using
-`[license]` copyright_holder and copyright_year. It never sets the assessment's answer.
+`DEVBASE_LICENSE.map` copyright_holder and copyright_year. It never sets the assessment's answer.
 No spdx field is required. Existing license files retain normal overwrite protection.
 
 ### Required lock files
 
-The adapter reports gaps for missing `[license.inventory]` required_locks and uncovered discovered locks.
+The adapter reports gaps for missing `DEVBASE_LICENSE.map.inventory` required_locks and uncovered discovered locks.
 A lock with some observed packages can still be incomplete. In synthetic offline probes npm reported
 package terms. pnpm, Python uv, Cargo and Go reported package names without usable terms. Bun inputs
 and lockfile-less package.json remain unsupported. Tools declared in root mise.toml or .mise.toml

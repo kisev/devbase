@@ -20,10 +20,10 @@
   warnings without blocking the build. Generate and commit `package-lock.json` with `npm install`.
 - Keep package layout predictable: `package.json` scripts for `lint`, `format`, `format:check`, `typecheck`, `test`,
   `build` and `check`; `src/index.ts` as the minimal module/CLI entry; `tests/index.test.ts` for Vitest tests; and
-  project-owned `tsconfig.json` for strict compiler settings. Managed `.oxlintrc.json` and `.oxfmtrc.json` are
-  materialized by `task dev:sync` and must not be hand-edited.
+  project-owned `tsconfig.json` for strict compiler settings. Project settings `.oxlintrc.json` and `.oxfmtrc.json` are
+  refreshed by `task dev:sync`. Review the changes in Git.
 - Preserve `fast`, `pre-push` and `full` gate semantics. `full` remains the mandatory merge gate; every selected core,
-  ci and TypeScript component check must stay mapped under `[profile_checks]` in `.devbase/gates.toml` to a task in
+  ci and TypeScript component check must stay mapped in `taskfile.yml` to a task in
   `full`. Hooks stay deterministic, file-scoped and offline; do not add generative review or network fetches to hooks.
 - Follow the inherited Conventional Commits 1.0.0 rule from the core agent rules for every commit; do not weaken or
   contradict it, do not add commitlint or a commit gate, hook, tool or automation, and create commits only on an

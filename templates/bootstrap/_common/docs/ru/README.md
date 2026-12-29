@@ -4,9 +4,9 @@
 
 Проект создан с помощью DevBase.
 
-Корневой Taskfile подключает DevBase из `https://github.com/kisev/devbase.git`, по умолчанию из ветки `main`.
-Можно закрепить тег релиза или полный SHA коммита. Для SHA используйте
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` и проверьте контрольную сумму файла.
+Корневой Taskfile фиксирует полный SHA коммита из `https://github.com/kisev/devbase.git` в `DEVBASE_COMMIT`.
+Перед установкой или обновлением сверьте URL и контрольную сумму файла с этой ревизией.
+Используйте `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
 
 Заменяйте заготовки ниже по мере роста документации проекта.
 
@@ -14,14 +14,15 @@
 
 - Проверьте существующие Git-хуки и устраните конфликты до установки. Иначе prek может вызвать старый хук,
   и одна проверка выполнится дважды. Установите инструменты через `mise install` и добавьте их в PATH.
-- Для первичной установки запустите `task dev:setup -- --target-commit <full-sha>` в Git-репозитории.
-  В клоне `task dev:setup` восстановит версию из `.devbase/manifest.json`.
+- Для первичной установки запустите `task dev:setup` в Git-репозитории.
+  В клоне `task dev:setup` восстановит версию из `taskfile.yml`.
   Только setup устанавливает офлайн-хуки через prek. Локальная копия DevBase не требуется.
-- При первой синхронизации DevBase создаст `.pre-commit-config.yaml`, если его нет. Добавьте его в Git вместе
+- Генератор создаёт `.pre-commit-config.yaml` вместе с проектом. Добавьте его в Git вместе
   с `taskfile.yml`, `mise.toml` и `.github/workflows/ci.yml`. За эти файлы отвечает проект. При обновлении
   сверяйте список хуков вручную.
-- Используйте `task dev:sync -- --target-commit <full-sha>` для обновлений, `task dev:check` для проверки
-  расхождений и `task full` как обязательный гейт перед слиянием.
+- Перед обновлением сохраните настройки в Git. Посмотрите план через `task dev:sync -- --dry-run`.
+  После `task dev:sync` проверьте `git diff`, восстановите настройки проекта и запустите `task dev:check`.
+  Перед слиянием обязателен `task full`.
 
 ## Соглашение о коммитах
 

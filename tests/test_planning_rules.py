@@ -400,7 +400,6 @@ class TestPlanningFragments:
 
     def test_commit_convention_adds_no_gate_task_hook_ci_check_or_tool(self, subtests):
         configured_paths = [
-            ROOT / ".devbase" / "gates.toml",
             ROOT / "remote" / "taskfile.yml",
             ROOT / "taskfile.yml",
             ROOT / ".pre-commit-config.yaml",
@@ -412,8 +411,6 @@ class TestPlanningFragments:
             + sorted((ROOT / ".github").rglob("*.yaml"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yaml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("taskfile.yml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("gates.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("config.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("mise.toml.tmpl"))
             + sorted((ROOT / "stacks").rglob("*.tmpl"))
@@ -430,14 +427,11 @@ class TestPlanningFragments:
                         f"new commit gate term {term!r} found in {path.relative_to(ROOT)}"
                     )
 
-        gates, _ = devbase._load_gate_context(ROOT, None)
-        for key, value in gates.items():
-            if key == "profile_checks":
-                for check, task in value.items():
-                    assert "commit" not in check.lower()
-                    assert "commit" not in task.lower()
-                continue
-            for task in value:
+        root = devbase.taskfile_data(ROOT / "taskfile.yml")
+        config = devbase.taskfile_config(root)
+        checks = devbase.load_profile_checks(ROOT, None, config)
+        for group in devbase.native_tiers(root, config, checks).values():
+            for task in group:
                 assert "commit" not in task.lower()
 
         for path in (ROOT / "core" / "tools.toml", ROOT / "mise.toml"):
@@ -652,7 +646,6 @@ class TestPlanningFragments:
 
     def test_changelog_convention_adds_no_gate_task_hook_ci_check_or_tool(self, subtests):
         configured_paths = [
-            ROOT / ".devbase" / "gates.toml",
             ROOT / "remote" / "taskfile.yml",
             ROOT / "taskfile.yml",
             ROOT / ".pre-commit-config.yaml",
@@ -664,8 +657,6 @@ class TestPlanningFragments:
             + sorted((ROOT / ".github").rglob("*.yaml"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yaml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("taskfile.yml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("gates.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("config.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("mise.toml.tmpl"))
             + sorted((ROOT / "stacks").rglob("*.tmpl"))
@@ -686,14 +677,11 @@ class TestPlanningFragments:
                         f"changelog tool config found in {path.relative_to(ROOT)}"
                     )
 
-        gates, _ = devbase._load_gate_context(ROOT, None)
-        for key, value in gates.items():
-            if key == "profile_checks":
-                for check, task in value.items():
-                    assert "changelog" not in check.lower()
-                    assert "changelog" not in task.lower()
-                continue
-            for task in value:
+        root = devbase.taskfile_data(ROOT / "taskfile.yml")
+        config = devbase.taskfile_config(root)
+        checks = devbase.load_profile_checks(ROOT, None, config)
+        for group in devbase.native_tiers(root, config, checks).values():
+            for task in group:
                 assert "changelog" not in task.lower()
 
         for path in (ROOT / "core" / "tools.toml", ROOT / "mise.toml"):

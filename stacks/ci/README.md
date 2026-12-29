@@ -1,96 +1,80 @@
 # CI profile sources
 
-This directory is the source template and check contract home for the optional `ci` profile. The profile, component ids
-(`ci.actionlint`, `ci.zizmor`, `ci.github`), tools and artifact destinations live in the centralized catalog in
-`scripts/devbase.py`; no declarative `profile.toml` or component fragment is loaded.
+Select `ci` in the root Taskfile with `DEVBASE_PROFILES` for both linters and local workflow templates.
+Use `DEVBASE_COMPONENTS` to select individual components or `DEVBASE_EXCLUDE_COMPONENTS` to omit them.
+The component catalog lives in `scripts/devbase.py`.
 
-## Layout
+## Direct checks
 
-- `checks.toml` — executable selected-component check contracts:
-  - `actionlint` for `ci.actionlint`: `actionlint -no-color -shellcheck= -pyflakes=`, tiers `fast` and `full`,
-    runtime task `dev:check-ci-actionlint`.
-  - `zizmor` for `ci.zizmor`: `zizmor --offline --format plain --no-progress --color never .github/workflows`, tiers
-    `fast` and `full`, runtime task `dev:check-ci-zizmor`.
-- `files/.github/workflows/devbase-fast.yml.tmpl` — reusable `workflow_call` running `task fast` (15-minute timeout,
-  cancelling concurrency).
-- `files/.github/workflows/devbase-pre-push.yml.tmpl` — reusable `workflow_call` running `task pre-push` (20-minute
-  timeout, cancelling concurrency).
-- `files/.github/workflows/devbase-full.yml.tmpl` — reusable `workflow_call` running the complete `task full` gate,
-  `task dev:check`, tier measurement (`task --silent dev:measure > devbase-measure.json`) and the `devbase-measure`
-  artifact upload (30-minute timeout, non-cancelling concurrency).
-- `files/.github/workflows/devbase-security.yml.tmpl` — reusable `workflow_call` for the optional security profile with
-  a
-  fail-closed prerequisite for `dev:check-security-secrets`/`dev:check-security-vulnerabilities`, `.cache/trivy` /
-  `TRIVY_CACHE_DIR` provisioning with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` and offline
-  scanning (25-minute timeout).
-- `files/.github/workflows/devbase-docs-site.yml.tmpl` — reusable `workflow_call` for static Node LTS `26.15.1`/npm
-  `npm ci`, `npm run docs:build` with `VITEPRESS_BASE`, `docs/.vitepress/dist` upload and GitHub Pages deploy with
-  `page_url` output (build `contents: read`/`pages: read`, deploy `pages: write`/`id-token: write` in `github-pages`).
-- `files/.github/actions/devbase-setup/action.yml.tmpl` — composite setup action installing mise and the selected
-  toolchain through pinned `jdx/mise-action`, validating manifest `schema_version = 3` public HTTPS `base_source`, and
-  checking out the exact full commit into a URL+commit keyed cache/temp directory before passing `--devbase <checkout>`
-  to `dev:check`/`dev:sync`.
+| Component | Task | Command |
+| -------------- | ------------------------ | ---------------------------------------------------------------------------- |
+| ci.actionlint | dev:check-ci-actionlint | `actionlint -no-color -shellcheck= -pyflakes=` |
+| ci.zizmor | dev:check-ci-zizmor | `zizmor --offline --format plain --no-progress --color never .github/workflows` |
 
-`templates/hooks/ci.actionlint.yml` and `templates/hooks/ci.zizmor.yml` provide deterministic, file-scoped, offline hook
-snippets for staged workflow/action YAML. They contain no network command or generative review.
-Sync delivers selected jobs in the initial `.pre-commit-config.yaml`.
+Both selected checks run directly from `checks.toml`, even without `ci.github` or `core.gates`.
+Use `task --offline dev:check-ci-actionlint` and `task --offline dev:check-ci-zizmor`.
+Missing tools, missing workflows and findings block these checks.
+Tier adopters must include the selected checks in `full`. DevBase and the starters include both in
+`fast` and `full`. Preserve existing project checks and merge requirements.
+
+Both pins use MIT-licensed tools from mise aqua, `"aqua:rhysd/actionlint" = "1.7.12"` and
+`"aqua:zizmorcore/zizmor" = "1.33.1"`. The optional `ghalint` tool has no task or pin.
+`templates/hooks/ci.actionlint.yml` and `templates/hooks/ci.zizmor.yml` define deterministic,
+file-scoped, offline staged checks. Review the initial `.pre-commit-config.yaml` and reconcile
+future changes to the hook jobs manually.
+
+## Reusable workflows
+
+The `ci.github` component delivers the five workflows under `.github/workflows/` and
+`.github/actions/devbase-setup/action.yml` from `files/.github/`. Projects own the settings they receive.
+Only explicit local `task dev:sync` refreshes existing files. Preview with `task dev:sync -- --dry-run`,
+review `git status` and `git diff`, then reconcile customizations. Deselecting the component leaves
+existing copies untouched. The project owns its caller, for example `.github/workflows/ci.yml`.
+DevBase never delivers that file.
+
+All five workflows use `workflow_call`, scoped permissions and pinned third-party actions.
+The first three workflows require real project tasks, even in a project excluding `core.gates`.
+
+- `devbase-fast.yml` runs `task --offline fast` with a 15-minute timeout.
+- `devbase-pre-push.yml` runs `task --offline pre-push` with a 20-minute timeout.
+- `devbase-full.yml` runs `task --offline full` and `task --offline dev:check` with a 30-minute
+  timeout. With `core.gates` selected it also runs `task --offline --silent dev:measure` and
+  uploads `devbase-measure.json`. It provisions a separate Trivy database for
+  `security.vulnerabilities`. The advisory `core.license-policy` report never blocks the gate.
+- `devbase-security.yml` requires both `security.secrets` and `security.vulnerabilities`.
+  It prepares `TRIVY_CACHE_DIR` with `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`
+  then runs `dev:check-security-secrets` and `dev:check-security-vulnerabilities` offline.
+  Failures block the job.
+- `devbase-docs-site.yml` builds a static VitePress site with Node LTS `26.15.1`, npm and
+  `VITEPRESS_BASE`. It publishes `docs/.vitepress/dist` through GitHub Pages with the
+  `page_url` output. This workflow needs no Bun or server runtime.
 
 ## Native GitHub.com reuse
 
-Call `kisev/devbase/.github/workflows/devbase-full.yml@main` or use a release tag or full SHA.
-The `ci.zizmor` check requires a full SHA for external workflows. Exclude `ci.github` to omit the six local
-copies. DevBase sets top-level `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup`
-at the workflow commit. Other projects retain the local setup reference by default. The project-specific
-`.github/actionlint.yaml` handles the missing-ref diagnostic for that exact action in the five published workflows.
+Call `kisev/devbase/.github/workflows/devbase-full.yml@main` or choose a release tag or full SHA.
+The `ci.zizmor` check requires a full SHA for external workflows. Exclude `ci.github` to omit the six
+local copies. DevBase uses `DEVBASE_PUBLISH_CI: 'true'` to render `@@CI_SETUP@@` as
+`$/.github/actions/devbase-setup` at the workflow commit. Consumers use the local setup reference by
+default. The project-specific `.github/actionlint.yaml` handles the missing-ref diagnostic for that
+exact action in the five published workflows.
 
-Setup exports `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` after verifying the manifest checkout.
+Setup installs mise and the selected toolchain with the pinned `jdx/mise-action`. It reads the caller's
+root Taskfile before loading includes. The public `DEVBASE_REPO` must be
+`https://github.com/kisev/devbase.git` and `DEVBASE_COMMIT` must identify a full 40- or 64-character
+commit. Setup fetches that commit without credentials into a fresh temporary directory keyed by URL
+and commit. It verifies HEAD, the clean checkout, the engine and the native include checksum against
+`DEVBASE_TASKFILE_SHA256`. DevBase itself verifies its own checkout against the runner's commit.
+Only then does setup export `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` for subsequent steps.
+
+The action passes `--devbase <checkout>` to check and pinned sync. Verification accepts valid
+project customizations and prints `No changes` for sync. A source mismatch or missing required
+input fails without refreshing files. Keep the agreed commit and checksum together in Git.
+
 The fast, pre-push and full jobs request locked test preparation in that same setup action.
-DevBase and the Python starter opt in by including `devbase-tests` in the default `dev` dependency group
-in `pyproject.toml`. Setup runs `uv sync --locked` before offline checks. Fast needs the imports for ty
-and never runs pytest. Other projects can omit the group and need no uv environment for this step.
-Security requires both selected components
-and runtime tasks. Full provisions a separate Trivy database when `security.vulnerabilities` is selected.
+DevBase and the Python starter include `devbase-tests` in the default `dev` dependency group
+in `pyproject.toml`. Setup runs `uv sync --locked` before offline checks. Fast needs the imports
+for ty and never runs pytest. Other projects can omit the group.
 
-## Managed contract
-
-- Selecting `ci` selects all three components; each is individually selectable and excludable, and unselected
-  components materialize no artifacts, tasks or hooks.
-- Both CI checks declare `fast` and `full` tiers and are mandatory; map them under `[profile_checks]` as
-  `"ci.actionlint" = "dev:check-ci-actionlint"` and `"ci.zizmor" = "dev:check-ci-zizmor"` to tasks present in `full` with
-  no bypass. Generic gate validation enforces the mapping and `full` membership, while generated bootstrap gates and
-  DevBase dogfooding place both tasks in `fast` and `full`. Their tools are required while selected. `ghalint` is
-  optional guidance only with no pin, component, task, hook or workflow job.
-- Canonical pins are `"aqua:rhysd/actionlint" = "1.7.12"` and `"aqua:zizmorcore/zizmor" = "1.33.1"`, both MIT with
-  explicit aqua mise backends and `[profile_tools] ci = ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"]`. No Bun,
-  VitePress or ghalint core pin exists.
-- `ci.github` materializes exactly the five `devbase-*.yml` workflows and `.github/actions/devbase-setup/action.yml`
-  from these templates through `task dev:sync`, recording them as managed destinations. Never hand-edit materialized
-  outputs; update the template and run the explicit sync flow. `.github/workflows/ci.yml` is project-owned and is never
-  a template or managed destination; sync never creates, writes or removes it and excluding `ci.github` leaves it
-  untouched.
-- Managed workflows are `workflow_call` only with no direct `push`, `pull_request`, `schedule`, release or tag
-  triggers. Third-party actions are pinned to immutable full 40-character commit SHAs with exact `# vX.Y.Z` comments;
-  local `./` references carry the `# zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support` comment.
-- In CI the setup action is the only step that fetches the base source (public HTTPS canonical URL
-  `https://github.com/kisev/devbase.git` without a token, exact full 40/64-character lowercase commit, cache/temp keyed
-  by URL and commit, detached exact-commit verification, no branch, tag or `main` fallback). Pinned CI sync prints
-  `No changes` or fails closed before writes on commit/fingerprint
-  mismatch or planned drift; setup never auto-syncs. Locally, the remote Taskfile entrypoint
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire
-  the selected ref temporarily; the engine operates on a supplied checkout and hooks stay offline with tool-managed
-  remote include caches.
-- The security workflow runs the separate optional security pack’s checks. Security failures remain blocking.
-  The advisory `core.license-policy` task (`dev:check-core-license-policy` in `packs/licenses/`) reports missing
-  evidence, scanner errors and possible conflicts without blocking tests, CI or release.
-  The docs-site workflow owns no VitePress pin, Bun dependency or server runtime; VitePress template and
-  pin remain with the separate docs-site change.
-- Release policy is manual: immutable full `major.minor.patch` tags only after a green `full` gate, moving `major.minor`
-  on each patch release, `main` as latest, no `v` prefix, consumer SHA pinning allowed without weakening gates, and no
-  automatic tag/release/publishing workflow.
-
-## Verification
-
-Offline contract tests live in `tests/test_ci_workflows.py` and `tests/test_ci_contracts.py`; bilingual documentation
-and dogfooding are covered by `tests/test_docs_examples.py` and `tests/test_offline_project.py`. Verify with
-`task dev:sync -- --dry-run`, `task dev:check`, `task fast`, `task full` and `openspec validate --all`; project-owned
-`.github/workflows/ci.yml` is not created or managed here.
+Releases are manual. Immutable `major.minor.patch` tags require a green `full` gate. The moving
+`major.minor` tag follows each patch, with `main` as latest and no `v` prefix. There is no automatic
+tag or release workflow.

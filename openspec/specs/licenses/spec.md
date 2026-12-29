@@ -41,16 +41,16 @@ standalone CLI MUST run from verified runtime inputs with `licenses --project .`
 ### Requirement: Projects default to a fixed MIT license artifact
 
 `core.license` MUST be a non-mandatory, artifact-only component in the `core` preset with no executable check. It MUST
-render a fixed canonical MIT `LICENSE` from `packs/licenses/LICENSE.tmpl` using `[license] copyright_holder` and
-`copyright_year` values rendered through generic placeholders. Core and the template MUST NOT require or validate a
-`spdx` field; the license text is fixed MIT. The managed `LICENSE` MUST follow normal drift and conflict protection.
+render a fixed canonical MIT `LICENSE` from `packs/licenses/LICENSE.tmpl` using the project Taskfile holder
+and year inputs rendered through generic placeholders. Core and the template MUST NOT require or validate a
+`spdx` field; the license text is fixed MIT. The managed `LICENSE` MUST follow the existing project license protections.
 
 #### Scenario: Default core selection creates an MIT LICENSE
 
-- **WHEN** a project selects the `core` preset with `[license] copyright_holder` and `copyright_year` configured and
+- **WHEN** a project selects the `core` preset with holder and year in its Taskfile and
   runs `dev:sync`
-- **THEN** sync creates `LICENSE` containing the MIT license text with `Copyright (c) <year> <holder>` and records the
-  destination in `.devbase/manifest.json`
+- **THEN** sync creates `LICENSE` containing the MIT license text with `Copyright (c) <year> <holder>` at the root
+- **AND** the delivery is visible in Git without a DevBase state file
 
 #### Scenario: Existing project license is not overwritten
 

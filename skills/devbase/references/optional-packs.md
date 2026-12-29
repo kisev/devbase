@@ -8,7 +8,7 @@ Never claim unimplemented artifacts exist or create them outside their owning ch
 explicit operator permission.
 
 All packs preserve permissive-only tools, offline standard-library scripts, offline tests, deterministic hooks, no secrets,
-the mandatory `full` merge gate and the separate advisory `core.license-policy` report. See
+the mandatory `full` merge gate for tier adopters and the separate advisory `core.license-policy` report. See
 [Foundation reference](foundation.md) for the current foundation contract and Conventional Commits guidance.
 
 ## Stack expansion
@@ -108,6 +108,9 @@ the security job. Full provisions its own Trivy cache when `security.vulnerabili
 
 ### Checks and pins
 
+Selected ci.actionlint and ci.zizmor checks are directly callable without tiers.
+Use the mandatory fast and full mappings for tiered starters.
+
 `ci.actionlint` and `ci.zizmor` are both mandatory selected checks in `fast`/`full`. `ghalint` is optional guidance only
 with no pin, component, check, task or workflow job. It never replaces, supplements or bypasses them.
 
@@ -143,8 +146,8 @@ Managed workflows use:
 Fast maps to `task fast`. Pre-push maps to `task pre-push`. Full maps to `task full` plus `task dev:check` and
 measurements without weakening local `full`.
 
-The setup action validates the manifest's public HTTPS `base_source.url` without tokens and requires an exact full
-lowercase commit. It checks out exactly that commit into a URL/commit keyed cache and verifies HEAD.
+The setup action validates the Taskfile's public HTTPS `DEVBASE_REPO` without tokens and requires an exact full
+lowercase `DEVBASE_COMMIT`. It verifies HEAD and the include checksum before execution.
 Before Task loads, export `DEVBASE_SOURCE` as the verified checkout and `DEVBASE_TASKFILE` as the absolute path
 to its `remote/taskfile.yml`. Both check and sync use `--devbase <checkout>`. Missing, legacy or malformed
 provenance fails closed before writes. Pinned CI sync must print `No changes`. Never use CI to update the lock.
@@ -176,8 +179,8 @@ mandatory core.
   in `full` only. A pre-populated vulnerability database/cache is an explicit offline prerequisite. `TRIVY_CACHE_DIR`
   can be provisioned in a separate online setup step. A missing or unavailable database fails closed non-zero and never
   reports a clean scan.
-- Neither check runs in `fast` or `pre-push`. Neither has a hook. Selected security checks map under
-  `[profile_checks]` and must appear in `full`. Excluding one component removes only its own task and requirement.
+- Neither check runs in `fast` or `pre-push`. Neither has a hook. Tier adopters place both in
+  `full`. Excluding one component removes only its own task and requirement.
 - Security checks never modify `packs/licenses/`, add license rules, use license scanning flags, duplicate or replace
   `core.license-policy`, or add a new pin or alternative scanner.
 
@@ -195,13 +198,13 @@ from local DevBase templates and writes no network resources.
 - Existing planned destinations conflict and abort before changes. The renderer never overwrites without explicit
   `--force`. `--force` overwrites only planned destinations while preserving unrelated project files. Mutating render or
   `--force` requires explicit operator permission.
-- `_common` provides `.devbase/config.toml` with no local `source` for remote adoption, `.devbase/gates.toml`,
+- `_common` provides a pinned source, selection and native tiers in
   `taskfile.yml` with the remote GitHub include and `flatten: true`, `mise.toml`,
   a project-owned `.github/workflows/ci.yml` caller, bilingual `docs/en/` and
   `docs/ru/` indexes, root `CHANGELOG.md` language chooser and `changelog/en.md`/`changelog/ru.md` initial changelog
   files with language-switch links.
 - Generated projects run `task dev:setup` and need no local DevBase checkout, symlink or `source` path.
-  First sync creates a missing `.pre-commit-config.yaml`. Only setup runs `prek install`.
+  Rendering creates the project's `.pre-commit-config.yaml`. Only setup runs `prek install`.
 - It selects `core` and `ci` by default. Each template overlay adds its selected stack profile and overrides.
   Examples include `core`, `ci`, `python`, `core`, `ci`, `rust`, and `core`, `docs`, `ci` for docs-site. The final
   tauri template selects `core`, `ci`, `rust` and `typescript`.
@@ -252,7 +255,7 @@ The `tauri-rust-gui` bootstrap template is the default Rust GUI starter over the
 - Electron is explicitly excluded. There is no Electron dependency, configuration or file.
 - Rune is a future stack to revisit later only and is not shipped now. No Rune crates, files, scripts or dependencies
   exist.
-- The template selects `core`, `ci`, `rust` and `typescript`. It maps every selected check under `[profile_checks]`
+- The template selects `core`, `ci`, `rust` and `typescript`. It maps every selected check in the Taskfile
   into mandatory `full`, keeps `core.license-policy` in `pre-push`/`full` only with no hook, and uses bans/sources-only
   `deny.toml` without license or advisory rules.
 - It inherits agent guidance composed from core plus Rust. Templates do not pin Bun or VitePress and carry no Electron

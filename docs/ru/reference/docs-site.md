@@ -13,7 +13,6 @@
 сгенерированные проекты подключают DevBase через удалённые include и не хранят локальный источник):
 
 - `.gitignore`, `README.md.tmpl`, `package.json.tmpl`, `package-lock.json.tmpl`, `mise.toml.tmpl`, `taskfile.yml.tmpl`
-- `.devbase/config.toml.tmpl` и `.devbase/gates.toml.tmpl`
 - `.github/workflows/docs.yml.tmpl` (проектный вызыватель Pages)
 - `docs/index.md.tmpl`, `docs/.vitepress/config.ts.tmpl` и `docs/en/**`, `docs/ru/**`
 - `scripts/generate-llms.mjs.tmpl` (необязательный помощник)
@@ -77,16 +76,10 @@ npm run docs:build
 npm run docs:llms
 ```
 
-`.devbase/config.toml` выбирает `profiles = ["core", "docs", "ci"]`, опускает `source` для удалённого подключения,
-записывает `copyright_holder`/`copyright_year` без дополнительного идентификатора лицензии и сохраняет
-`[overrides]`. `taskfile.yml` включает
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Sync создаёт `.pre-commit-config.yaml`
-для prek. Taskfile определяет `hooks`, `test` (`npm run docs:build`),
-`devbase-check`, `prek-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную
-проверку компонентов core, docs и ci в `[profile_checks]` с задачей в `full`; `fast` исключает статическую сборку
-`test` и `core.license-policy`, а `pre-push` и `full` включают обе. `full` остаётся обязательным merge gate. Шаблонный
-`README.md` описывает настройку после первого рендера через `task dev:setup` без локальной копии и описывает
-`task fast` как проверку дрейфа DevBase (`task dev:check`), а не как sync.
+Проверенный [Taskfile](config.md) задаёт `DEVBASE_PROFILES: [core, docs, ci]`,
+правообладателя, год и настройки. Он подключает закреплённую версию с локальной подстановкой для CI
+и содержит `hooks`, `test`, `devbase-check`, `prek-validate`, `fast`, `pre-push` и `full`.
+Все выбранные проверки входят в `full`. Только `pre-push` и `full` включают сборку сайта и отчёт о лицензиях.
 
 ## Контракт workflow GitHub Pages
 
@@ -134,7 +127,7 @@ permissions:
 Он выполняется только в `pre-push` и `full`, вне `fast` и `pre-commit`. Находки и пробелы в данных не блокируют
 публикацию. Дублирующий инструмент инвентаризации не поставляется. Хуки
 работают офлайн с локальной конфигурацией; команды движка работают с переданной копией и сами не загружают
-`base_source`, а удалённые задачи настройки получают выбранный ref явно с управляемыми инструментами кэшами. `npm ci`
+`DEVBASE_COMMIT`, а удалённые задачи настройки получают выбранный ref явно с управляемыми инструментами кэшами. `npm ci`
 ставит пакеты из реестра npm; после него `npm run docs:build`, `npm run docs:preview` и `npm run docs:llms` работают
 офлайн. Держите `docs:dev` и `docs:preview` локально из-за предупреждений dev-сервера Vite/esbuild и никогда не
 записывайте секреты в документацию, fixtures, конфигурацию или логи. `full` остаётся обязательным merge gate.

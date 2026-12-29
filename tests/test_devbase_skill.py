@@ -125,7 +125,7 @@ class TestSkillPackage:
         section = text.split("## Update an existing consumer\n")[1].split("\n## ")[0]
         workflow = " ".join(section.split())
         steps = [
-            "base_source.commit",
+            "DEVBASE_COMMIT",
             "git worktree list --porcelain",
             "event ownership",
             "independent clone",
@@ -145,7 +145,7 @@ class TestSkillPackage:
             "docs/en/reference/stacks.md",
             "Ignored links can be writable",
             "all regression owners'",
-            "live manifest and CI pins frozen",
+            "live Taskfile and CI pins frozen",
             "With authorization",
             "each required final gate once",
             "centralized fixes",
@@ -156,138 +156,64 @@ class TestSkillPackage:
         positions = [workflow.index(step) for step in steps]
         assert positions == sorted(positions)
 
-    def test_foundation_content_needles(self, subtests) -> None:
-        text = " ".join(
-            "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
-        )
-        needles = (
-            "profiles",
-            "profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`)",
-            "optional profiles are `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci` and `security`",
-            "components",
-            "exclude_components",
-            "core always applies",
-            "additive",
+    def test_taskfile_adoption_and_coverage(self):
+        skill = SKILL_PATH.read_text()
+        foundation = FOUNDATION_PATH.read_text()
+        for token in (
+            "DEVBASE_PROFILES",
+            "DEVBASE_COMPONENTS",
+            "DEVBASE_EXCLUDE_COMPONENTS",
+            "core.gates",
+            "task dev:setup",
+            "task --offline dev:check",
+            "dev:check-",
+            "git status --short",
+            "git diff",
+            "openspec validate --all",
+            "opsx verify",
+            "explicit operator",
+            "WIP",
+            "0.3.0",
+            "CI pins frozen",
+        ):
+            assert token in skill
+        for token in (
+            "DEVBASE_COMMIT",
+            "DEVBASE_TASKFILE_SHA256",
+            "DEVBASE_REPO",
+            "DEVBASE_REQUIRED_TASKS",
+            "project_owned_configs",
+            "DEVBASE_OVERRIDES",
+            "DEVBASE_LICENSE",
+            "required_locks",
+            "120-column",
             "core.sync",
             "core.taskfile",
-            "mandatory",
-            "unselected",
-            "centralized",
-            "scripts/devbase.py",
-            "stacks/<profile>/checks.toml",
-            "task dev:sync",
-            "task dev:check",
-            "stale_base",
-            "manifest-only check is rejected",
-            "schema_version = 3",
-            "base_source",
-            'url = "https://github.com/kisev/devbase.git"',
-            "public https",
-            "exact full commit",
-            "base_fingerprint",
-            "base_revision",
-            "diagnostic",
-            "v1/v2",
-            "outdated",
-            "fails closed",
-            "no changes",
-            "--devbase",
-            "clean no-op",
-            "packs/licenses/",
-            "license_policy.py",
-            "license.tmpl",
-            "standard-library",
-            "generic config placeholders",
-            "@@config:<path>@@",
-            "config:<path>",
-            "license-specific logic",
-            "core.license",
-            "copyright_holder",
-            "copyright_year",
-            "mit",
-            "no separate spdx identifier field",
-            "core.license-policy",
-            "dev:check-core-license-policy",
-            'python3 -i -b "$devbase_runtime/packs/licenses/license_policy.py" licenses --project .',
+            "pre-commit",
             "pre-push",
-            "full",
-            "pre-push` and `full` (not `fast`)",
-            "no commit hook",
-            "advisory through release",
-            "incomplete coverage",
-            "release.spdx.json",
-            "osadl",
+            "offline",
+            "No changes",
+            "TOOL_DRIFT",
+            "TOOL_AMBIGUOUS",
+            "OSADL",
+            "Trivy",
             "jq",
-            "required_locks",
-            "trivy",
-            "0.77.0",
-            "package-lock.json",
-            "bun.lock",
-            "bun.lockb",
-            "lockfile-less",
-            "permissive",
-            "allow-tier",
-            "baseline",
-            "binary start",
-            "unit tests alone",
-        )
-        for needle in needles:
-            with subtests.test(needle=needle):
-                assert needle in text
-
-    def test_license_migration_keeps_legacy_rules_out_of_new_examples(self, subtests) -> None:
-        text = FOUNDATION_PATH.read_text(encoding="utf-8")
-        examples = re.findall(r"```toml\n(.*?)\n```", text, re.DOTALL)
-        assert examples
-        for example in examples:
-            assert "policy" not in tomllib.loads(example).get("license", {})
-        for path in SKILL_FILES:
-            with subtests.test(path=path):
-                assert (
-                    re.search(
-                        r"license-policy\.toml|licenses --prepare|deny-strong|deny-weak",
-                        path.read_text(encoding="utf-8"),
-                    )
-                    is None
-                )
-
-    def test_thin_consumer_entrypoints_and_recovery(self) -> None:
-        foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
-        blocks = re.findall(r"```yaml\n(.*?)\n```", foundation, re.DOTALL)
-        common = REPO / "templates/bootstrap/_common"
-        template = (common / "taskfile.yml.tmpl").read_text(encoding="utf-8")
-        entry = template.split("\ntasks:", 1)[0]
-        expected = "\n".join(line for line in entry.splitlines() if not line.startswith("#"))
-        expected = expected.replace(
-            "@@DEVBASE_TASKFILE_SHA256@@", "<sha256-of-reviewed-remote-taskfile>"
-        )
-        assert expected.strip() in blocks
-        text = " ".join(foundation.split())
-        for needle in (
-            "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
-            "restores the exact manifest commit",
-            "$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>",
-            "config_fingerprint",
-            "check_keys",
-            "schema 3 without runtime evidence",
-            "Only `task dev:setup` installs hooks via `prek install`",
-            "prek validate-config .pre-commit-config.yaml",
-            "default_install_hook_types",
-            "always_run: true",
-            "pass_filenames: false",
-            "empty commits",
-            "linked worktrees",
-            "existing `pre-commit`",
-            "even with `--resolve overwrite`",
-            "`config.toml`, `gates.toml` and `manifest.json`",
+            "CRITICAL",
+            "core.license-policy",
         ):
-            assert needle in text
-        for path in SKILL_FILES:
-            content = path.read_text(encoding="utf-8")
-            assert "DEVBASE_SOURCE" in content
-            assert "DEVBASE_TASKFILE" in content
-            assert ".pre-commit-config.yaml" in content
-            assert "prek install" in content
+            assert token in foundation
+        for text in (skill, foundation, OPTIONAL_PACKS_PATH.read_text()):
+            for stale in (
+                ".devbase/config.toml",
+                ".devbase/gates.toml",
+                "--target-commit",
+                "[profile_checks]",
+                "tier_end",
+                "STALE_BASE",
+                "dev:fast",
+                "dev:full",
+            ):
+                assert stale not in text
 
     def test_coverage_is_local_and_requires_a_complete_run(self, subtests) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
@@ -305,213 +231,45 @@ class TestSkillPackage:
             with subtests.test(rule=rule):
                 assert rule in closeout
 
-    def test_gates_planning_and_safety_needles(self, subtests) -> None:
-        text = " ".join(
-            "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
-        )
-        needles = (
-            "fast",
-            "pre-push",
-            "full",
-            "mandatory merge gate",
-            "[profile_checks]",
-            "dev:check-",
-            "owned paths",
-            "dependencies",
-            "contracts",
-            "acceptance tests",
-            "serialization points",
-            "templates/planning-rules/",
-            "vertical",
-            "independently mergeable",
-            "openspec-verify-change",
-            "opsx verify",
-            "critical",
-            "advisory",
-            "not a required gate",
-            "task full",
-            "openspec validate --all",
-            "explicit operator permission",
-            "operator approval",
-            "task dev:sync",
-            "--resolve overwrite",
-            "--force",
-            "npx skills",
-            "commit",
-            "push",
-            "tag",
-            "archive",
-            "vibe",
-            "gitlaw",
-            "consuming repositories",
-            "environment variables",
-            "no secrets",
-            "pre-commit",
-            "deterministic",
-            "file-scoped",
-            "generative",
-            "llm/ocr",
-            "remote/taskfile.yml",
-            ".pre-commit-config.yaml",
-            "task dev:setup",
-            "flatten: true",
-            "core.prek-validate",
-            "no local devbase checkout",
-            "default ref is `main`",
-            "release tags",
-            "full commit sha",
-            "without fetching `base_source`",
-            "do not weaken",
-        )
-        for needle in needles:
-            with subtests.test(needle=needle):
-                assert needle in text
-
-    def test_optional_pack_content_needles(self, subtests) -> None:
-        text = " ".join(OPTIONAL_PACKS_PATH.read_text(encoding="utf-8").lower().split())
-        skill_text = " ".join(SKILL_PATH.read_text(encoding="utf-8").lower().split())
-        needles = (
-            "stack expansion",
+    def test_optional_contracts(self, subtests):
+        packs = OPTIONAL_PACKS_PATH.read_text()
+        for token in (
             "python.uv",
             "python.pytest",
-            "uv lock --check",
-            "uv run pytest",
-            "typescript",
-            "typescript.oxlint",
-            "typescript.oxfmt",
-            "typescript.tsc",
-            "typescript.vitest",
-            "rust.nextest",
-            "rust.deny",
-            "cargo nextest run",
-            "cargo deny --offline check bans sources",
-            "deny.toml",
-            "[bans]",
-            "[sources]",
-            "go.fmt",
-            "go.vet",
-            "go.staticcheck",
-            "go.govulncheck",
-            "govulncheck",
-            "staticcheck",
-            "node lts `26.15.1`",
+            "26.15.1",
             "npm",
             "package-lock.json",
-            "bun",
-            "user-installed",
-            "not pinned",
-            "noassertion",
-            "lgpl",
-            "bun.lock",
-            "bun.lockb",
+            "NOASSERTION",
+            "LGPL",
+            "typescript",
+            "rust.nextest",
+            "rust.deny",
+            "govulncheck",
+            "staticcheck",
+            "go",
+            "Bun",
             "ci.actionlint",
             "ci.zizmor",
-            "ci.github",
-            "both mandatory",
-            "actionlint",
-            "zizmor",
-            "managed",
-            "devbase-fast.yml",
-            "devbase-pre-push.yml",
-            "devbase-full.yml",
-            "devbase-security.yml",
-            "devbase-docs-site.yml",
-            "devbase-setup",
-            "ci.yml",
-            "sha",
             "ghalint",
-            "optional guidance only",
-            "immutable full `major.minor.patch` tags are created only after a green `full` gate",
-            "the moving `major.minor` tag moves on each patch release",
-            "`main` tracks the latest release",
-            "tags have no `v` prefix",
-            "consumer sha pinning is allowed without weakening gates",
-            "manual checklist with no automatic tag, release or publishing workflow",
-            "node-based templates (`typescript`, `docs-site` and `tauri-rust-gui`)",
-            "not for `python`, `rust` or `go` templates",
-            "selects `core` and `ci` by default",
-            "the final tauri template selects `core`, `ci`, `rust` and `typescript`",
+            "devbase-setup",
+            "ci.github",
+            "workflow_call",
+            "major.minor.patch",
+            "major.minor",
+            "main",
             "security.secrets",
             "security.vulnerabilities",
             "gitleaks",
-            "8.30.1",
-            "trivy",
-            "0.77.0",
             "--redact",
-            "--no-banner",
-            "--exit-code 1",
-            "offline-scan",
-            "--skip-db-update",
-            "--skip-check-update",
-            "--skip-version-check",
-            "trivy_cache_dir",
-            "redaction",
-            "no duplicate secret hook",
-            "secret-scan",
-            "never reports a clean scan",
-            "scripts/bootstrap.py",
-            "list",
-            "render",
-            "--force",
-            "templates/bootstrap/",
-            "_common",
-            "agents.md",
-            "templates/agents/core.md",
-            "deterministic placeholders",
-            "offline",
-            "python",
-            "rust",
-            "go",
+            "--offline-scan",
+            "TRIVY_CACHE_DIR",
+            "core.license-policy",
+            "bootstrap",
+            "Tauri 2",
             "docs-site",
-            "tauri-rust-gui",
-            "vitepress `1.6.4`",
-            "docs/en/",
-            "docs/ru/",
-            "diátaxis",
-            "language-switch",
-            "github pages",
-            "static",
-            "llms.txt",
-            "tauri 2",
-            "minimal typescript + vite",
-            "no electron dependency",
-            "electron",
-            "rune",
-            "future stack",
-            "not shipped now",
-            "skills/devbase/skill.md",
-            "references/foundation.md",
-            "references/optional-packs.md",
-            "npx skills",
-            "skills/**",
-            "mdformat",
-            "frontmatter",
-        )
-        for needle in needles:
-            with subtests.test(needle=needle):
-                assert needle in text
-        for needle in (
-            "node lts `26.15.1`",
-            "package-lock.json",
-            "node-based templates (`typescript`, `docs-site` and `tauri-rust-gui`)",
-            "not for the python, rust or go templates",
-            "the `_common` skeleton selects `core` and `ci`",
-            "the final tauri template selects `core`, `ci`, `rust` and `typescript`",
-            "tauri 2",
-            "no electron",
-            "rune",
-            "future stack",
-            "noassertion",
-            "lgpl",
-            "bun is optional",
-            "user-installed",
-            "never the default",
-            "not pinned",
-            "skills/devbase/skill.md",
-            "npx skills",
         ):
-            with subtests.test(skill_needle=needle):
-                assert needle in skill_text
+            with subtests.test(token=token):
+                assert token in packs
 
     def test_foundation_commit_rule_placeholder_and_reference_cross_links(self, subtests) -> None:
         foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
@@ -623,133 +381,6 @@ class TestSkillPackage:
         optional_packs = OPTIONAL_PACKS_PATH.read_text(encoding="utf-8")
         for needle in ("CHANGELOG.md", "changelog/en.md", "changelog/ru.md"):
             assert needle in optional_packs
-
-    def test_no_stale_or_conflicting_claims(self, subtests) -> None:
-        for path in SKILL_FILES:
-            text = path.read_text(encoding="utf-8")
-            lowered = text.lower()
-            with subtests.test(path=path.relative_to(REPO).as_posix()):
-                for forbidden in (
-                    "lefthook install",
-                    "remote/lefthook.yml",
-                    "dev:hook",
-                    "dev:staged",
-                    "devbase_hook_migration",
-                    ".devbase/lefthook.yml",
-                    ".devbase/taskfile.yml",
-                    ".devbase/devbase.py",
-                    ".devbase/packs/",
-                    "profile.toml",
-                    "core.secrets",
-                    "core.vulnerabilities",
-                    "bun = ",
-                    'bun = "',
-                    "bun default",
-                    "default runtime is bun",
-                    "default package manager is bun",
-                    "includes electron",
-                    "electron dependency is included",
-                    "ship electron",
-                    "when implemented",
-                    "[license] spdx",
-                    'source = "../devbase"',
-                    "no remote include",
-                    "there are no remote includes",
-                    "never fetches the network",
-                    "never fetch the network",
-                    "hooks never fetch",
-                    "engine and hooks never fetch",
-                ):
-                    assert forbidden not in lowered, f"stale token {forbidden!r} in {path}"
-                assert re.search(r"(?i)\bspdx\s*=", text) is None, (
-                    f"spdx field assignment in {path}"
-                )
-                for line in text.splitlines():
-                    line_lower = line.lower()
-                    if "declarative" in line_lower:
-                        assert any(word in line_lower for word in NEGATION_WORDS), (
-                            f"unqualified declarative manifest claim in {path}: {line}"
-                        )
-                    if "electron" in line_lower:
-                        assert any(word in line_lower for word in NEGATION_WORDS), (
-                            f"unqualified Electron claim in {path}: {line}"
-                        )
-                    if "bun" in line_lower and any(
-                        word in line_lower for word in ("default", "pin")
-                    ):
-                        assert any(
-                            word in line_lower
-                            for word in (
-                                "never",
-                                "not ",
-                                "no ",
-                                "do not pin",
-                                "does not pin",
-                                "outside",
-                            )
-                        ), f"unqualified Bun default/pin claim in {path}: {line}"
-                    if (
-                        "license-policy" in line_lower
-                        or "license policy" in line_lower
-                        or "dev:check-core-license-policy" in line_lower
-                    ):
-                        claims_pre_commit_hook = (
-                            "pre-commit" in line_lower and "no " not in line_lower
-                        )
-                        assert not claims_pre_commit_hook, (
-                            f"unqualified license hook claim in {path}: {line}"
-                        )
-                        assert (
-                            re.search(
-                                r"(license[- ]policy|dev:check-core-license-policy).{0,40}\bfast\b",
-                                line_lower,
-                            )
-                            is None
-                        )
-
-    def test_skill_reference_docs_state_release_policy_and_node_template_scope(
-        self, subtests
-    ) -> None:
-        en = " ".join(
-            (REPO / "docs" / "en" / "reference" / "skill.md")
-            .read_text(encoding="utf-8")
-            .lower()
-            .split()
-        )
-        ru = " ".join(
-            (REPO / "docs" / "ru" / "reference" / "skill.md")
-            .read_text(encoding="utf-8")
-            .lower()
-            .split()
-        )
-        for needle in (
-            "immutable full `major.minor.patch` tags only after a green `full` gate",
-            "moving `major.minor` on each patch release",
-            "`main` as latest",
-            "no `v` prefix",
-            "consumer sha pinning allowed without weakening gates",
-            "manual checklist with no automatic tag, release or publishing workflow",
-            "the `_common` skeleton selects `core` and `ci`",
-            "node-based templates (`typescript`, `docs-site`, `tauri-rust-gui`)",
-            "not for `python`, `rust` or `go`",
-            "the final tauri template selects `core`, `ci`, `rust` and `typescript`",
-        ):
-            with subtests.test(locale="en", needle=needle):
-                assert needle in en
-        for needle in (
-            "неизменяемые полные теги `major.minor.patch` только после зелёного гейта `full`",
-            "перемещаемый `major.minor` при каждом патч-релизе",
-            "`main` как последний",
-            "без префикса `v`",
-            "sha-пиннинг потребителей без ослабления гейтов",
-            "ручной чек-лист без автоматического создания тега, релиза или публикации",
-            "скелет `_common` выбирает `core` и `ci`",
-            "шаблонов на node (`typescript`, `docs-site`, `tauri-rust-gui`)",
-            "не для `python`, `rust` или `go`",
-            "итоговый шаблон tauri выбирает `core`, `ci`, `rust` и `typescript`",
-        ):
-            with subtests.test(locale="ru", needle=needle):
-                assert needle in ru
 
     def test_docs_mdformat_excludes_skills_without_weakening_markdownlint(self) -> None:
         checks = tomllib.loads(

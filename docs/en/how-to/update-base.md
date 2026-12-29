@@ -1,231 +1,95 @@
-# Update the base content
+# Update DevBase safely
 
 **Language:** English | [Русский](../../ru/how-to/update-base.md)
 
-DevBase records a content-based `base_fingerprint` and a `base_source` (`url` and exact full commit SHA) in
-`.devbase/manifest.json` for the supplied DevBase base.
+To restore a clone at its current revision, check hook ownership and run `task dev:setup`.
+It restores the verified runtime, installs selected hooks and fills missing settings.
+For an update, first agree on the new revision and any project deviations in OpenSpec.
 
-A new git commit in DevBase alone never makes a pinned project stale. Changed base content or an explicit base-source
-update does.
+## Rehearse in an independent clone
 
-Remote consumers adopt DevBase with:
+Freeze the live Taskfile and CI pins. Record HEAD, status, file modes, hashes and index entries privately.
+Use `git clone --no-local --no-hardlinks` at the same commit with independent Git metadata, hooks and caches.
+If a second tree is needed, use `git worktree add --detach` inside that clone only.
 
-- the remote Taskfile include
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- project-owned `.pre-commit-config.yaml` for prek;
-- `task dev:setup`.
+Review `git diff --cached --binary HEAD` and `git diff --binary` locally. Transfer approved paths, renames
+and deletions through private patches, applying the staged patch with `git apply --index` and then the working
+patch with `git apply`. Copy reviewed untracked files from `git ls-files --others --exclude-standard -z`
+separately, preserving modes. Exclude secrets, ignored data and external links. Recreate required writable
+ignored paths and dependencies privately. Compare both diffs and the file inventory again. Stop on mismatch.
+Leave the original index, stash and hooks intact.
 
-No local DevBase checkout, symlink or `source` path is required.
-In CI set `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its `remote/taskfile.yml`.
-With `CI=true`, DevBase tasks and direct engine invocations require both as a matching local pair and fail before
-source or runtime access and writes when the pair is missing, incomplete or mismatched; direct operations require
-matching `--devbase`, reject `--remote` and refuse `setup`. Project tasks that do not invoke DevBase are unaffected.
+## Migrate a project using the old layout
 
-## Restore a clone
+Projects pinned to older releases keep their original workflow. To move from 0.3.0, review the old
+`.devbase/config.toml`, `gates.toml` and `manifest.json` in the clone.
 
-After cloning or losing the Task include or runtime, review hook ownership as described below.
-On a prepared checkout `task dev:setup` restores the exact manifest commit, even after `main` advances.
-It leaves tracked files untouched.
-Restore is not an update: use a verified local `DEVBASE_SOURCE`/`DEVBASE_TASKFILE` pair at the manifest commit,
-or the old 0.2.0 loader/CLI with its existing restore contract; the new loader verifies the manifest commit and
-matching include digest, does not pass new flags to the old CLI, and never applies a newer target. If the commit
-is unavailable or the verified include bytes differ from the manifest, stop and check the manifest and refs.
-Do not substitute a newer checkout. Transition an old project explicitly with a reviewed new `dev:sync --target-commit`
-(coordinated root checksum and cache warm-up), then verify with locked `task --offline dev:check`.
+1. Copy the selection, filters, license inputs and required locks into the
+   [root Taskfile variables](adopt-components.md). Preserve native settings, mise pins and local jobs.
+2. Transfer required checks and their order into named Task calls. Keep the existing merge policy,
+   CI callers and project-specific checks. [Review workflow dependencies](configure-ci.md).
+3. Identify the old generated destinations. Remove retired `.devbase/` files explicitly after reviewing
+   their contents and preserving local work. New commands reject an incomplete transition.
+4. Replace the old loader and pin as a unit using the [reviewed include](../tutorials/getting-started.md).
+   Review the exact public commit, its raw URL and the SHA-256 of `remote/taskfile.yml`.
+   Use the same reviewed inputs for preview and application. A newer branch tip cannot advance this pin.
 
-Fresh adoption on a moving ref requires an explicit full target commit and reviewed include checksum:
-`task dev:setup -- --target-commit <full SHA>`. The loader fetches exactly that commit; preview and apply never
-resolve a moving ref again. A verified local pair or a raw SHA URL with checksum also works.
+## Refresh and reconcile
 
-The project and Task include can execute code before `runtime_sha256` is checked. Review the include and its
-checksum before accepting changes. Pin the reviewed SHA-256 of `remote/taskfile.yml` with one YAML anchor used by
-native Task `checksum` and `DEVBASE_TASKFILE_SHA256`; an unbacked variable or template in `checksum` is rejected.
-Task 3.55.0 does not template `checksum`, so use `checksum: *alias` with a literal anchor. Remote apply and fresh
-setup require verified include bytes; old cached loaders are refused with migration guidance rather than protected.
-Serialize Task 3.55.0 loads that share a cache.
-The root Taskfile is trusted project input: Task verifies native `includes.devbase.checksum` against the actual loaded
-include before its commands run. The entrypoint additionally requires that the same `includes.devbase` declares
-`flatten: true` and a canonical `taskfile` matching Task's `.TASKFILE` (literal or the documented `DEVBASE_TASKFILE`
-default substitution); unrelated project includes remain allowed, ambiguous ones refuse before candidate execution.
-The loader cannot establish trust inside already executing untrusted root code.
-Keep `XDG_CACHE_HOME` outside the project. Its default is `~/.cache`. DevBase verifies every file under
-`$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` before running cached code.
-Unexpected files, links or modified bytes block execution. A valid runtime is reused without mutation. Same-key
-publishers take a bounded lock (at most ten seconds); the kernel releases the lock when its process exits, and setup
-does not infer a stale lock from its age or PID. A timeout is a refusal: wait for the other cooperating operation or
-retry after checking whether it has finished.
+On a migrated project update `DEVBASE_COMMIT`, the raw URL and `DEVBASE_TASKFILE_SHA256` together.
+Review workflow references separately. In the clone, run the preview, inspect its paths and only then apply.
 
-For a damaged cache record, setup first makes a strict inventory and stages and verifies a complete replacement on the
-same filesystem. Inventory/read/stat errors fail closed. A valid runtime must have exactly the expected ordinary files
-and directory structure, private ownership and permissions, no unsupported entries, and no multiply-linked files.
-Recovery accepts only subsets of the expected files and directories so missing known paths are repairable; extra
-files/directories, symlinks, hard links, other entry types and unsafe cache/key paths are not. Unknown or unsafe
-records stay at the original path, unchanged, for owner inspection. No cache cleanup or quarantine is performed
-automatically.
+```bash
+task dev:sync -- --dry-run
+task dev:sync
+git status --short
+git diff
+```
 
-Replacing an existing damaged record requires Linux `renameat2(RENAME_EXCHANGE)`. If the platform or filesystem does
-not support atomic exchange, setup fails closed before changing the damaged record; it does not fall back to a
-remove-then-rename sequence. A missing key can be published with one same-filesystem rename. Before launching the
-cached engine, the remote Task wrapper independently checks the complete runtime content digest immediately before
-execution; it does not take the publisher lock. Regression coverage runs that real wrapper while an exchange is
-controlled and confirms that corrupted marker code is not launched. A process stopped before exchange leaves the
-prior key in place; one stopped after exchange leaves the verified replacement at the key. Setup never exchanges the
-damaged prior record back, including when post-exchange validation fails; the replacement stays at the key for
-inspection/retry. A later setup retry can repair a known-only prior record or reuse the verified replacement.
-Abandoned sibling staging data is not cleaned automatically. These guarantees are for cooperating local processes and
-supported local filesystems, not arbitrary writers or network filesystems. See the
-[CLI reference](../reference/cli.md#setup).
+Review new files separately because `git diff` omits untracked additions. Suppose your committed
+`ruff.toml` sets `line-length = 120`. The update offers 100 and changes `target-version` from
+`"py312"` to `"py313"`. Restore 120 from the old version while retaining `"py313"`.
+Do the same for any customized settings. Compare selected hook snippets with the existing
+`.pre-commit-config.yaml` manually. See [conflicts](manage-drift.md).
 
-## Rehearse before changing project pins
+```bash
+task --offline dev:check
+task --offline dev:check-python-ruff-check
+task --offline dev:check-python-ruff-format
+```
 
-Freeze local edits. Record HEAD, index entries, status, file modes and hashes privately.
-Start with `git clone --no-local --no-hardlinks` at that exact commit in private storage.
-Check that the Git directory, hooks and caches are independent. Create a second tree
-with `git worktree add --detach` inside this test repository only.
+Run all other required checks, including `task --offline full` for tier adopters.
+With identical template bytes, a second actual sync reports `No changes`. After you commit your
+preferences another explicit sync may offer the same defaults again. Setup and CI preserve valid edits.
+Keep live pins frozen until all independent regression owners confirm success on the same inputs,
+including CI and partial staging. An interrupted or failed run or a preview alone is insufficient.
+Promote and commit only with explicit authorization.
 
-For each tree, review `git diff --cached --binary HEAD` and `git diff --binary` locally.
-Transfer only approved paths through private patches. Apply the first with `git apply --index`
-and the second with `git apply` in the matching clone. Include deletions and renames.
-Copy reviewed untracked additions from `git ls-files --others --exclude-standard -z`
-as separate files with their modes. Exclude secrets, ignored data and external links.
-Recreate dependencies privately. Compare both diffs and the file inventory again.
-Stop on mismatches. Leave the original index, stash and hooks untouched.
+## Move from Lefthook to prek
 
-Rehearse the following update and migration in the clone first. Require a second actual
-`task dev:sync` to exit 0 with `No changes`. A dry run cannot establish completion.
-Collect results from every regression owner, including [partial staging](../reference/stacks.md)
-and CI binding. Keep the live manifest and CI pins frozen until all results agree and
-owners authorize promotion. Stop on failure, interruption or a changed target.
+Inspect active Git hooks before installing anything. An unset `core.hooksPath` normally returns status 1.
 
-## Migrate from Lefthook to prek
+```bash
+git worktree list --porcelain
+git config --show-origin --get-all core.hooksPath
+git rev-parse --git-path hooks
+```
 
-1. **Identify active hooks before setup.** Review `git worktree list --porcelain`,
-   `git config --show-origin --get-all core.hooksPath` and `git rev-parse --git-path hooks`.
-   Check the effective directory and scripts with each owner, including linked worktrees and local overrides.
-   Save the previous reviewed revision, pins, configuration, executable scripts and modes privately.
-   Stop if ownership is unclear. Installing over a script can move it to a legacy path and chain both,
-   running a check twice. DevBase provides no automatic removal, migration or repair.
+Identify the effective directory and owner of each event. Save scripts, executable modes, config and old
+pins privately. For confirmed stock Lefthook use `lefthook uninstall` with its old config still present.
+Retire custom wrappers individually with owner approval. Leave unrelated hooks intact. Installing over a
+script can chain both versions and run a check twice.
 
-2. **Prepare the project.** Follow the [tutorial](../tutorials/getting-started.md) to update the Task
-   include, checksum and `DEVBASE_TASKFILE` override. Keep project tasks and gates. Replace the old bundle
-   and check with `core.prek` and `"core.prek-validate" = "prek-validate"`. Pin `"aqua:j178/prek" = "0.6.2"`
-   (MIT). Prepare the selected tools and keep the previous manager available for removal and rollback.
-   Review the plan before applying the same target.
+Pin `"aqua:j178/prek" = "0.6.2"` in `mise.toml`. Review the selected jobs, regex filters and stages,
+preserving local checks. Run `prek validate-config .pre-commit-config.yaml` and `task dev:setup`.
+Never force installation. Test accepted and rejected commits, partial staging and every configured event
+through Git in the clone. If enabled, test a rejected message and push an empty commit to a local bare remote.
+Confirm each check runs once, failures block Git and pending edits return.
 
-   ```bash
-   task dev:sync -- --dry-run --target-commit <full SHA>
-   task dev:sync -- --target-commit <full SHA>
-   ```
+## Roll back
 
-   Sync upgrades old manifests and retires only unchanged, regular, manifest-owned legacy files.
-   Resolve conflicts manually even with `--resolve overwrite`. Keep only `config.toml`, `gates.toml` and
-   `manifest.json` under `.devbase/`.
-
-3. **Reconcile jobs.** Sync creates a missing root `.pre-commit-config.yaml` from selected snippets.
-   This pre-commit compatible file belongs to the project. Compare it with `templates/hooks/` at the
-   reviewed revision on upgrades and selection changes. Preserve local jobs, translating globs into regex
-   filters and groups into explicit `stages`. Remove calls to `dev:hook`, `dev:hook-check` and `dev:staged`.
-   Staged Tombi runs native lint and format only. The optional `overrides.tombi_uv` schema check remains
-   in `fast` and `full`.
-
-4. **Switch managers.** For confirmed stock Lefthook only, review the affected events and run
-   `lefthook uninstall` with the previous configuration still available. For legacy DevBase wrappers
-   or custom scripts, have the owner retire only identified hooks explicitly. Leave unrelated hooks
-   intact. Now retire the old `lefthook.yml`. Never force installation. On a prepared checkout with
-   ownership resolved, run these steps.
-
-   ```bash
-   prek validate-config .pre-commit-config.yaml
-   task dev:setup
-   task --offline dev:check
-   task --offline full
-   ```
-
-5. **Verify through Git.** In the disposable clone test a valid and invalid commit, partial staging and
-   each configured event. Include a rejected message and a push of an empty commit to a local bare remote
-   if enabled. Verify each expected check runs once, failures block Git and pending edits return.
-   For rollback, uninstall only the newly installed events with `prek uninstall`, restore the saved
-   revision, matching manifest, settings and pins together, then restore the previous native installation
-   or the owner's saved scripts and modes. Repeat the event tests.
-
-## Update a migrated project
-
-1. **Choose the DevBase ref in the remote includes.**
-
-   - The default ref is `main`. Only `task dev:sync` updates the locked runtime.
-   - For a moving ref, review the target commit and include bytes, update the root anchor `checksum`, then run
-     `task dev:sync -- --dry-run --target-commit <full SHA>` and apply with the same
-     `task dev:sync -- --target-commit <full SHA>`. Apply fetches exactly that commit, never re-resolves the moved
-     ref; an empty commit with identical include bytes still requires the explicit target commit. A verified
-     temporary `DEVBASE_TASKFILE`/`DEVBASE_SOURCE` pair or raw SHA URL with checksum works without a
-     persistent checkout. The URL commit must match the target commit.
-   - Without `--target-commit`, an existing manifest sync uses its locked manifest commit. Locked offline
-     `dev:check` keeps working after upstream `main` advances while the reviewed include/checksum stays unchanged.
-     Pinned CI `dev:sync --devbase <checkout>` is a separate exact-commit no-op mode and never writes project files.
-   - Migration from an old cached loader requires reviewing the new include bytes, updating the anchor checksum and
-     warming the Task cache before running setup/check/sync. Old loader bytes cannot enforce the new origin binding.
-   - Release tags become the normal released form after a release.
-   - A full commit SHA is optional.
-   - Remote `task dev:sync` fetches the selected ref into a temporary directory or tool cache and passes
-     `--devbase <checkout>` with `--remote`.
-   - A tag or branch may resolve to a full commit at sync time. Only the resolved full 40-character lowercase commit
-     SHA (64-character for SHA-256 repositories) is stored in `base_source.commit`. Moving refs are never stored.
-   - Local self-hosted DevBase keeps `source = "."`.
-   - `--devbase DIR` or `DEVBASE_SOURCE` is an optional override for CI, tests and DevBase development.
-
-2. **Run `task dev:check`.**
-
-   - Check the locked runtime offline with `task --offline dev:check`.
-   - Modified or missing managed files, gate mapping errors and malformed or outdated manifests fail closed without
-     writes.
-   - For a pinned ref or explicit local checkout, `check` recomputes `base_fingerprint` from the supplied checkout. It
-     reports `STALE_BASE recorded <fingerprint> current <fingerprint>` and outdated provenance fail-closed without
-     writes. It never rewrites files.
-   - Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_source` are reported as outdated and
-     require explicit sync.
-   - Unknown or unsupported manifest schema versions fail closed naming the manifest path and version.
-   - An offline manifest-only check without a base checkout is rejected.
-   - Tool version differences are non-fatal warnings. A different diagnostic `base_revision` alone is not stale.
-
-3. **Review the planned changes.** Run `task dev:sync -- --dry-run --target-commit <full SHA>` to review planned
-   creates, updates and removals for a moving ref; without a target an existing manifest uses its locked commit.
-
-4. **Run `task dev:sync -- --target-commit <full SHA>`** with the same reviewed target.
-
-   - It obtains the selected base, materializes changes and records `schema_version = 3` in one reviewable manifest
-     diff: `base_source` (`url = "https://github.com/kisev/devbase.git"` and the resolved full commit),
-     `base_fingerprint` and diagnostic `base_revision`.
-   - Use `task dev:sync -- --resolve overwrite` only for intentional resolution of local-edit conflicts.
-   - In CI, pinned sync (`--devbase` without remote semantics) is permitted only as a clean no-op that prints
-     `No changes`.
-   - A mismatch fails closed and requires the explicit reviewed update flow (local sync or a dedicated update pull
-     request), never auto-sync.
-   - The optional `ci` profile's `devbase-setup` action checks out the exact public HTTPS `base_source.commit` with no
-     token into a URL+commit keyed cache/temp directory and passes `--devbase <checkout>` to `dev:check`/`dev:sync`.
-   - Managed `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are never hand-edited.
-     Project-owned `.github/workflows/ci.yml` is never written.
-   - Remote setup tasks fetch an explicitly verified target commit (or restore the exact manifest commit), not a
-     moving ref. The engine operates on a supplied checkout and does not fetch `base_source` itself. Hooks run offline
-     against local config. Compare the selected hook snippets with the project file on each update.
-
-5. **Verify and commit.**
-
-   - Run each required project gate once on frozen inputs. Reserve `task dev:measure`
-     for timing investigations. It repeats checks and cannot certify a gate.
-   - Review license warnings in `pre-push` and `full`. Check [project-owned blockers](choose-license-policy.md).
-   - Commit only with approval. Revert tracked changes with `git revert` and restore hook installation separately.
-
-6. **Record governance updates.** If the update changes the gate mapping or introduces a deviation, update the
-   project's OpenSpec change as described in [Governance](../explanation/governance.md).
-
-7. **Run advisory verification when needed.** When the update touches OpenSpec artifacts or a change closeout, run the
-   advisory `openspec-verify-change` (`opsx verify`) implementation-vs-artifacts check. Fix CRITICAL findings and record
-   the result. It does not replace `task full` or `openspec validate --all`.
-
-   The copied guidance in `AGENTS.md` and your OpenSpec workflow is project-owned because sync does not manage
-   `AGENTS.md`, docs or `openspec/config.yaml`. Enable the skill with `openspec config profile` and `openspec update` if
-   it is missing.
-
-Changed templates, scripts, hook snippets, component check contracts, selected license pack inputs
-(`packs/licenses/`) and tool metadata change the fingerprint and require this explicit sync. See
-[Manifest reference](../reference/manifest.md) and [CLI reference](../reference/cli.md).
+Restore the previous reviewed Git snapshot, matching Taskfile, CI pins, configurations and any older
+release files together. For a committed update use a reviewed `git revert`. Review new files separately.
+If hooks changed, uninstall only the newly installed events with `prek uninstall` and restore the old
+manager or saved scripts and modes. Restore the runtime using that revision's setup procedure.
+Repeat the Git event tests and required checks.

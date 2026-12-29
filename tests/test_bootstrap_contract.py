@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import re
@@ -14,14 +15,21 @@ from typing import TypedDict
 
 import pytest
 
+from scripts import devbase
 from tests.bootstrap_checks import (
     SECRET_PATTERNS,
     assert_commit_rule,
+    assert_tiers,
     assert_yaml_structure,
     combined,
+    commit_candidate,
     expand_tasks,
     offline_env,
+    project_env,
+    render_template,
+    reviewed_source,
     run_command,
+    run_task,
     snapshot_tree,
     task_block,
     task_calls,
@@ -34,8 +42,6 @@ COMMON = BOOTSTRAP_ROOT / "_common"
 CORE_AGENT = REPO / "templates" / "agents" / "core.md"
 
 COMMON_FILES = {
-    ".devbase/config.toml.tmpl",
-    ".devbase/gates.toml.tmpl",
     ".github/workflows/ci.yml.tmpl",
     "CHANGELOG.md",
     "changelog/en.md",
@@ -46,8 +52,7 @@ COMMON_FILES = {
     "taskfile.yml.tmpl",
 }
 COMMON_DESTINATIONS = {
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
+    ".pre-commit-config.yaml",
     ".github/workflows/ci.yml",
     "CHANGELOG.md",
     "changelog/en.md",
@@ -93,22 +98,7 @@ def make_minimal_source(root: Path) -> None:
     (root / "remote").mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "remote" / "taskfile.yml", root / "remote" / "taskfile.yml")
     common = root / "templates" / "bootstrap" / "_common"
-    (common / ".devbase").mkdir(parents=True)
-    (common / ".devbase" / "config.toml.tmpl").write_text(
-        "\n".join(
-            [
-                "[devbase]",
-                'profiles = ["core", "ci"]',
-                'source = "@@DEVBASE_SOURCE@@"',
-                "",
-                "[license]",
-                'copyright_holder = "@@COPYRIGHT_HOLDER@@"',
-                'copyright_year = "@@COPYRIGHT_YEAR@@"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
+    common.mkdir(parents=True)
     (common / "all.txt.tmpl").write_text(
         "\n".join(
             [
@@ -152,6 +142,8 @@ def make_actual_common_source(
     shutil.copy2(SCRIPT, root / "scripts" / "bootstrap.py")
     (root / "remote").mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "remote" / "taskfile.yml", root / "remote" / "taskfile.yml")
+    shutil.copy2(REPO / "scripts/devbase.py", root / "scripts/devbase.py")
+    shutil.copytree(REPO / "templates/hooks", root / "templates/hooks")
     shutil.copytree(COMMON, root / "templates" / "bootstrap" / "_common")
     (root / "templates" / "agents").mkdir(parents=True)
     shutil.copy2(CORE_AGENT, root / "templates" / "agents" / "core.md")
@@ -164,6 +156,7 @@ def make_actual_common_source(
             path.write_bytes(content)
         else:
             path.write_text(content, encoding="utf-8")
+    commit_candidate(root)
 
 
 class RenderOverrides(TypedDict, total=False):
@@ -569,7 +562,7 @@ class TestRendererCliContract:
             taskfile = project / "taskfile.yml"
             taskfile.write_text(taskfile.read_text(encoding="utf-8") + "edited\n", encoding="utf-8")
             edited_taskfile = taskfile.read_bytes()
-            config = project / ".devbase/config.toml"
+            config = project / "mise.toml"
             config.unlink()
             notes = project / "notes.txt"
             notes.write_text("keep notes\n", encoding="utf-8")
@@ -586,7 +579,7 @@ class TestRendererCliContract:
             )
             assert forced.returncode == 0, combined(forced)
             assert taskfile.read_bytes() == original["taskfile.yml"]
-            assert config.read_bytes() == original[".devbase/config.toml"]
+            assert config.read_bytes() == original["mise.toml"]
             assert notes.read_text(encoding="utf-8") == "keep notes\n"
             for destination, content in original.items():
                 assert (project / destination).read_bytes() == content, (
@@ -595,102 +588,101 @@ class TestRendererCliContract:
 
 
 class TestCommonSkeletonContract:
-    def test_every_stack_renders_without_source_and_accepts_pinned_ci_include(
-        self, subtests, tmp_path
-    ) -> None:
-        source = tmp_path
-        for directory in ("remote", "core", "stacks", "templates/hooks", "packs/licenses"):
-            shutil.copytree(
-                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
-            )
-        (source / "scripts").mkdir()
-        shutil.copy2(REPO / "scripts/devbase.py", source / "scripts")
-        git_env = {k: v for k, v in offline_env().items() if not k.startswith("GIT_")}
-        git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "test: freeze runtime"]):
-            git = run_command(
-                ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", *args],
-                source,
-                git_env,
-            )
-            assert git.returncode == 0, combined(git)
+    def test_refuse_include_from_a_different_revision(self, tmp_path):
+        make_actual_common_source(tmp_path)
+        with (tmp_path / "remote/taskfile.yml").open("a") as out:
+            out.write("# uncommitted loader edit\n")
+        project = tmp_path / "project"
+        render = run_command(render_args(tmp_path, "base", project), tmp_path)
+        assert render.returncode != 0
+        assert "remote/taskfile.yml differs" in combined(render)
+        assert not project.exists()
 
-        source_commit = run_command(["git", "rev-parse", "HEAD"], source, git_env).stdout.strip()
-        source_digest = (
-            __import__("hashlib")
-            .sha256((source / "remote" / "taskfile.yml").read_bytes())
-            .hexdigest()
+    @pytest.mark.parametrize("template", load_bootstrap_module().available_templates())
+    def test_every_stack_renders_without_source_and_accepts_pinned_ci_include(
+        self, tmp_path, template
+    ):
+        source = reviewed_source()
+        project = tmp_path / "project"
+        render_template(template, project)
+        taskfile = project / "taskfile.yml"
+        data = devbase.taskfile_data(taskfile)
+        commit = run_command(["git", "rev-parse", "HEAD"], source).stdout.strip()
+        assert len(commit) == 64
+        assert data["vars"]["DEVBASE_COMMIT"] == commit
+        assert data["vars"]["DEVBASE_REPO"] == "https://github.com/kisev/devbase.git"
+        digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
+        include = data["includes"]["devbase"]
+        assert include["checksum"] == data["vars"]["DEVBASE_TASKFILE_SHA256"] == digest
+        assert include["flatten"] is True
+        assert include["taskfile"] == (
+            '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/'
+            + commit
+            + '/remote/taskfile.yml"}}'
         )
-        for template in load_bootstrap_module().available_templates():
-            with subtests.test(template=template), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                project = root / "project"
-                env = git_env.copy()
-                env["XDG_CACHE_HOME"] = str(root / "cache")
-                render = run_command(
-                    render_args(REPO, template, project, devbase_source=None), REPO, env
-                )
-                assert render.returncode == 0, combined(render)
-                config = tomllib.loads((project / ".devbase/config.toml").read_text())
-                assert "source" not in config["devbase"]
-                hooks = project / ".pre-commit-config.yaml"
-                assert not hooks.exists()
-                before = snapshot_tree(project)
-                sync = run_command(
-                    [
-                        sys.executable,
-                        "-I",
-                        "-B",
-                        str(source / "scripts/devbase.py"),
-                        "sync",
-                        "--project",
-                        ".",
-                        "--devbase",
-                        str(source),
-                        "--remote",
-                        "--expected-commit",
-                        source_commit,
-                        "--expected-include-sha256",
-                        source_digest,
-                    ],
-                    project,
-                    env,
-                )
-                assert sync.returncode == 0, combined(sync)
-                config_text = hooks.read_text()
-                assert "repo: local" in config_text
-                assert "language: unsupported" in config_text
-                assert "id: actionlint" in config_text
-                assert "id: zizmor-workflows" in config_text
-                assert "commit-msg" not in config_text
-                assert "commitlint" not in config_text
-                assert "pre-push" not in config_text
-                hooks.write_text(
-                    config_text + "      - id: project-check\n"
-                    "        name: project-check\n"
-                    "        language: unsupported\n"
-                    "        entry: git status --short\n"
-                    "        pass_filenames: false\n"
-                )
-                after = snapshot_tree(project)
-                for path, content in before.items():
-                    assert after[path] == content, path
-                env.update(
-                    CI="true",
-                    DEVBASE_SOURCE=str(source),
-                    DEVBASE_TASKFILE=str(source / "remote/taskfile.yml"),
-                )
-                for args in (
-                    ["dev:sync"],
-                    ["dev:sync", "--", "--dry-run"],
-                    ["devbase-check"],
-                    ["prek-validate"],
-                ):
-                    result = run_command(["task", "--offline", *args], project, env)
-                    assert result.returncode == 0, combined(result)
-                    if args[0] == "dev:sync":
-                        assert result.stdout.strip() == "No changes"
-                    assert snapshot_tree(project) == after
+        hooks = project / ".pre-commit-config.yaml"
+        config = devbase.load_config(taskfile)
+        selected = devbase.effective_components(config)
+        assert hooks.read_text() == devbase.render_hooks(source, selected, config)
+        assert not (project / ".git").exists()
+        before = snapshot_tree(project)
+        env = project_env(project)
+        preview = run_task(project, env, "dev:sync", "--", "--dry-run")
+        assert ".pre-commit-config.yaml" not in preview
+        assert not (project / ".git/hooks/pre-commit").exists()
+        run_task(project, env, "dev:setup")
+        assert os.access(project / ".git/hooks/pre-commit", os.X_OK)
+        assert not (project / ".devbase").exists()
+        for path, content in before.items():
+            assert (project / path).read_bytes() == content
+        assert "core.gates" in selected
+        assert (
+            config["devbase"]["profiles"]
+            == {
+                "python": ["core", "ci", "python"],
+                "typescript": ["core", "ci", "typescript"],
+                "rust": ["core", "ci", "rust"],
+                "tauri-rust-gui": ["core", "ci", "rust", "typescript"],
+                "docs-site": ["core", "docs", "ci"],
+                "go": ["core", "ci", "go"],
+            }[template]
+        )
+        assert "Copyright (c) 2026 Example Holder" in (project / "LICENSE").read_text()
+        assert "id: actionlint" in hooks.read_text()
+        assert "id: zizmor-workflows" in hooks.read_text()
+        for name in ("commit-msg", "pre-push", "commitlint", "license-policy"):
+            assert name not in hooks.read_text()
+        for artifact in devbase.CATALOG:
+            if artifact.component in selected:
+                assert (project / artifact.destination).is_file()
+        assert (project / ".github/actions/devbase-setup/action.yml").is_file()
+        assert len(list((project / ".github/workflows").glob("devbase-*.yml"))) == 5
+        with hooks.open("a") as output:
+            output.write(
+                "      - id: project-check\n"
+                "        name: project-check\n"
+                "        language: unsupported\n"
+                "        entry: git status --short\n"
+                "        pass_filenames: false\n"
+            )
+        run_task(project, env, "dev:setup")
+        assert "id: project-check" in hooks.read_text()
+        after = snapshot_tree(project)
+        for args in (["dev:sync"], ["dev:sync", "--", "--dry-run"], ["dev:check"], ["dev:gates"]):
+            result = run_task(project, env, *args)
+            if args[0] == "dev:sync":
+                assert result.strip() == "No changes"
+            assert snapshot_tree(project) == after
+        for args in (
+            ["dev:sync"],
+            ["dev:sync", "--", "--dry-run"],
+            ["devbase-check"],
+            ["prek-validate"],
+        ):
+            result = run_task(project, {**env, "CI": "true"}, *args)
+            if args[0] == "dev:sync":
+                assert result.strip() == "No changes"
+            assert snapshot_tree(project) == after
 
     def _render_common(self, root: Path, *, template: str = "base") -> Path:
         make_actual_common_source(root, template=template)
@@ -730,12 +722,17 @@ class TestCommonSkeletonContract:
                     assert "core.vulnerabilities" not in lowered
                     assert "spdx" not in lowered
 
-            config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
+            config = devbase.load_config(project / "taskfile.yml")
             assert config["devbase"]["profiles"] == ["core", "ci"]
+            hooks = project / ".pre-commit-config.yaml"
+            assert hooks.read_text() == devbase.render_hooks(
+                root, devbase.effective_components(config)
+            )
+            assert "id: actionlint" in hooks.read_text()
+            assert "id: ruff-check" not in hooks.read_text()
             assert config["devbase"]["components"] == []
             assert config["devbase"]["exclude_components"] == []
             assert "source" not in config["devbase"]
-            assert config["devbase"]["extensions"] == []
             assert "spdx" not in config["license"]
             assert config["license"]["copyright_holder"] == "Sample Holder"
             assert config["license"]["copyright_year"] == "2026"
@@ -744,56 +741,18 @@ class TestCommonSkeletonContract:
             assert config["overrides"].get("exclude") == []
             assert config["overrides"].get("excluded_tools") == []
 
-            gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-            assert "core.secrets" not in gates["profile_checks"]
-            assert "core.vulnerabilities" not in gates["profile_checks"]
-            assert "dev:check-core-license-policy" not in gates["fast"]
-            assert "dev:check-core-license-policy" in gates["required"]
-            assert "dev:check-core-license-policy" in gates["pre-push"]
-            assert "dev:check-core-license-policy" in gates["full"]
-            for task_name in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
-                assert task_name in gates["required"]
-                assert task_name in gates["fast"]
-                assert task_name in gates["pre-push"]
-                assert task_name in gates["full"]
-            assert "test" in gates["required"]
-            assert "test" in gates["pre-push"]
-            assert "test" in gates["full"]
-            assert "test" not in gates["fast"]
-            for task_name in gates["required"]:
-                assert task_name in gates["full"]
-            for task_name in EXPECTED_PROFILE_CHECKS.values():
-                assert task_name in gates["full"]
-
+            assert_tiers(project, EXPECTED_PROFILE_CHECKS)
             mise = tomllib.loads((project / "mise.toml").read_text(encoding="utf-8"))
             assert mise["tools"] == EXPECTED_TOOLS
             assert "bun" not in (project / "mise.toml").read_text(encoding="utf-8").lower()
             raw_mise = tomllib.loads((COMMON / "mise.toml.tmpl").read_text(encoding="utf-8"))
             assert raw_mise["tools"] == EXPECTED_TOOLS
 
-            raw_config = tomllib.loads(
-                (COMMON / ".devbase/config.toml.tmpl").read_text(encoding="utf-8")
-            )
-            assert raw_config["devbase"]["profiles"] == ["core", "ci"]
-            assert "source" not in raw_config["devbase"]
-            assert "source =" not in (COMMON / ".devbase/config.toml.tmpl").read_text(
-                encoding="utf-8"
-            )
-            raw_gates = tomllib.loads(
-                (COMMON / ".devbase/gates.toml.tmpl").read_text(encoding="utf-8")
-            )
-            assert raw_gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-
     def test_taskfile_prek_and_ci_caller_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            assert (
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
-                in taskfile
-            )
             assert "flatten: true" in taskfile
             assert ".devbase/taskfile.yml" not in taskfile
             assert "remotes:" not in taskfile
@@ -820,9 +779,6 @@ class TestCommonSkeletonContract:
             assert "test" in full_calls
             assert "dev:check-core-license-policy" in full_calls
             full_expanded = expand_tasks(taskfile, "full")
-            gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-            for task_name in gates["required"]:
-                assert task_name in full_expanded
             for task_name in EXPECTED_PROFILE_CHECKS.values():
                 assert task_name in full_expanded
             assert "dev:check-core-license-policy" not in expand_tasks(taskfile, "fast")
@@ -864,11 +820,7 @@ class TestCommonSkeletonContract:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
-            for relative in (
-                ".devbase/config.toml",
-                ".devbase/gates.toml",
-                "mise.toml",
-            ):
+            for relative in ("mise.toml",):
                 with subtests.test(toml=relative):
                     tomllib.loads((project / relative).read_text(encoding="utf-8"))
             for raw in sorted(COMMON_FILES):
@@ -982,7 +934,7 @@ class TestCommonSkeletonContract:
             "secrets",
             "task full",
             "mandatory merge gate",
-            "profile_checks",
+            "taskfile.yml",
             "hooks deterministic",
             "offline",
             "generative llm/ocr review",
@@ -995,7 +947,7 @@ class TestCommonSkeletonContract:
             "remote github",
             "https://github.com/kisev/devbase.git",
             "no local devbase checkout is required",
-            "temporary setup fetch",
+            "git diff",
             "project-owned",
             ".pre-commit-config.yaml",
             "prek",
@@ -1030,6 +982,7 @@ class TestCommonSkeletonContract:
                 {
                     "@@PROJECT_NAME@@",
                     "@@DEVBASE_TASKFILE_SHA256@@",
+                    "@@DEVBASE_COMMIT@@",
                     "@@COPYRIGHT_HOLDER@@",
                     "@@COPYRIGHT_YEAR@@",
                 }
@@ -1164,6 +1117,7 @@ class TestBootstrapSafetyScan:
         allowed = {
             "@@PROJECT_NAME@@",
             "@@DEVBASE_TASKFILE_SHA256@@",
+            "@@DEVBASE_COMMIT@@",
             "@@COPYRIGHT_HOLDER@@",
             "@@COPYRIGHT_YEAR@@",
         }

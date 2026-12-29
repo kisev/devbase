@@ -176,8 +176,10 @@ def matrix_row(project, problems):
 
 
 def expectations(root, problems):
-    config = read_local(root / ".devbase/config.toml", tomllib.loads, problems)
-    license_cfg = config.get("license", {})
+    try:
+        license_cfg = json.loads(os.environ.get("DEVBASE_LICENSE_JSON", "{}"))
+    except ValueError:
+        license_cfg = None
     if not isinstance(license_cfg, dict):
         problems.add("invalid license configuration")
         license_cfg = {}

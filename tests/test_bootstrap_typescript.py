@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
 
@@ -16,22 +14,20 @@ from scripts import devbase
 from tests.bootstrap_checks import (
     assert_commit_rule,
     assert_no_secrets,
+    assert_tiers,
     assert_yaml_structure,
     combined,
     expand_tasks,
     offline_env,
+    reviewed_source,
     run_command,
     snapshot_tree,
     task_block,
     task_calls,
 )
-from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
-BOOTSTRAP_SCRIPT = REPO / "scripts" / "bootstrap.py"
-DEVBASE_SCRIPT = REPO / "scripts" / "devbase.py"
 TEMPLATE_ROOT = REPO / "templates" / "bootstrap" / "typescript"
-COMMON_ROOT = REPO / "templates" / "bootstrap" / "_common"
 TYPESCRIPT_AGENT = REPO / "templates" / "agents" / "typescript.md"
 CORE_AGENT = REPO / "templates" / "agents" / "core.md"
 TOOLS_FILE = REPO / "core" / "tools.toml"
@@ -41,8 +37,6 @@ PROFILE_TOOLS = CANONICAL_TOOLS["profile_tools"]
 TOOL_VERSIONS = CANONICAL_TOOLS["tools"]
 
 TEMPLATE_FILES = {
-    ".devbase/config.toml.tmpl",
-    ".devbase/gates.toml.tmpl",
     ".gitignore",
     "README.md.tmpl",
     "mise.toml.tmpl",
@@ -53,8 +47,7 @@ TEMPLATE_FILES = {
     "tsconfig.json.tmpl",
 }
 EXPECTED_RENDERED_FILES = {
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
+    ".pre-commit-config.yaml",
     ".github/workflows/ci.yml",
     ".gitignore",
     "AGENTS.md",
@@ -128,36 +121,10 @@ EXPECTED_FAST = {
 }
 EXPECTED_PRE_PUSH = EXPECTED_REQUIRED
 EXPECTED_FULL = EXPECTED_REQUIRED
-EXPECTED_COMPONENTS = [
-    "core.sync",
-    "core.taskfile",
-    "core.prek",
-    "core.editorconfig",
-    "core.license",
-    "core.license-policy",
-    "ci.actionlint",
-    "ci.zizmor",
-    "ci.github",
-    "typescript.oxlint",
-    "typescript.oxfmt",
-    "typescript.tsc",
-    "typescript.vitest",
-]
-EXPECTED_MANAGED_FILES = {
-    ".editorconfig",
-    "LICENSE",
-    ".github/actions/devbase-setup/action.yml",
-    ".github/workflows/devbase-fast.yml",
-    ".github/workflows/devbase-pre-push.yml",
-    ".github/workflows/devbase-full.yml",
-    ".github/workflows/devbase-security.yml",
-    ".github/workflows/devbase-docs-site.yml",
-    ".oxlintrc.json",
-    ".oxfmtrc.json",
-}
 SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@DEVBASE_TASKFILE_SHA256@@",
+    "@@DEVBASE_COMMIT@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -174,7 +141,7 @@ def render_args(
 ) -> list[str]:
     return [
         sys.executable,
-        str(BOOTSTRAP_SCRIPT),
+        str(reviewed_source() / "scripts/bootstrap.py"),
         "render",
         "typescript",
         "--project",
@@ -244,11 +211,7 @@ class TestTypeScriptTemplateSource:
     def test_json_and_toml_templates_parse_before_rendering(self, subtests) -> None:
         json.loads((TEMPLATE_ROOT / "package.json.tmpl").read_text(encoding="utf-8"))
         json.loads((TEMPLATE_ROOT / "tsconfig.json.tmpl").read_text(encoding="utf-8"))
-        for relative in (
-            ".devbase/config.toml.tmpl",
-            ".devbase/gates.toml.tmpl",
-            "mise.toml.tmpl",
-        ):
+        for relative in ("mise.toml.tmpl",):
             with subtests.test(toml=relative):
                 tomllib.loads((TEMPLATE_ROOT / relative).read_text(encoding="utf-8"))
 
@@ -388,13 +351,12 @@ class TestTypeScriptRender:
 
     def test_config_gates_and_tiers_match_contract(self) -> None:
         project = render_typescript(self.root / "project")
-        config_raw = (project / ".devbase/config.toml").read_text(encoding="utf-8")
-        config = tomllib.loads(config_raw)
+        config_raw = (project / "taskfile.yml").read_text(encoding="utf-8")
+        config = devbase.load_config(project / "taskfile.yml")
         assert config["devbase"]["profiles"] == ["core", "ci", "typescript"]
         assert config["devbase"]["components"] == []
         assert config["devbase"]["exclude_components"] == []
         assert "source" not in config["devbase"]
-        assert config["devbase"]["extensions"] == []
         assert "spdx" not in config["license"]
         assert "spdx" not in config_raw.lower()
         assert config["license"]["copyright_holder"] == "Sample Holder"
@@ -404,48 +366,14 @@ class TestTypeScriptRender:
         assert config["overrides"]["excluded_tools"] == []
         assert config["overrides"]["paths"] == {"oxfmt": [], "oxlint": []}
 
-        gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-        assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-        assert set(gates["required"]) == EXPECTED_REQUIRED
+        gates = assert_tiers(project, EXPECTED_PROFILE_CHECKS)
         assert set(gates["fast"]) == EXPECTED_FAST
         assert set(gates["pre-push"]) == EXPECTED_PRE_PUSH
         assert set(gates["full"]) == EXPECTED_FULL
-        assert "core.secrets" not in gates["profile_checks"]
-        assert "core.vulnerabilities" not in gates["profile_checks"]
-        assert "dev:check-core-license-policy" not in gates["fast"]
-        for tier in ("required", "pre-push", "full"):
-            assert "dev:check-core-license-policy" in gates[tier]
-        for task_name in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
-            for tier in ("required", "fast", "pre-push", "full"):
-                assert task_name in gates[tier]
-        for check_id in ("oxlint", "oxfmt-format", "tsc"):
-            task_name = f"dev:check-typescript-{check_id}"
-            for tier in ("required", "fast", "pre-push", "full"):
-                assert task_name in gates[tier]
-        for tier in ("required", "pre-push", "full"):
-            assert "dev:check-typescript-vitest" in gates[tier]
-        assert "dev:check-typescript-vitest" not in gates["fast"]
-        assert "test" in gates["required"]
-        assert "test" not in gates["fast"]
-        assert "test" in gates["pre-push"]
-        assert "test" in gates["full"]
-        for task_name in gates["required"]:
-            assert task_name in gates["full"]
-        for task_name in EXPECTED_PROFILE_CHECKS.values():
-            assert task_name in gates["full"]
-
-        for relative in (".devbase/gates.toml", ".devbase/config.toml"):
-            text = (project / relative).read_text(encoding="utf-8").lower()
-            assert "core.secrets" not in text
-            assert "core.vulnerabilities" not in text
 
     def test_taskfile_wrappers_preserve_tiers_without_stale_checks(self) -> None:
         project = render_typescript(self.root / "project")
         taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-        assert (
-            "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
-            in taskfile
-        )
         assert "flatten: true" in taskfile
         assert ".devbase/taskfile.yml" not in taskfile
         assert "remotes:" not in taskfile
@@ -494,9 +422,6 @@ class TestTypeScriptRender:
         assert "test" in pre_push_expanded
 
         full_expanded = expand_tasks(taskfile, "full")
-        gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-        for task_name in gates["required"]:
-            assert task_name in full_expanded
         for task_name in EXPECTED_PROFILE_CHECKS.values():
             assert task_name in full_expanded
         assert "dev:check-core-license-policy" in full_expanded
@@ -594,7 +519,7 @@ class TestTypeScriptRender:
             "node:util",
             "parseArgs",
             "Commander",
-            "[profile_checks]",
+            "taskfile.yml",
             "task dev:setup",
             "task dev:sync",
             "task full",
@@ -638,7 +563,7 @@ class TestTypeScriptRender:
             ".oxlintrc.json",
             ".oxfmtrc.json",
             "task dev:sync",
-            "[profile_checks]",
+            "taskfile.yml",
             "full",
             "Conventional Commits 1.0.0",
         ):
@@ -674,166 +599,3 @@ class TestTypeScriptRender:
             path = project / relative
             with subtests.test(yaml=relative):
                 assert_yaml_structure(path, root_keys)
-
-
-class TestTypeScriptSyncFixture:
-    def run_devbase(
-        self,
-        project: Path,
-        *args: str,
-    ) -> subprocess.CompletedProcess[str]:
-        command = [sys.executable, str(DEVBASE_SCRIPT), *args, "--project", str(project)]
-        if "--devbase" not in args:
-            command.extend(["--devbase", str(REPO), "--remote"])
-        if args and args[0] in ("setup", "sync") and "--expected-commit" not in args:
-            command.extend(target_args(REPO))
-        env = offline_env()
-        env["XDG_CACHE_HOME"] = str(project.parent / "cache")
-        return run_command(command, project, env)
-
-    def test_isolated_offline_sync_check_and_gates_fixture(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-ts-sync-") as tmp:
-            root = Path(tmp)
-            project = root / "project"
-            rendered = run_command(
-                render_args(project, devbase_source=str(REPO)),
-                REPO,
-                offline_env(),
-            )
-            assert rendered.returncode == 0, combined(rendered)
-            project_owned = snapshot_tree(project)
-            assert set(project_owned) == EXPECTED_RENDERED_FILES
-
-            commit_proc = run_command(
-                ["git", "-C", str(REPO), "rev-parse", "HEAD"], REPO, offline_env()
-            )
-            assert commit_proc.returncode == 0, combined(commit_proc)
-            expected_commit = commit_proc.stdout.strip()
-            assert re.search(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$", expected_commit) is not None
-
-            sync = self.run_devbase(project, "sync")
-            assert sync.returncode == 0, combined(sync)
-            assert "CONFLICT" not in combined(sync)
-
-            for relative, content in project_owned.items():
-                assert (project / relative).read_bytes() == content, (
-                    f"project-owned file changed by sync: {relative}"
-                )
-
-            for relative in expected_managed_files():
-                assert (project / relative).is_file(), f"missing managed file {relative}"
-            for forbidden in ("bun.lock", "bun.lockb", "package-lock.json", "node_modules"):
-                assert not (project / forbidden).exists(), f"unexpected {forbidden}"
-
-            for config_name in (".oxlintrc.json", ".oxfmtrc.json"):
-                text = (project / config_name).read_text(encoding="utf-8")
-                assert "@@" not in text, f"unresolved token in {config_name}"
-                json.loads(text)
-            license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            assert "MIT License" in license_text
-            assert "Copyright (c) 2026 Sample Holder" in license_text
-
-            manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            assert manifest["schema_version"] == 3
-            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "config.toml",
-                "gates.toml",
-                "manifest.json",
-            }
-            assert manifest["base_source"] == (
-                {
-                    "url": "https://github.com/kisev/devbase.git",
-                    "commit": expected_commit,
-                }
-            )
-            fingerprint = manifest["base_fingerprint"]
-            assert isinstance(fingerprint, str)
-            assert re.search(r"^[0-9a-f]{64}$", fingerprint) is not None
-            assert fingerprint != expected_commit
-            assert manifest["profiles"] == ["core", "ci", "typescript"]
-            assert manifest["components"] == EXPECTED_COMPONENTS
-            assert "core.secrets" not in manifest["components"]
-            assert "core.vulnerabilities" not in manifest["components"]
-            assert "node.oxlint" not in manifest["components"]
-            assert "node.oxfmt" not in manifest["components"]
-            assert set(manifest["files"]) == EXPECTED_MANAGED_FILES
-            assert (
-                manifest["files"][".oxlintrc.json"]["source"]
-                == "stacks/typescript/files/.oxlintrc.json.tmpl"
-            )
-            assert (
-                manifest["files"][".oxfmtrc.json"]["source"]
-                == "stacks/typescript/files/.oxfmtrc.json.tmpl"
-            )
-            assert manifest["files"]["LICENSE"]["source"] == "packs/licenses/LICENSE.tmpl"
-
-            config = devbase.load_config(project / ".devbase/config.toml")
-            commands = {
-                check.task_name: check.command
-                for check in devbase.load_profile_checks(REPO, None, config)
-            }
-            for task_name in (
-                "dev:check-typescript-oxlint",
-                "dev:check-typescript-oxfmt-format",
-                "dev:check-typescript-tsc",
-                "dev:check-typescript-vitest",
-                "dev:check-ci-actionlint",
-                "dev:check-ci-zizmor",
-                "dev:check-core-license-policy",
-            ):
-                assert task_name in commands
-            hooks = (project / ".pre-commit-config.yaml").read_text()
-            assert "id: oxlint" in hooks
-            assert "entry: oxlint" in hooks
-            for absent_hook in ("id: vitest", "id: tsc", "id: oxfmt"):
-                assert absent_hook not in hooks
-
-            for relative in (
-                ".devbase/config.toml",
-                ".devbase/gates.toml",
-                ".devbase/manifest.json",
-                "taskfile.yml",
-                "mise.toml",
-                "README.md",
-                "AGENTS.md",
-            ):
-                lowered = (project / relative).read_text(encoding="utf-8").lower()
-                assert "core.secrets" not in lowered, relative
-                assert "core.vulnerabilities" not in lowered, relative
-
-            after_sync = snapshot_tree(project)
-            repeat_sync = self.run_devbase(project, "sync")
-            assert repeat_sync.returncode == 0, combined(repeat_sync)
-            assert repeat_sync.stdout.strip() == "No changes"
-            assert snapshot_tree(project) == after_sync
-
-            check = self.run_devbase(project, "check")
-            assert check.returncode == 0, combined(check)
-            assert "OK" in check.stdout
-            assert snapshot_tree(project) == after_sync
-
-            dry_run = self.run_devbase(project, "sync", "--dry-run")
-            assert dry_run.returncode == 0, combined(dry_run)
-            assert dry_run.stdout.strip() == "No changes"
-            assert snapshot_tree(project) == after_sync
-
-            pinned = self.run_devbase(project, "sync", "--devbase", str(REPO))
-            assert pinned.returncode == 0, combined(pinned)
-            assert pinned.stdout.strip() == "No changes"
-            assert snapshot_tree(project) == after_sync
-
-            gates = self.run_devbase(project, "gates")
-            assert gates.returncode == 0, combined(gates)
-            assert gates.stdout.strip() == "ok"
-            assert snapshot_tree(project) == after_sync
-
-            for path in sorted(project.rglob("*")):
-                if not path.is_file():
-                    continue
-                text = path.read_text(encoding="utf-8", errors="ignore")
-                assert_no_secrets(path, text)
-
-
-def expected_managed_files() -> set[str]:
-    return set(EXPECTED_MANAGED_FILES) | {".devbase/manifest.json"}

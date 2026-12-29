@@ -1,12 +1,12 @@
 # @@PROJECT_NAME@@
 
 Standard-library Go CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from
-GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref by default.
+GitHub (`https://github.com/kisev/devbase.git`) at a reviewed commit.
 
 The starter uses the standard-library `flag` package for command-line parsing and `testing` for unit tests; it has no
 third-party runtime dependencies.
 
-Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
+Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `taskfile.yml` and
 materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
@@ -16,21 +16,19 @@ Install the pinned tools with `mise install` and make them available on PATH bef
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 task dev:check
 task test
 task fast
 ```
 
 Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
-Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+Commit the project-owned `.pre-commit-config.yaml` created by the renderer. Reconcile hook changes on upgrades.
 
-Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
-After review, omit `--dry-run` to update the selected `core`, `ci` and `go` profiles,
-including `LICENSE`, `.editorconfig` and the managed GitHub workflows/action.
-`task dev:check` verifies managed files, content fingerprint,
-the license configuration and gates. Never hand-edit managed files; change DevBase or project configuration and
-re-sync. The root `.github/workflows/ci.yml` caller stays project-owned and is never written by sync.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 The project pins Go `1.27.5`, `staticcheck` `2026.2.2` and govulncheck `1.11.0`
 (`go:golang.org/x/vuln/cmd/govulncheck`) in `mise.toml`, together with the core tooling (`task`, `prek`, `python`,
@@ -45,7 +43,7 @@ The project pins Go `1.27.5`, `staticcheck` `2026.2.2` and govulncheck `1.11.0`
   standard-library `flag` package (`--name`, default `world`).
 - `internal/app/app_test.go` — unit tests using only the standard-library `testing` package (including unknown-flag
   exit code 2).
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
+- `taskfile.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
   project-owned configuration and documentation.
 
 ## Verification and gates
@@ -63,8 +61,8 @@ The `go` profile selects `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulnchec
 | `task pre-push` | fast checks plus `test` and the advisory license audit |
 | `task full` | pre-push checks plus `govulncheck` and every required check |
 
-`task full` is mandatory before merge and maps every selected component check under `[profile_checks]` in
-`.devbase/gates.toml`: `core.sync-check`, `core.prek-validate`, `core.license-policy`, `ci.actionlint`,
+`task full` is mandatory before merge and maps every selected component check in `taskfile.yml`:
+`core.sync-check`, `core.prek-validate`, `core.license-policy`, `ci.actionlint`,
 `ci.zizmor`, `go.gofmt`, `go.vet`, `go.staticcheck` and `go.govulncheck` (`dev:check-go-govulncheck`). The
 `dev:check-core-license-policy` task stays in `pre-push`/`full` only and never appears in `fast`; the CI checks stay in
 `fast`/`full`; `go.govulncheck` stays in `full` only. Security components are optional and belong to a separate pack,

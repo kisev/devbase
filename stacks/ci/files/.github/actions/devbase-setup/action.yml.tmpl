@@ -1,7 +1,6 @@
-# Managed by DevBase (profile: ci). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# Managed by DevBase (profile: ci). Review explicit updates with git diff.
 name: DevBase setup
-description: Installs mise, checks out the pinned public DevBase base commit, and verifies files and pinned sync
+description: Install mise and verify the project against the Taskfile-pinned DevBase checkout
 inputs:
   mise-version:
     description: mise version to install
@@ -23,134 +22,101 @@ runs:
       with:
         version: ${{ inputs.mise-version }}
         cache: true
-    - name: Resolve pinned public DevBase base source
+    - name: Verify the Taskfile and check out the pinned source
       shell: bash
       run: |
         set -euo pipefail
-        python3 -I -B - <<'PY'
-        import hashlib
-        import json
-        import os
-        import re
-        import sys
-        import tempfile
-        from pathlib import Path
-
-        canonical_url = "https://github.com/kisev/devbase.git"
-        full_commit = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-        manifest_path = Path(".devbase/manifest.json")
-
-        def fail(message: str) -> None:
-            print(f"error: {message}", file=sys.stderr)
-            raise SystemExit(1)
-
-        try:
-            data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            fail(
-                "missing .devbase/manifest.json; run an explicit local DevBase sync/update "
-                "to create a schema_version 3 manifest with base_source"
-            )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            fail(f"invalid .devbase/manifest.json: {exc}; run an explicit local DevBase sync/update")
-
-        if not isinstance(data, dict):
-            fail(
-                "invalid .devbase/manifest.json: root must be an object; "
-                "run an explicit local DevBase sync/update"
-            )
-        schema_version = data.get("schema_version")
-        if not isinstance(schema_version, int) or schema_version != 3:
-            fail(
-                "manifest schema_version must be 3 with base_source; legacy or unknown "
-                "provenance requires an explicit local DevBase sync/update"
-            )
-        base_source = data.get("base_source")
-        if not isinstance(base_source, dict) or set(base_source) != {"url", "commit"}:
-            fail(
-                "manifest base_source is missing or malformed; "
-                "run an explicit local DevBase sync/update"
-            )
-        url = base_source.get("url")
-        commit = base_source.get("commit")
-        if not isinstance(url, str) or url != canonical_url:
-            fail(
-                f"manifest base_source.url must be the canonical public HTTPS URL "
-                f"{canonical_url!r} without credentials; run an explicit local DevBase sync/update"
-            )
-        if not isinstance(commit, str) or full_commit.fullmatch(commit) is None:
-            fail(
-                "manifest base_source.commit must be a full 40- or 64-character lowercase "
-                "hexadecimal commit SHA; run an explicit local DevBase sync/update"
-            )
-        digest = data.get("runtime_sha256")
-        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-            fail("invalid manifest runtime_sha256; run an explicit local DevBase sync/update")
-        runner_temp = os.environ.get("RUNNER_TEMP")
-        github_env = os.environ.get("GITHUB_ENV")
-        if not runner_temp or not github_env:
-            fail("RUNNER_TEMP and GITHUB_ENV must be set by the GitHub Actions runner")
-        if "\r" in runner_temp or "\n" in runner_temp:
-            fail("RUNNER_TEMP must be a single line")
-        cache_key = hashlib.sha256(f"{url}\n{commit}".encode("utf-8")).hexdigest()
-        if not Path(runner_temp).is_absolute():
-            fail("RUNNER_TEMP must be absolute")
-        Path(runner_temp).mkdir(parents=True, exist_ok=True)
-        checkout = tempfile.mkdtemp(prefix=f"devbase-base-{cache_key}-", dir=runner_temp)
-        with open(github_env, "a", encoding="utf-8") as env_file:
-            env_file.write(f"DEVBASE_BASE_URL={url}\n")
-            env_file.write(f"DEVBASE_BASE_COMMIT={commit}\n")
-            env_file.write(f"DEVBASE_BASE_CHECKOUT={checkout}\n")
-        print(f"Pinned public DevBase base commit {commit}")
-        PY
-    - name: Check out pinned public DevBase base commit
-      shell: bash
-      run: |
-        set -euo pipefail
-        checkout="$DEVBASE_BASE_CHECKOUT"
-        commit="$DEVBASE_BASE_COMMIT"
-        url="$DEVBASE_BASE_URL"
         unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-        case "${#commit}" in
-          40) format=sha1 ;;
-          64) format=sha256 ;;
-          *) echo "Invalid DevBase commit length" >&2; exit 1 ;;
-        esac
-        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" init -q --object-format="$format"
-        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" remote add origin "$url"
-        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" fetch -q --depth=1 \
-          --no-tags origin "$commit"
-        GIT_TERMINAL_PROMPT=0 git -c credential.helper= -C "$checkout" checkout -q --detach "$commit"
-        actual="$(git -C "$checkout" rev-parse HEAD)"
-        if [ "$actual" != "$commit" ]; then
-          echo "error: DevBase base checkout verification failed: expected $commit, got $actual" >&2
+        export GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
+        # Parse project data with Task without loading the project's includes.
+        shopt -s nullglob
+        files=([Tt]askfile.yml [Tt]askfile.yaml)
+        if [[ ${#files[@]} != 1 || ! -f ${files[0]} || -L ${files[0]} ]]; then
+          echo "Expected one regular root Taskfile" >&2
           exit 1
         fi
-        dirty="$(git -C "$checkout" status --porcelain --ignored --untracked-files=all)"
-        if [ -n "$dirty" ]; then
-          echo "error: dirty DevBase base checkout" >&2
-          exit 1
-        fi
-        for path in scripts/devbase.py remote/taskfile.yml; do
-          if [[ ! -f "$checkout/$path" || -L "$checkout/$path" || -L "$checkout/${path%/*}" ]]; then
-            echo "error: missing or linked DevBase entrypoint: $path" >&2
-            exit 1
-          fi
-        done
-        echo "Verified DevBase base checkout at $commit"
-        python3 -I -B - "$checkout" <<'PY'
-        import os
-        import sys
+        export DEVBASE_ROOT_FILE="${files[0]}"
+        root="$(task --offline -s -t - read <<'TASK'
+        version: '3'
+        vars:
+          INPUT:
+            sh: cat "$DEVBASE_ROOT_FILE"
+        tasks:
+          read:
+            cmds:
+              - printf '%s\n' {{.INPUT | fromYaml | toJson | shellQuote}}
+        TASK
+        )"
+        python3 -I -B - "$root" <<'PY'
+        import hashlib, json, os, re, subprocess, sys, tempfile
         from pathlib import Path
 
-        checkout = sys.argv[1]
-        if not Path(checkout).is_absolute() or "\r" in checkout or "\n" in checkout:
-            sys.exit("Invalid DevBase checkout path")
-        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-            env_file.write(f"DEVBASE_SOURCE={checkout}\n")
-            env_file.write(f"DEVBASE_TASKFILE={checkout}/remote/taskfile.yml\n")
+        repo = "https://github.com/kisev/devbase.git"
+        taskfile = json.loads(sys.argv[1])
+        values = taskfile.get("vars", {})
+        include = taskfile["includes"]["devbase"]
+        url = include["taskfile"]
+        self_hosted = os.environ.get("GITHUB_REPOSITORY") == "kisev/devbase"
+        commit = os.environ.get("GITHUB_SHA") if self_hosted else values.get("DEVBASE_COMMIT")
+        checksum = values.get("DEVBASE_TASKFILE_SHA256")
+        runner = Path(os.environ["RUNNER_TEMP"])
+        output = Path(os.environ["GITHUB_ENV"])
+
+        def require(condition, message):
+            if not condition:
+                sys.exit(message)
+
+        require(runner.is_absolute() and output.is_absolute(), "Missing runner paths")
+        require(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit),
+                "Expected full DEVBASE_COMMIT")
+        binding = re.fullmatch(r"""\{\{\s*\.DEVBASE_TASKFILE\s*\|\s*default\s+["']([^"']+)["']\s*\}\}""", url)
+        require(binding and include.get("flatten") is True, "Expected flattened DevBase include and local CI override")
+        origin = binding[1]
+        if self_hosted:
+            require(origin == "remote/taskfile.yml", "Expected self-hosted DevBase include")
+            checkout = Path.cwd()
+        else:
+            require(values.get("DEVBASE_REPO") == repo, "Expected canonical public DEVBASE_REPO")
+            git_url = repo + "//remote/taskfile.yml?ref="
+            if origin.startswith(git_url):
+                ref = origin[len(git_url):]
+                require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", ref), "Invalid DevBase ref")
+                require(not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", ref) or ref == commit, "Wrong include ref")
+            else:
+                require(origin == f"https://raw.githubusercontent.com/kisev/devbase/{commit}/remote/taskfile.yml",
+                        "Wrong DevBase source URL")
+            require(isinstance(checksum, str) and re.fullmatch("[0-9a-f]{64}", checksum)
+                    and include.get("checksum") == checksum, "Missing or mismatched native include checksum")
+            key = hashlib.sha256(f"{repo}\n{commit}".encode()).hexdigest()
+            checkout = Path(tempfile.mkdtemp(prefix=f"devbase-{key}-", dir=runner))
+
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "--no-optional-locks", "-c", "credential.helper=", "-C", str(checkout), *args],
+            ).strip()
+
+        require("\r" not in str(checkout) and "\n" not in str(checkout), "Invalid checkout path")
+        if not self_hosted:
+            fmt = "sha1" if len(commit) == 40 else "sha256"
+            git("init", "-q", "--object-format=" + fmt)
+            git("fetch", "-q", "--depth=1", "--no-tags", repo, commit)
+            git("checkout", "-q", "--detach", "FETCH_HEAD")
+        require(git("rev-parse", "HEAD").decode() == commit, "Wrong DevBase checkout revision")
+        options = ["--untracked-files=no"] if self_hosted else ["--ignored", "--untracked-files=all"]
+        require(not git("status", "--porcelain", *options), "Dirty DevBase checkout")
+        for name in ("scripts/devbase.py", "remote/taskfile.yml"):
+            path = checkout / name
+            require(path.resolve() == path and path.is_file() and
+                    git("hash-object", "--no-filters", name) == git("rev-parse", "HEAD:" + name),
+                    f"Missing or changed DevBase input {name}")
+        loader = checkout / "remote/taskfile.yml"
+        if not self_hosted:
+            require(hashlib.sha256(loader.read_bytes()).hexdigest() == checksum, "Wrong DevBase include checksum")
+        with output.open("a", encoding="utf-8") as env:
+            print(f"DEVBASE_SOURCE={checkout}", file=env)
+            print(f"DEVBASE_TASKFILE={loader}", file=env)
         PY
-    - name: Check managed DevBase files
+    - name: Check selected DevBase settings
       shell: bash
       run: |
         set -euo pipefail
@@ -163,8 +129,7 @@ runs:
         output="$(python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" sync --project . --devbase "$DEVBASE_SOURCE")"
         printf '%s\n' "$output"
         if [ "$output" != "No changes" ]; then
-          echo "error: pinned CI sync requires a clean no-op state;" >&2
-          echo "run task dev:sync and commit the reviewed result." >&2
+          echo "error: pinned CI sync must verify settings without changes" >&2
           exit 1
         fi
     - name: Prepare locked Python test dependencies

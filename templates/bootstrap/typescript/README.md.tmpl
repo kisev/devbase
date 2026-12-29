@@ -3,18 +3,18 @@
 TypeScript project scaffolded with DevBase. Node LTS `26.15.1` with `npm` is the default runtime and package manager.
 The starter uses strict TypeScript, `oxlint` for linting, `oxfmt` for formatting, `tsc --noEmit` for type checking and
 Vitest for tests. DevBase materializes the managed Oxc configuration (`.oxlintrc.json` and `.oxfmtrc.json`) during
-`task dev:sync`; do not hand-edit managed files.
+`task dev:sync`. Review project changes in Git.
 
 ## Setup
 
 The root Taskfile includes shared DevBase tasks from GitHub
-(`https://github.com/kisev/devbase.git`, `main` ref by default).
+(`https://github.com/kisev/devbase.git`, reviewed commit).
 In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
 Install the pinned tools with `mise install` and make them available on PATH before setup.
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 npm install
 ```
 
@@ -22,10 +22,13 @@ The template pins exact permissive devDependency versions in `package.json` and 
 `mise.toml`. `npm install` installs them and generates `package-lock.json`; commit the lockfile to
 record the resolved dependencies. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
 `task dev:setup` prepares the external runtime, installs offline hooks with prek and creates the managed workflows
-and Oxc config files. Commit the project-owned `.pre-commit-config.yaml` created by the first sync.
+and Oxc config files. Commit the project-owned `.pre-commit-config.yaml` created by the renderer.
 Reconcile hook changes on upgrades.
 On a clone, `task dev:setup` restores the locked revision.
-Use `task dev:sync -- --target-commit <full-sha>` to apply reviewed updates.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 ## Commands
 
@@ -47,8 +50,8 @@ task pre-push
 task full
 ```
 
-`full` is the mandatory merge gate and includes every selected component check mapped under `[profile_checks]` in
-`.devbase/gates.toml`. `core.license-policy` runs only in `pre-push`/`full`, never in `fast`, and has no hook. Project
+`full` is the mandatory merge gate and includes every selected component check mapped in `taskfile.yml`.
+`core.license-policy` runs only in `pre-push`/`full`, never in `fast`, and has no hook. Project
 documentation lives under `docs/`, and `AGENTS.md` contains the shared and TypeScript-specific agent rules.
 
 ## Runtime and dependency guidance
@@ -91,6 +94,6 @@ Every commit in this project follows Conventional Commits 1.0.0:
 - `src/index.ts`: minimal TypeScript module and CLI helper with strict typing.
 - `tests/index.test.ts`: Vitest starter tests.
 - `package.json`, `tsconfig.json`: project-owned metadata, scripts and strict compiler configuration.
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`: project-owned DevBase
+- `taskfile.yml`, `mise.toml`: project-owned DevBase
   configuration and entry points composed with the common skeleton.
 - `docs/en/README.md`, `docs/ru/README.md`: bilingual initial project documentation.

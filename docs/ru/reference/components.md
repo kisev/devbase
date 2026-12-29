@@ -2,12 +2,10 @@
 
 **Язык:** [English](../../en/reference/components.md) | Русский
 
-Компоненты — первичные подключаемые единицы. Профили (`core`, `docs`, `shell`, `python`, `rust`, `node`,
-`typescript`, `go`, `ci`, `security`) — аддитивные пресеты над компонентами профиля; `core` применяется всегда.
-Пресет профиля
-по-прежнему эквивалентен выбору всех его компонентов. Только выбранные компоненты материализуют файлы, генерируют задачи
-`dev:check-<profile>-<id>` и разворачивают задания prek по компонентам. Каталог foundation централизован: профили и
-компоненты определяются движком и файлами проверок/шаблонов профиля в `stacks/<profile>/`.
+Корневой [Taskfile](config.md) объединяет пресеты и отдельные компоненты. `core` подключается
+автоматически. `core.sync` и `core.taskfile` обязательны. Для независимого запуска проверок
+исключите `core.gates`. Указанные ниже уровни действуют при выборе [задач уровней](gates.md).
+Проект сам ведёт установленные файлы. Исключение компонента сохраняет существующие файлы и хуки.
 
 ## Каталог компонентов
 
@@ -15,6 +13,7 @@
 | --- | --- | --- | --- | --- |
 | `core.sync` | `core` (обязательный runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | нет |
 | `core.taskfile` | `core` (обязательный runtime) | — | нет (фасад `dev:sync`, `dev:check`, `dev:measure`) | нет |
+| `core.gates` | `core` | — | Проверка и измерение уровней Task | нет |
 | `core.prek` | `core` | — | `core.prek-validate` -> `dev:check-core-prek-validate` | базовые задания |
 | `core.editorconfig` | `core` | `.editorconfig` | нет | нет |
 | `core.license` | `core` | `LICENSE` (MIT) | нет (лёгкий компонент только с артефактом; без валидации `spdx`) | нет |
@@ -49,82 +48,8 @@
 | `security.secrets` | `security` (необязательный, явное подключение) | нет (только проверка) | `security.secrets` -> `dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`, только `full`) | нет (существующий хук `secret-scan` остаётся единственным хуком секретов) |
 | `security.vulnerabilities` | `security` (необязательный, явное подключение) | нет (только проверка) | `security.vulnerabilities` -> `dev:check-security-vulnerabilities` (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`, только `full`) | нет (только `full`, без хука) |
 
-Пресет `core` включает два лицензионных компонента по умолчанию: `core.license` — лёгкий компонент только с
-артефактом, рендерящий MIT `LICENSE` из шаблона `packs/licenses/LICENSE.tmpl` с универсальными значениями
-`@@CONFIG:<path>@@` для `[license] copyright_holder` и `copyright_year` (поле `spdx` не требуется и не валидируется),
-а `core.license-policy` запускает справочный аудит офлайн. Core не проверяет лицензии и не содержит
-вычислителя. Пакет поставляет `license_policy.py` и `LICENSE.tmpl`. Отчёт запускается только в `pre-push` и
-`full`, вне `fast` и `pre-commit`. Исключите `core.license`, чтобы сохранить лицензию проекта.
-Исключите `core.license-policy`, чтобы убрать его задачу и сопоставление в гейтах. Ограничения охвата
-см. в [справочнике по аудиту](license-policy.md).
-
-Legacy-профиль Node имеет ровно два компонента: `node.oxlint` и `node.oxfmt`. `oxfmt` — обязательный форматтер;
-никаких дополнительных компонентов форматтера, шаблонов, проверок, хуков или канонических пинов для `node` не
-поставляется. Пресет Python — это набор `python.ruff`, `python.ty`, `python.uv` и `python.pytest`; проверка типов —
-`python.ty` с `ty.toml` для Python 3.12 и исключением `.devbase`, `python.uv` запускает `uv lock --check` с хуком на
-индексируемых файлах, а `python.pytest` запускает `uv run pytest` в `pre-push`/`full` без хука. Пресет Rust — это
-набор `rust.rustfmt`, `rust.clippy`, `rust.nextest` и `rust.deny`; `deny.toml` ограничен `[bans]` и `[sources]`, а
-`core.license-policy` отдельно формирует справочный отчёт без блокировки тестов.
-
-Необязательный профиль `typescript` — это набор `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` и
-`typescript.vitest` на Node LTS `26.15.1` с npm и `package-lock.json` как закреплённым runtime по умолчанию.
-Предпочтительные зависимости — один стек Oxc плюс `tsc --noEmit` и Vitest. Bun необязателен и устанавливается только
-пользователем, не закрепляется и несёт оговорку `NOASSERTION`/статически слинкованные LGPL вне permissive allow-tier;
-`bun.lock`, `bun.lockb` и `package.json` без lock-файла вызывают предупреждения аудита. Поскольку
-`node.oxlint`/`node.oxfmt` и `typescript.oxlint`/`typescript.oxfmt` материализуют одни и те же назначения
-`.oxlintrc.json`/`.oxfmtrc.json`, выбор конфликтующих компонентов (включая `node` вместе с `typescript`) падает
-fail-closed до записи с ошибкой, называющей назначение и компоненты; разрешите это выбором одного профиля или
-исключением конфликтующего компонента. Необязательный профиль `go` — это набор `go.fmt`, `go.vet`,
-`go.staticcheck` и `go.govulncheck`, предпочитает стандартную библиотеку Go и пакет `flag`, закрепляет
-`go = "1.27.5"`, `staticcheck = "2026.2.2"` и `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` и запускает
-`govulncheck ./...` только в `full` с документированной оговоркой о базе уязвимостей/сети. Необязательный профиль `ci` —
-это набор `ci.actionlint`, `ci.zizmor` и `ci.github`; обе CI-проверки обязательны для выбранных компонентов в
-`fast`/`full`, сопоставляются в `[profile_checks]` как `ci.actionlint`/`ci.zizmor`, закрепляют `actionlint` `1.7.12` и
-`zizmor` `1.33.1` с явными backend aqua и лицензиями MIT и материализуют управляемые переиспользуемые workflow плюс
-setup action с закреплённым base source только при выборе `ci.github`. `ghalint` — только необязательная рекомендация
-без пина, компонента, задачи, хука или задания workflow. Полные проверки, пины,
-backend, лицензии и хуки по стекам см. в [Стековых профилях и предпочтительных зависимостях](stacks.md) и
-[Справочнике CI](ci.md) для сопоставления workflow, границы вызывателя, настройки base source, границ security/docs-site
-и политики релизов.
-
-Необязательный профиль `security` — аддитивный пресет с явным подключением над компонентами только с проверками
-`security.secrets` и `security.vulnerabilities`; один только `core` никогда его не выбирает. Оба компонента не
-материализуют управляемых артефактов или хуков, создают только задачи `dev:check-security-secrets` и
-`dev:check-security-vulnerabilities` в `full` (не в `fast`/`pre-push`) и сопоставляются в `[profile_checks]` по ключам
-`security.secrets` и `security.vulnerabilities`. Они переиспользуют существующие пины `gitleaks = "8.30.1"` и
-`trivy = "0.77.0"` без нового пина, сохраняют существующий staged-хук `secret-scan` в `core.prek` единственным
-хуком секретов, требуют отдельно подготовленный офлайн-кэш Trivy и оставляют `packs/licenses/` и `core.license-policy`
-независимыми от проверок безопасности. См. [Профиль безопасности и проверки](security.md).
-
-## Обязательные runtime-компоненты
-
-`core.sync` и `core.taskfile` нельзя исключить. Неизвестные компоненты и исключение обязательных валят `sync` и `check`
-до записи любого файла. `exclude_components` удаляет необязательные компоненты из итогового выбора; например
-`exclude_components = ["core.license"]` сохраняет существующий неуправляемый `LICENSE` без настройки `[license]`.
-
-## Контракты проверок
-
-Общий Taskfile находит проверку по имени в выбранном каталоге. Простые команды запускаются
-напрямую. Если нужен синтаксис оболочки, Task получает только выбранную команду.
-Генерировать отдельный Taskfile со списком проверок не требуется.
-
-Каждый `stacks/<profile>/checks.toml` объявляет исполняемые контракты с полями `id`, `component`, `tool`,
-`description`, `command`, `tiers` и необязательным булевым `strict_tiers`. При запуске доступны только выбранные
-проверки `dev:check-<profile>-<id>`. Проверка с `strict_tiers = true` при явной валидации гейтов требует, чтобы
-сопоставленная задача и отдельно запланированная собственная сгенерированная задача входили во все объявленные
-уровни и не входили в необъявленные; остальные явные массивы сохраняют независимые уровни, порядок и повторы.
-`core.license-policy` включает `strict_tiers` для `pre-push`/`full`.
-Каждая обязательная проверка выбранного компонента должна быть
-сопоставлена в `[profile_checks]` в `.devbase/gates.toml` с задачей, входящей в `full`; ключи проверок имеют вид
-`<profile>.<check_id>`. Проверка `core.license-policy` — проверка `pre-push`/`full`, и её нельзя помещать в `fast` или
-commit-хук. Новые проверки стеков следуют тому же правилу выбранных компонентов: `python.pytest`, `typescript.vitest`,
-`rust.nextest` и `rust.deny` работают в `pre-push`/`full` без хуков, `go.govulncheck` — только в `full` без хука и без
-`pre-push`, а каждая проверка выбранного компонента должна быть сопоставлена в `full`; выбранные проверки
-`ci.actionlint`/`ci.zizmor` сопоставляются с `dev:check-ci-actionlint`/`dev:check-ci-zizmor` в `fast`/`full` с
-обязательными инструментами, которые нельзя исключить. Выбранные security-проверки сопоставляются как
-`"security.secrets" = "dev:check-security-secrets"` и
-`"security.vulnerabilities" = "dev:check-security-vulnerabilities"` только в `full` без хуков; исключение
-security-компонента удаляет только его собственную задачу и требование гейта, сохраняя выбранный
-`core.license-policy`. См.
-[Стековые профили и предпочтительные зависимости](stacks.md), [Профиль безопасности и проверки](security.md),
-[Справочник CI](ci.md), [Конфигурацию](config.md), [Гейты](gates.md) и [CLI](cli.md).
+Каталог `scripts/devbase.py` связывает шаблоны с путями. Проверки описаны в
+`stacks/<profile>/checks.toml`, локальные хуки в `templates/hooks/`, версии инструментов в
+`core/tools.toml`. См. [стековые профили](stacks.md) перед совмещением компонентов Node и TypeScript
+с одинаковыми целевыми файлами. Изучите [параметры лицензии](license-policy.md) до подключения
+`core.license`. Правообладатель и год нужны только шаблону MIT. Аудит работает независимо.

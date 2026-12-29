@@ -2,13 +2,10 @@
 
 **Language:** English | [Русский](../../ru/reference/components.md)
 
-Components are the first-class attachable units. Profiles (`core`, `docs`, `shell`, `python`, `rust`, `node`,
-`typescript`, `go`, `ci`, `security`) are additive presets over their profile's components; `core` always applies. A
-profile preset
-remains
-equivalent to selecting all of its components. Only selected components materialize files, generate
-`dev:check-<profile>-<id>` tasks and expand per-component prek jobs. The foundation catalog is centralized: profiles
-and components are defined by the engine and the profile check/template files under `stacks/<profile>/`.
+The root [Taskfile](config.md) selects additive presets and individual components.
+`core` is implicit. `core.sync` and `core.taskfile` are mandatory. Exclude `core.gates` for
+independent checks. All tier placements below apply when using the [native tiers](gates.md).
+The project owns delivered files. Removing a selection leaves its existing files and hooks intact.
 
 ## Component catalog
 
@@ -16,6 +13,7 @@ and components are defined by the engine and the profile check/template files un
 | --- | --- | --- | --- | --- |
 | `core.sync` | `core` (mandatory runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | none |
 | `core.taskfile` | `core` (mandatory runtime) | — | none (`dev:sync`, `dev:check`, `dev:measure` facade) | none |
+| `core.gates` | `core` | — | Native tier validation and measurement | none |
 | `core.prek` | `core` | — | `core.prek-validate` -> `dev:check-core-prek-validate` | core jobs |
 | `core.editorconfig` | `core` | `.editorconfig` | none | none |
 | `core.license` | `core` | `LICENSE` (MIT) | none (light artifact-only component; no `spdx` validation) | none |
@@ -50,70 +48,8 @@ and components are defined by the engine and the profile check/template files un
 | `security.secrets` | `security` (optional, opt-in) | none (check-only) | `security.secrets` -> `dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`, `full` only) | none (existing `secret-scan` hook stays the only secret hook) |
 | `security.vulnerabilities` | `security` (optional, opt-in) | none (check-only) | `security.vulnerabilities` -> `dev:check-security-vulnerabilities` (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`, `full` only) | none (full-only, no hook) |
 
-The `core` preset includes the two license components by default: `core.license` is a light artifact-only component
-rendering the MIT `LICENSE` from the `packs/licenses/LICENSE.tmpl` template with generic `@@CONFIG:<path>@@` values for
-`[license] copyright_holder` and `copyright_year` (no `spdx` field is required or validated), and `core.license-policy`
-runs the offline advisory audit. Core has no license validation or bundled evaluator. The pack supplies
-`license_policy.py` and `LICENSE.tmpl`. The report runs only in `pre-push` and `full`, outside `fast` and
-`pre-commit`. Exclude `core.license` to keep a project-owned license. Exclude `core.license-policy` to remove its
-task and gate mapping. See the [audit reference](license-policy.md) for coverage limits.
-
-The legacy Node profile has exactly two components: `node.oxlint` and `node.oxfmt`. `oxfmt` is the required formatter;
-no additional formatter component, template, check, hook or canonical pin is shipped for `node`. The Python preset is
-the set of `python.ruff`, `python.ty`, `python.uv` and `python.pytest`; its type check is `python.ty` using `ty.toml`
-with Python 3.12 and `.devbase` exclusion, `python.uv` runs `uv lock --check` with a staged-file hook, and
-`python.pytest` runs `uv run pytest` in `pre-push`/`full` without a hook. The Rust preset is the set of `rust.rustfmt`,
-`rust.clippy`, `rust.nextest` and `rust.deny`; `deny.toml` is limited to `[bans]` and `[sources]`, and
-`core.license-policy` reports license evidence independently without blocking tests.
-
-The optional `typescript` profile is the set of `typescript.oxlint`, `typescript.oxfmt`, `typescript.tsc` and
-`typescript.vitest` on Node LTS `26.15.1` with npm and `package-lock.json` as the pinned default runtime. Preferred
-dependencies are one Oxc stack plus `tsc --noEmit` and Vitest. Bun is optional and user-installed only, is not pinned,
-and carries a `NOASSERTION`/statically linked LGPL license caveat outside the permissive allow tier; `bun.lock`,
-`bun.lockb` and lockfile-less `package.json` generate audit warnings. Because `node.oxlint`/`node.oxfmt` and
-`typescript.oxlint`/`typescript.oxfmt` materialize the same `.oxlintrc.json`/`.oxfmtrc.json` destinations, selecting
-colliding components (including `node` with `typescript`) fails closed before writes with an error naming destination
-and components; resolve it by selecting one profile or excluding a conflicting component. The optional `go` profile is
-the set of `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`, prefers the Go standard library and `flag` CLI
-package, pins `go = "1.27.5"`, `staticcheck = "2026.2.2"` and
-`"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"`, and runs `govulncheck ./...` in `full` only with the documented
-vulnerability-database/network caveat. See [Stack profiles and preferred dependencies](stacks.md) for the full
-per-stack checks, pins, backends, licenses and hooks.
-
-The optional `security` profile is the additive, opt-in preset over the check-only components `security.secrets` and
-`security.vulnerabilities`; `core` alone never selects it. Both components materialize no managed artifacts or hooks,
-generate only `dev:check-security-secrets` and `dev:check-security-vulnerabilities` in `full` (not `fast`/`pre-push`) and
-map under `[profile_checks]` with keys `security.secrets` and `security.vulnerabilities`. They reuse the existing
-`gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins with no new pin, keep the existing `core.prek` staged `secret-scan`
-hook as the only secret hook, require a separately provisioned offline Trivy cache, and leave `packs/licenses/` and
-`core.license-policy` separate. See [Security profile and checks](security.md).
-
-## Mandatory runtime components
-
-`core.sync` and `core.taskfile` cannot be excluded. Unknown components and mandatory exclusions fail `sync` and `check`
-before writing any file. `exclude_components` removes non-mandatory components from the effective selection; for
-example `exclude_components = ["core.license"]` keeps an existing unmanaged `LICENSE` without configuring `[license]`.
-
-## Check contracts
-
-The shared Task include resolves a check by name from the selected catalog. It runs literal
-commands directly and passes only the selected command to Task when shell syntax is needed.
-Consumers do not need a generated Taskfile of check definitions.
-
-Each `stacks/<profile>/checks.toml` declares executable contracts with fields `id`, `component`, `tool`, `description`,
-`command`, `tiers` and optional boolean `strict_tiers`. The runtime resolves selected checks as
-`dev:check-<profile>-<id>`. A check with `strict_tiers = true` must place its mapped task and any separately scheduled
-own generated task in every declared tier and outside undeclared tiers during explicit gate validation; other explicit
-arrays keep independent tiers, order and repetition. `core.license-policy` sets `strict_tiers` for `pre-push`/`full`.
-Every required selected component check must be mapped under `[profile_checks]` in
-`.devbase/gates.toml` to a task that appears in `full`; check keys keep the form `<profile>.<check_id>`. The
-`core.license-policy` check is a `pre-push`/`full` check and must not be placed in `fast` or a commit hook. New
-stack checks follow the same selected-component rule: `python.pytest`, `typescript.vitest`, `rust.nextest` and
-`rust.deny` run in `pre-push`/`full` without hooks, `go.govulncheck` runs in `full` only without a hook or `pre-push`
-entry, and every selected component check must map in `full`; selected `ci.actionlint`/`ci.zizmor` checks map to
-`dev:check-ci-actionlint`/`dev:check-ci-zizmor` in `fast`/`full` with required tools that cannot be excluded. Selected
-security checks map `"security.secrets" = "dev:check-security-secrets"` and
-`"security.vulnerabilities" = "dev:check-security-vulnerabilities"` in `full` only without hooks; excluding a security
-component removes only its own task and gate requirement while preserving selected `core.license-policy`. See
-[Stack profiles and preferred dependencies](stacks.md), [Security profile and checks](security.md), [CI reference](ci.md),
-[Configuration](config.md), [Gates](gates.md) and [CLI](cli.md).
+The catalog in `scripts/devbase.py` binds templates to destinations. Check definitions live in
+`stacks/<profile>/checks.toml`, local jobs in `templates/hooks/` and canonical pins in
+`core/tools.toml`. Use [stack guidance](stacks.md) before combining Node and TypeScript components
+that target the same file. Review [license inputs](license-policy.md) before selecting `core.license`.
+Only the MIT template needs holder and year. The audit is independent of that choice.

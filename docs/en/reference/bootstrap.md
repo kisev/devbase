@@ -72,43 +72,22 @@ parent directories and never deletes project files.
 
 `templates/bootstrap/_common/` provides the shared project-owned skeleton rendered into every template.
 
-### `.devbase/config.toml`
-
-- Selects profiles `["core", "ci"]` plus the stack profile.
-- Omits `source` for remote adoption. No local DevBase checkout is required.
-- Records `[license] copyright_holder` and `copyright_year` without requiring or validating a `spdx` field.
-- Omits retired policy lists and exceptions.
-- Keeps `[overrides]` generic.
-
-### `.devbase/gates.toml`
-
-Mappings:
-
-- `core.sync-check` to `devbase-check`;
-- `core.prek-validate` to `prek-validate`;
-- `core.license-policy` to `dev:check-core-license-policy`;
-- `ci.actionlint` to `dev:check-ci-actionlint`;
-- `ci.zizmor` to `dev:check-ci-zizmor`.
-
-Tiers:
-
-- `test` stays in `required`/`pre-push`/`full`.
-- The license policy task stays only in `required`/`pre-push`/`full` and never appears in `fast`.
-- Both CI checks stay in `required`/`fast`/`pre-push`/`full`.
-- Every mapped check appears in `full`.
-
 ### `taskfile.yml`
 
-- Includes `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
-- Provides matching `fast`, `pre-push` and `full` wrappers.
-- Keeps `full` as the mandatory merge gate.
+Render from a clean, reviewed Git checkout. The renderer takes `@@DEVBASE_COMMIT@@` from HEAD
+and checks that `@@DEVBASE_TASKFILE_SHA256@@` matches the committed `remote/taskfile.yml`.
+It emits a flattened include using the exact raw GitHub URL and a local CI override.
+The root Taskfile holds `DEVBASE_PROFILES`, additions, exclusions, overrides, and
+`DEVBASE_LICENSE` holder and year. See [configuration](config.md).
 
-Run `task dev:setup` on a fresh project. The default ref is `main`. Release tags become normal after a release. A full
-commit SHA is optional.
+The default starter selects core and CI. Every selected check belongs to `full`. The native
+`fast` task includes both CI checks. The advisory report runs only in `pre-push` and `full`.
+Initialize Git, prepare the tools and run `task dev:setup`. Setup preserves current settings.
+Use [explicit refresh](cli.md) and Git to update defaults.
 
 ### `.pre-commit-config.yaml`
 
-- First sync creates this project-owned file with selected offline jobs for prek.
+- Rendering creates this project-owned file with selected offline jobs for prek.
 - Only `task dev:setup` installs hooks. Review existing scripts before setup.
 - CI uses `DEVBASE_TASKFILE` for the local include and installs no hooks.
 - Commit jobs are deterministic, file-scoped and free of generative review.
@@ -157,7 +136,7 @@ Conventional Commits 1.0.0 rule and changelog maintenance guidance.
 
 ### Stack template overrides
 
-Stack templates override `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml` and `mise.toml`.
+Stack templates override `taskfile.yml` and `mise.toml`.
 
 They select their profiles and add stack checks in their declared tiers. They keep selected core mappings and, where
 selected, ci mappings. They also keep mandatory CI checks, license-policy placement and the mandatory `full` gate.
@@ -255,7 +234,7 @@ Every template preserves selected `core` and `ci` mappings, mandatory CI checks,
 
 ### Python
 
-The Python starter selects `profiles = ["core", "ci", "python"]` including `python.pytest`.
+The Python starter selects `DEVBASE_PROFILES: ["core", "ci", "python"]` including `python.pytest`.
 The `argparse` CLI in `src/app/` runs with the standard library alone.
 The project owns `pyproject.toml` and `uv.lock`. The development group includes pytest 9.2.0 and
 pytest-xdist 3.9.0. Mise pins `ruff = "0.17.8"`, `ty = "1.5.0"` and `uv = "0.14.0"`.
@@ -264,11 +243,11 @@ Run `uv sync --locked` before the first check. All three tiers include `python.r
 `python.ruff-format`, `python.ty` and `python.uv-lock`. The `pre-push` and `full` tiers also run the suite once
 each. The `task test` shortcut calls `dev:check-python-pytest` to run the two greeting tests under `tests/` in
 parallel offline. Debug with `uv run --locked --offline pytest -n 0`.
-Existing projects can still exclude pytest through `exclude_components`.
+Existing projects can still exclude pytest through `DEVBASE_EXCLUDE_COMPONENTS`.
 
 ### TypeScript
 
-`typescript` selects `profiles = ["core", "ci", "typescript"]`.
+`typescript` selects `DEVBASE_PROFILES: ["core", "ci", "typescript"]`.
 
 Node LTS `26.15.1` with `npm` is the pinned default runtime and package manager. `package.json` declares:
 
@@ -295,7 +274,7 @@ Use `npm install` to generate `package-lock.json` for npm inventory.
 
 ### Rust
 
-`rust` selects `profiles = ["core", "ci", "rust"]`.
+`rust` selects `DEVBASE_PROFILES: ["core", "ci", "rust"]`.
 
 It provides:
 
@@ -319,7 +298,7 @@ the local cache for offline Cargo commands. License coverage can still be incomp
 
 ### Go
 
-`go` selects `profiles = ["core", "ci", "go"]`.
+`go` selects `DEVBASE_PROFILES: ["core", "ci", "go"]`.
 
 It provides:
 
@@ -359,8 +338,8 @@ core rules.
 
 #### Configuration and CI
 
-`tauri-rust-gui` selects `profiles = ["core", "ci", "rust", "typescript"]` without adding a new profile, component,
-catalog entry, check or hook. It overrides `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml` and
+`tauri-rust-gui` selects `DEVBASE_PROFILES: ["core", "ci", "rust", "typescript"]` without adding a new profile, component,
+catalog entry, check or hook. It overrides `taskfile.yml` and
 `mise.toml`.
 
 The selected `ci` profile comes from `ci-pack`. It contributes:
@@ -375,7 +354,7 @@ and `devbase-full.yml` workflows. Sync never writes it.
 The rendered `mise.toml` mirrors canonical core, ci, Rust and TypeScript pins plus
 `"npm:@tauri-apps/cli" = "2.13.1"`.
 
-`[license]` carries only `copyright_holder` and `copyright_year`, without requiring or validating a `spdx` field.
+`DEVBASE_LICENSE.map` carries only `copyright_holder` and `copyright_year`, without requiring or validating a `spdx` field.
 Overrides configure `oxlint`/`oxfmt` paths. The template omits retired license policy settings.
 
 #### Frontend
@@ -457,7 +436,7 @@ Signing keys stay outside the repository:
 
 #### Gates
 
-`.devbase/gates.toml` maps every selected component check under `[profile_checks]` into `full`:
+The root Taskfile includes these selected checks in `full`.
 
 - `core.sync-check`;
 - `core.prek-validate`;

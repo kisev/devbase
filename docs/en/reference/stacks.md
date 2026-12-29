@@ -8,18 +8,16 @@ available. `core` always applies, and only selected components materialize artif
 `dev:check-<profile>-<id>` tasks and per-component prek jobs. See [Components](components.md) for the full catalog
 and [Gates](gates.md) for tier rules.
 
-## Selecting expanded stack components
+## Selecting stack components
 
-Selecting a stack preset is equivalent to selecting all of its components explicitly. Individual components can be
-attached with `components` or removed with `exclude_components`; unselected components produce no artifacts, tasks or
-hooks:
+The root [Taskfile](config.md) selects profiles and individual components. A preset selects all
+its components before exclusions. Checks work directly. Tier placements on this page apply only
+when using `core.gates`. This fragment omits Vitest.
 
-```toml
-[devbase]
-profiles = ["core", "typescript"]
-components = []
-exclude_components = ["typescript.vitest"]
-extensions = []
+```yaml
+vars:
+  DEVBASE_PROFILES: [core, typescript]
+  DEVBASE_EXCLUDE_COMPONENTS: [typescript.vitest]
 ```
 
 ## Staged inputs
@@ -35,40 +33,28 @@ interruption. DevBase adds no snapshot or recovery layer. Tree checks read worki
 
 ## Keep your Tombi rules
 
-Use a DevBase revision that supports `project_owned_configs`. Commit a regular `tombi.toml` at the project
-root. Merge these settings into `.devbase/config.toml`, keeping your other selections:
+With `docs.tombi` selected, use `project_owned_configs` to keep a regular root `tombi.toml`
+out of explicit refreshes. This is the only supported path. Missing or linked files fail.
+Both offline checks and staged jobs use the project rules. Remove the option to restore
+normal Git-protected refresh. Merge this selection into the Taskfile.
 
-```toml
-[devbase]
-profiles = ["core"]
-components = ["docs.tombi"]
-exclude_components = ["core.license"]
-
-[overrides]
-project_owned_configs = ["tombi.toml"]
+```yaml
+vars:
+  DEVBASE_COMPONENTS: [docs.tombi]
+  DEVBASE_OVERRIDES:
+    map:
+      project_owned_configs: [tombi.toml]
 ```
-
-This example keeps an existing license. Run `task dev:setup` for initial adoption. In an existing gates file,
-map both `docs.tombi-lint` and `docs.tombi-format` to `dev:check-docs-tombi-lint` and
-`dev:check-docs-tombi-format` respectively and include both tasks in `fast` and `full`.
-
-If DevBase already manages the file, `task dev:sync` reports `RELEASE tombi.toml` and drops its manifest
-entry without touching the file. Remove any obsolete managed header yourself. Run `task dev:check` and repeat
-sync to confirm `No changes`. A missing file, symlink or directory fails validation. Removing the option restores
-management on sync. Review any conflict with the template before replacing your rules.
-
-Only `tombi.toml` is supported. Both offline tasks and staged jobs use Tombi's own rules. Set exclusions directly
-in the file, including those for managed files. `overrides.paths.tombi` only affects the managed template.
 
 ### Separate lint and format exclusions
 
 Both checks remain required. In the project-owned `tombi.toml`, use native `[[overrides]]` to turn off
 one check for matching files. This example keeps lint on vendored Python manifests, checks only formatting
-on `root.toml` and excludes Cargo manifests and `.devbase` from both:
+on `root.toml` and excludes Cargo manifests from both:
 
 ```toml
 [files]
-exclude = [".devbase/**", "**/Cargo.toml"]
+exclude = ["**/Cargo.toml"]
 
 [lint.rules]
 key-empty = "error"
@@ -89,18 +75,16 @@ Neither check rewrites files.
 
 ### Check tool.uv with a pinned schema
 
-Ordinary `tombi lint --offline` can warn about a missing external schema and still succeed.
-To catch a string such as `package = "invalid"` under `[tool.uv]` even on a fresh machine,
-select `docs.tombi` and add exact paths to the existing `[overrides]` in `.devbase/config.toml`:
+To check `tool.uv` even when an external schema is missing, select `docs.tombi` and supply
+exact project-relative paths. Only existing regular files named `pyproject.toml` are supported.
+Omit the list or use `[]` to disable the extra pass.
 
-```toml
-[overrides]
-tombi_uv = ["pyproject.toml", "vendor/with space/pyproject.toml"]
+```yaml
+vars:
+  DEVBASE_OVERRIDES:
+    map:
+      tombi_uv: [pyproject.toml, 'vendor/with space/pyproject.toml']
 ```
-
-List only existing regular files relative to the project root. Duplicates, globs, aliases,
-symlinks and missing working copies fail. Run `task dev:sync` after changing the list.
-Omit it or use `[]` for the default behavior with no additional invocation.
 
 `task --offline dev:check-docs-tombi-lint` runs ordinary lint first. After success, one
 additional `tombi lint --offline --no-cache --error-on-warnings` checks private copies at
@@ -119,39 +103,26 @@ Ruff or Mypy, still depend on their availability to ordinary Tombi.
 
 ## Shell formatting
 
-Select `shell.shfmt` independently to keep project indentation without adding ShellCheck. For a new consumer
-with its own `.editorconfig`, use:
+With an existing `.editorconfig`, the following Taskfile fragment keeps project indentation.
+Combine it with the [reviewed include and other inputs](config.md).
 
-```toml
-[devbase]
-profiles = ["core"]
-components = ["shell.shfmt"]
-exclude_components = ["core.editorconfig"]
-
-[overrides]
-exclude = ["**/generated/*.sh"]
-
-[overrides.paths]
-shfmt = ["vendor/**"]
+```yaml
+vars:
+  DEVBASE_COMPONENTS: [shell.shfmt]
+  DEVBASE_EXCLUDE_COMPONENTS: [core.editorconfig]
+  DEVBASE_OVERRIDES:
+    map:
+      exclude: ['**/generated/*.sh']
+      paths:
+        shfmt: ['vendor/**']
 ```
 
-`task dev:check-shell-shfmt` checks the working copies of tracked regular `.sh` files in `fast` and `full`.
-Use `git add` to include new scripts. Untracked dependencies, symlinks and scripts under `.agents`, `.git`
-or `.devbase` are skipped. The pre-commit job passes matching staged paths directly to shfmt in check mode.
-Both modes use project EditorConfig settings and leave files unchanged.
-
-Global and shfmt exclusions add up. Match paths from the project root, case sensitively. `*`, `?` and character
-classes match within one segment. `**` matches zero or more segments. To restrict a check further, pass literal
-project-relative paths after `--`. Absolute paths and `..` are invalid.
-
-Task supplies `DEVBASE_RUNTIME` to the check. Internal CLI examples:
-
-```text
-python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt -- "tools/build app.sh"
-```
-
-Review the hook's `exclude` regex after changing path rules. Sync may remove a previously managed
-`.editorconfig` if its component is excluded. Save any settings you want to keep before changing ownership.
+`task --offline dev:check-shell-shfmt` reads tracked regular `.sh` working copies once.
+It skips symlinks, untracked dependencies, `.git` and `.agents`. Global and shfmt patterns
+combine. Match paths from the project root, case sensitively. `*`, `?` and character classes
+match within one segment. `**` matches zero or more segments. Explicit paths can only narrow
+the selection. Review the hook's `exclude` regex after changing path rules. The staged job
+passes matching files to shfmt directly. Both checks use EditorConfig without writes.
 
 ## Python: uv, ruff, ty and pytest
 
@@ -207,7 +178,7 @@ The legacy `node` profile (`node.oxlint`, `node.oxfmt`) is preserved unchanged. 
 materialize `.oxlintrc.json` and `.oxfmtrc.json`; selecting `node` with `typescript`, `node.oxlint` with
 `typescript.oxlint`, or `node.oxfmt` with `typescript.oxfmt` fails closed before any write with an error naming the
 colliding destination and components. Resolve the collision by selecting one profile or excluding the conflicting
-component with `exclude_components`; non-conflicting combinations remain valid.
+component with `DEVBASE_EXCLUDE_COMPONENTS`; non-conflicting combinations remain valid.
 
 ## Rust: rustfmt, clippy, cargo-nextest and cargo-deny bans/sources
 

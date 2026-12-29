@@ -2,6 +2,45 @@
 
 **Language:** English | [Русский](../../ru/reference/baseline.md)
 
+## Native project settings on 2026-12-29
+
+Development runs for `allow-project-config-edits` on top of `89e9605`, before this record.
+Linux, mise, Python 3.15.3 and Task 3.55.0. No new tool pins. The earlier clean-install and
+binary-start records below still apply. The historical commands describe their original revisions.
+
+| Command | Exit | Seconds |
+| --- | --- | --- |
+| `task dev:sync -- --dry-run` | 0 | 0.400 |
+| `task --offline dev:check` | 0 | 0.311 |
+| `task --offline dev:gates` | 0 | 0.347 |
+| `actionlint -no-color -shellcheck= -pyflakes=` | 0 | 0.006 |
+| `zizmor --offline --format plain --no-progress --color never .github/workflows` | 0 | 0.322 |
+| `prek validate-config .pre-commit-config.yaml` | 0 | 0.007 |
+| `openspec validate --all` | 0 | 0.468 |
+| `task fast` | 201, 0 | 9.36, 13.57 |
+| `task pre-push` | 201, 0 | 13.14, 54.29 |
+| `task --offline --silent dev:measure` | 0 | 65.21 |
+| `task full` | 0 | 53.34 |
+
+The first fast run stopped on Markdown formatting. Ruff caught a nested condition on the first
+pre-push run. Neither failure counted as evidence. Earlier fixture failures covered the renamed
+checkout, scanner environment, alternate Git index, hook installation, missing tier tasks,
+retired state and stale documentation. The first combined suite failed three documentation
+assertions (exit 1, 31.24 s). All passed after fixes. The successful pre-push and full runs
+each ran 395 tests once, without skips (31.81 and 32.01 s), then validated 19 OpenSpec items.
+Both included native CI checks, rendered workflow lint, hook, security, docs-site and release tests.
+Measurement executed 13 fast calls and 16 pre-push calls, reporting the identical full sequence
+as reused. Tombi warned about missing offline schemas. License coverage remained incomplete and advisory.
+GitHub Actions steps ran locally with temporary Git remotes.
+
+Independent review found skipped tasks, misleading measurements, invalid Tombi inputs,
+rejected Oxc comments, Taskfile spelling mismatches and missing hook settings at render time.
+Retests passed after correction. At the next authorized specification sync, reconcile the stale
+Lefthook wording in the `remote-includes` Purpose with the single reviewed Task include and native
+prek hooks. Preserve archived text. The execution report records advisory Verify and final acceptance.
+
+## Historical records
+
 Recorded on 2026-12-21 for the current DevBase tree. The foundation changes
 (`openspec/changes/archive/2026-12-19-devbase-foundation`, `openspec/changes/archive/2026-12-19-license-policy` and
 `openspec/changes/archive/2026-12-19-base-source`) and the nine optional-pack changes (`stack-expansion`, `ci-pack`,

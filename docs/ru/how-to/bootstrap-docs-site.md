@@ -1,21 +1,10 @@
-# Подготовка сайта документации
+# Создание сайта документации
 
 **Язык:** [English](../../en/how-to/bootstrap-docs-site.md) | Русский
 
-Шаблон начальной загрузки `docs-site` рендерит статический двуязычный сайт документации VitePress с общим скелетом
-DevBase.
-
-Он выбирает профили `core`, `docs` и `ci` и составляет правила `AGENTS.md`. Рендеринг работает офлайн. Сгенерированный
-проект использует удалённые include из GitHub, а `task dev:setup` временно получает выбранный ref без локальной копии
-DevBase.
-
-Сайт использует Node LTS `26.15.1` с `npm` и VitePress `1.6.4`.
-
-## Рендеринг шаблона
-
-Из локальной копии DevBase отрендерите шаблон в новый каталог проекта. Рендерер подставляет поддерживаемые
-плейсхолдеры (`@@PROJECT_NAME@@`, `@@COPYRIGHT_HOLDER@@`, `@@COPYRIGHT_YEAR@@` и устаревший вход `@@DEVBASE_SOURCE@@`).
-Он удаляет суффиксы `.tmpl` и никогда не перезаписывает существующие файлы без `--force`:
+Шаблон `docs-site` выбирает `core`, `docs` и `ci` в корневом Taskfile и создаёт
+двуязычный сайт на VitePress 1.6.4. Используйте чистую проверенную копию DevBase на публичном
+коммите. Генератор работает офлайн. Проект сохраняет коммит и контрольную сумму include в Git.
 
 ```bash
 python3 scripts/bootstrap.py render docs-site \
@@ -25,54 +14,25 @@ python3 scripts/bootstrap.py render docs-site \
   --output ../example-docs
 ```
 
-Отрендеренный проект содержит:
-
-- проектные файлы скелета;
-- конфигурацию VitePress;
-- двуязычную документацию в `docs/en/` и `docs/ru/`;
-- составленный `AGENTS.md` с правилами core и docs-site.
-
-Сгенерированный `taskfile.yml` включает
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Запускайте `task dev:setup`
-без локальной копии DevBase. Первая синхронизация создаёт `.pre-commit-config.yaml` для prek.
-
-`package.json` закрепляет `vitepress` ровно `1.6.4` и фиксирует `package-lock.json` для `npm`.
-
-Bun не используется по умолчанию. Он остаётся необязательным и устанавливается только пользователем. Его метаданные —
-`NOASSERTION` со статически слинкованными компонентами LGPL. Аудит предупреждает об отсутствии поддержки
-`bun.lock` и `bun.lockb` без блокировки сборки.
-
-## Установка и проверка
-
-Запустите `task dev:setup`, чтобы временно получить выбранный ref DevBase и синхронизировать управляемые файлы. Ему
-не нужны локальная копия DevBase, символическая ссылка или путь `source`.
-
-Просмотрите и примените последующие sync, установите закреплённые зависимости через `npm ci` и запустите локальные
-проверки. Команды движка и хуки работают офлайн с локальной конфигурацией. `npm ci` ставит пакеты из реестра npm,
-после чего `npm run docs:build` работает офлайн:
+Проверьте проект, хуки, правообладателя и год. Активируйте mise и подготовьте закреплённые версии
+Node LTS 26.15.1 и зависимостей npm через поставляемый `package-lock.json`. Первичный запуск
+setup добавляет недостающие настройки и устанавливает prek без постоянной локальной копии DevBase.
 
 ```bash
 cd ../example-docs
-task dev:setup -- --target-commit <full-sha>
-task dev:sync -- --dry-run
-task dev:sync
+git init
+mise install
+task dev:setup
 npm ci
-task dev:check
-task fast
+task --offline dev:check
+task --offline fast
+task --offline full
 ```
 
-`task dev:sync` материализует управляемые docs-проверки, license pack и GitHub Actions workflows профиля `ci` из
-выбранного ref DevBase, полученного временно.
-
-`task dev:check` проверяет управляемые файлы, отпечаток содержимого и гейты.
-
-`task fast` запускает проверку дрейфа DevBase (`task dev:check`), валидацию хуков, lint/format документации и проверки
-CI workflow.
-
-Перед merge выполните `task pre-push` и `task full`. `full` включает все выбранные проверки, статическую сборку `test`
-и `core.license-policy`.
-
-Пересоберите статический вывод в `docs/.vitepress/dist/` командой `npm run docs:build`.
+Уровень `fast` проверяет настройки, хуки, документацию и файлы CI.
+`pre-push` и `full` добавляют статическую сборку сайта и рекомендательный аудит лицензий.
+Перед [обновлением шаблонов](update-base.md) выполните предпросмотр `task dev:sync -- --dry-run`,
+а затем проверьте результат через Git.
 
 ## Редактирование двуязычных страниц
 
@@ -116,7 +76,7 @@ npm run docs:llms
 
 Сохраняйте проектный вызыватель `.github/workflows/docs.yml`. Он запускается при push в `main` и `workflow_dispatch`.
 Он вызывает управляемый переиспользуемый workflow `.github/workflows/devbase-docs-site.yml` из выбранного профиля `ci`
-(компонент `ci.github`). Не редактируйте управляемые workflow и действия вручную.
+(компонент `ci.github`). Изменения локальных сценариев и действий проверяйте через Git.
 
 Выдавайте минимальные разрешения:
 

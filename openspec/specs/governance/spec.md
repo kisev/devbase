@@ -62,14 +62,14 @@ before pinning. Separate tool selection criteria still apply. The advisory repor
 
 - **WHEN** a project adopts DevBase gate tiers, license policy or base-source provenance
 - **THEN** its OpenSpec change references the DevBase capabilities and records only project-specific mappings,
-  legacy license settings, coverage expectations and pinned `base_source` interactions
+  legacy license settings, coverage expectations and reviewed Taskfile source bindings
 
 #### Scenario: Project deviation is explicit
 
 - **WHEN** a project cannot follow a shared DevBase requirement, changes audit scope or needs a different base
   checkout policy
 - **THEN** its OpenSpec change names the deviation, the reason and the compensating local behavior, and no required
-  pre-adoption or selected component check is removed from `full`
+  pre-adoption or selected component check is silently removed from project verification or an adopted `full`
 
 #### Scenario: Toolchain additions require permissive evidence
 
@@ -80,7 +80,8 @@ before pinning. Separate tool selection criteria still apply. The advisory repor
 #### Scenario: License overrides and base provenance remain recorded deviations
 
 - **WHEN** a project migrates legacy license overrides or records base provenance pin/update deviations
-- **THEN** the deviation and reason are recorded in the project's OpenSpec change, public HTTPS no-token resolution stays
+- **THEN** the deviation and reason are recorded in the project's OpenSpec change, public HTTPS no-token
+  resolution stays
   the shared default, and existing project-specific checks remain visible for separate migration
 
 ### Requirement: Changes are verified against artifacts before archiving
@@ -125,44 +126,6 @@ to DevBase on supporting revisions after 0.3.0.
 - **WHEN** a correction is verified during iteration
 - **THEN** the author uses relevant focused checks and updates only the current change's verified task boxes
 - **AND** final acceptance still requires full evidence on the corrected candidate before closeout
-
-### Requirement: Synced projects expose their base provenance
-
-A project's manifest MUST carry `base_source` (`url`, `commit`), `base_fingerprint` and `base_revision`. `base_source`
-MUST use public HTTPS `https://github.com/kisev/devbase.git` without a token and an exact full 40/64-character commit
-SHA, never moving refs. Manifests use `schema_version = 3`; legacy versions require explicit sync, unknown versions MUST
-fail closed. `dev:check` reports `STALE_BASE` without writing; local `dev:sync` is the reviewed update; pinned CI sync
-MUST be a clean no-op.
-
-#### Scenario: Outdated base is visible before update
-
-- **WHEN** DevBase gains new base content and the project has not synced
-- **THEN** `dev:check` reports recorded and current fingerprints and does not rewrite project files
-
-#### Scenario: CI setup checks out the exact public commit
-
-- **WHEN** CI setup resolves `base_source`
-- **THEN** it uses public HTTPS `https://github.com/kisev/devbase.git` without a token, checks out the exact full
-  commit SHA into cache/temp, and passes `--devbase` to `dev:check`/`dev:sync`; no moving ref is checked out
-
-#### Scenario: Check reports mismatch, local sync updates and pinned CI fails closed
-
-- **WHEN** the checked-out base produces a different `base_fingerprint` than the manifest records
-- **THEN** `dev:check` exits non-zero naming recorded/current fingerprints and writes nothing; local explicit `dev:sync`
-  applies the reviewed update and writes new provenance/managed diff; pinned CI `dev:sync` exits non-zero before writes
-  and requires a clean no-op state via the explicit reviewed update flow
-
-#### Scenario: Legacy manifests are outdated and unknown versions fail closed
-
-- **WHEN** the manifest uses `schema_version = 1` or `2`, or an unknown/unsupported schema version
-- **THEN** `dev:check` reports outdated for legacy versions without writes and explicit local `dev:sync` upgrades to
-  version `3`; unknown/unsupported versions fail closed naming the manifest path and version with no writes
-
-#### Scenario: Local self-hosted DevBase remains offline
-
-- **WHEN** DevBase uses `source = "."` locally
-- **THEN** `base_source` resolves from the local checkout with exact commit and content fingerprint, no network fetch
-  occurs in hooks or engine commands, and an offline manifest-only check is rejected
 
 ### Requirement: Commits follow Conventional Commits 1.0.0
 
@@ -221,3 +184,21 @@ hook, check or tool.
 - **WHEN** hooks, tasks, CI configuration and tool pins are inspected after this change
 - **THEN** existing gates remain unchanged, no Conventional Commits hook, task, CI check or commitlint-style tool is
   added, and the rule remains a documented convention with commits still requiring explicit operator approval
+
+### Requirement: Source provenance in the root Taskfile
+
+For revisions supporting delivery without a manifest, a remote consumer MUST identify the public
+HTTPS DevBase repository, exact full Git commit and reviewed include checksum in the root
+Taskfile. The project MUST record updates and deviations through Git review. Historical pins keep
+their original provenance rules.
+
+#### Scenario: Review the base
+
+- **WHEN** a maintainer reviews a remote consumer checkout
+- **THEN** the Taskfile identifies `https://github.com/kisev/devbase.git` without a token and a full
+  40- or 64-character commit
+
+#### Scenario: Wrong source
+
+- **WHEN** the included bytes or supplied checkout differ from the approved pin
+- **THEN** verification refuses execution before writes and CI cannot advance the pin

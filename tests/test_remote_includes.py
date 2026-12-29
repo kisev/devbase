@@ -1,148 +1,22 @@
+"""Exercise the published include with Task, private Git transport and disposable projects."""
+
 import hashlib
 import http.server
 import json
 import os
 import shutil
 import subprocess
-import sys
-import tempfile
 import threading
-import tomllib
 from pathlib import Path
 
 import pytest
 
+from scripts import devbase
+
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "devbase.py"
-REMOTE_TASKFILE = ROOT / "remote" / "taskfile.yml"
-
-
-def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None):
-    merged_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    merged_env.update(
-        GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
-    )
-    merged_env.pop("DEVBASE_HOME", None)
-    for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        merged_env.pop(key, None)
-    if "--project" in args:
-        project = Path(args[args.index("--project") + 1])
-        merged_env["XDG_CACHE_HOME"] = str(project.parent / "cache")
-    if env:
-        merged_env.update(env)
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        cwd=str(cwd) if cwd else None,
-        capture_output=True,
-        text=True,
-        env=merged_env,
-        check=False,
-    )
-
-
-class TestRemoteIncludes:
-    def test_remote_taskfile_exposes_setup_and_component_tasks(self):
-        text = REMOTE_TASKFILE.read_text(encoding="utf-8")
-        for task in (
-            "dev:setup:",
-            "dev:sync:",
-            "dev:check:",
-            "dev:gates:",
-            "dev:measure:",
-            "dev:check-*:",
-        ):
-            assert task in text
-        assert "{{.TASKFILE | shellQuote}}" in text
-        assert "DEVBASE_REF" not in text
-        assert "DEVBASE_SOURCE" in text
-        assert text.count('git("fetch"') == 1
-        assert ".devbase/taskfile.yml" not in text
-        assert "--remote" in text
-        assert "{{.ROOT_DIR}}" in text
-        assert 'source = "../devbase"' not in text
-
-    def test_setup_creates_config_and_syncs_without_local_checkout(self):
-        with tempfile.TemporaryDirectory(prefix="devbase-remote-setup-") as raw:
-            project = Path(raw) / "project"
-            project.mkdir()
-            commit = subprocess.check_output(
-                ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
-            ).strip()
-            digest = hashlib.sha256((ROOT / "remote" / "taskfile.yml").read_bytes()).hexdigest()
-            proc = run_cli(
-                "setup",
-                "--project",
-                str(project),
-                "--devbase",
-                str(ROOT),
-                "--remote",
-                "--expected-commit",
-                commit,
-                "--expected-include-sha256",
-                digest,
-            )
-            assert proc.returncode == 0, proc.stdout + proc.stderr
-            config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
-            assert "source" not in config["devbase"]
-            assert config["devbase"]["profiles"] == ["core"]
-            manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            assert manifest["schema_version"] == 3
-            assert manifest["base_source"]["url"] == "https://github.com/kisev/devbase.git"
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "manifest.json",
-                "config.toml",
-                "gates.toml",
-            }
-            assert not (project / "devbase").exists()
-
-            check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            assert check.returncode == 0, check.stdout + check.stderr
-            assert "OK" in check.stdout
-
-            enabled = run_cli("component-enabled", "--project", str(project), "core.prek")
-            assert enabled.returncode == 0
-            disabled = run_cli("component-enabled", "--project", str(project), "docs.mdformat")
-            assert disabled.returncode == 1
-
-    def test_remote_check_recomputes_fingerprint(self):
-        with tempfile.TemporaryDirectory(prefix="devbase-remote-float-") as raw:
-            project = Path(raw) / "project"
-            project.mkdir()
-            commit = subprocess.check_output(
-                ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
-            ).strip()
-            digest = hashlib.sha256((ROOT / "remote" / "taskfile.yml").read_bytes()).hexdigest()
-            proc = run_cli(
-                "setup",
-                "--project",
-                str(project),
-                "--devbase",
-                str(ROOT),
-                "--remote",
-                "--expected-commit",
-                commit,
-                "--expected-include-sha256",
-                digest,
-            )
-            assert proc.returncode == 0, proc.stdout + proc.stderr
-            manifest_path = project / ".devbase/manifest.json"
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["base_fingerprint"] = "0" * 64
-            for entry in manifest["files"].values():
-                entry["source"] = "stale/source"
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-            check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            assert check.returncode != 0
-            assert "STALE_BASE" in check.stdout
-
-            managed = project / "LICENSE"
-            managed.write_text(
-                managed.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8"
-            )
-            drift = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            assert drift.returncode != 0
-            assert "MODIFIED LICENSE" in drift.stdout
+SCRIPT = ROOT / "scripts/devbase.py"
+REMOTE_TASKFILE = ROOT / "remote/taskfile.yml"
+PUBLIC = "https://github.com/kisev/devbase.git"
 
 
 class GitConsumerFixture:
@@ -197,812 +71,94 @@ class GitConsumerFixture:
         self.run_tool("git", "commit", "-qm", "test: create fixture", cwd=self.base)
         self.sha = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
         self.run_tool("git", "tag", "1.0.0", cwd=self.base)
-        with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
-            out.write("\nNew upstream revision\n")
-        self.run_tool("git", "commit", "-qam", "test: advance main", cwd=self.base)
+        self.run_tool("git", "commit", "--allow-empty", "-qm", "test: advance main", cwd=self.base)
         self.main = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+        self.taskfile = self.project / "taskfile.yml"
+        self.pair = {
+            "DEVBASE_SOURCE": str(self.base),
+            "DEVBASE_TASKFILE": str(self.base / "remote/taskfile.yml"),
+        }
 
-    def include(self, ref="main", extra="", raw=None, *, expect_hooks=True):
-        snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        taskfile = snippets[1].split("```")[0]
-        if raw:
-            taskfile = taskfile.replace(
-                "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main", raw
-            )
-        digest = hashlib.sha256((self.base / "remote" / "taskfile.yml").read_bytes()).hexdigest()
-        taskfile = taskfile.replace("<sha256-of-reviewed-remote-taskfile>", digest)
-        (self.project / "taskfile.yml").write_text(
-            taskfile.replace("ref=main", f"ref={ref}") + extra
+    def write_root(
+        self,
+        ref="main",
+        extra="",
+        raw=None,
+        *,
+        components=(),
+        exclude=("core.gates",),
+        overrides=None,
+        profiles=(),
+        commit=None,
+    ):
+        target = commit or self.run_tool("git", "rev-parse", f"{ref}^{{commit}}", cwd=self.base)
+        url = raw or f"{PUBLIC}//remote/taskfile.yml?ref={ref}"
+        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
+        self.taskfile.write_text(
+            "version: '3'\nvars:\n"
+            f"  DEVBASE_REPO: {PUBLIC}\n"
+            f'  DEVBASE_COMMIT: "{target}"\n'
+            f'  DEVBASE_TASKFILE_SHA256: &digest "{digest}"\n'
+            f"  DEVBASE_PROFILES: {json.dumps(profiles)}\n"
+            f"  DEVBASE_COMPONENTS: {json.dumps(components)}\n"
+            f"  DEVBASE_EXCLUDE_COMPONENTS: {json.dumps(exclude)}\n"
+            f"  DEVBASE_OVERRIDES: {{map: {json.dumps(overrides or {})}}}\n"
+            "  DEVBASE_LICENSE: {map: {copyright_holder: Fixture, copyright_year: '2026'}}\n"
+            "includes:\n  devbase:\n"
+            "    taskfile: '{{.DEVBASE_TASKFILE | default \"" + url + "\"}}'\n"
+            "    flatten: true\n    checksum: *digest\n" + extra
         )
-        if raw or ref == self.main:
-            target = self.sha if raw else self.main
-        else:
-            target = self.run_tool("git", "rev-parse", f"{ref}^{{commit}}", cwd=self.base)
-        self.run_tool("task", "-y", "dev:setup", "--", "--target-commit", target)
+        return target
+
+    def include(self, ref="main", extra="", raw=None, *, expect_hooks=True, **kwargs):
+        target = self.write_root(ref, extra, raw, **kwargs)
+        self.run_tool("task", "-y", "dev:setup")
         assert os.access(self.project / ".git/hooks/pre-commit", os.X_OK) == expect_hooks
         assert not list(self.project.parent.glob("devbase.*"))
-        self.run_tool("task", "dev:gates")
+        assert not (self.project / ".devbase").exists()
+        self.run_tool("task", "--offline", "dev:gates")
         assert self.run_tool("git", "rev-parse", "--show-object-format") == "sha1"
-        return json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
-            "commit"
-        ]
+        return target
+
+    def runtime_path(self, commit=None):
+        cache = Path(self.env["XDG_CACHE_HOME"]) / "devbase"
+        return cache / (commit or self.main) / devbase.runtime_fingerprint(self.base)
+
+    def snapshot(self):
+        return {
+            p.relative_to(self.project).as_posix(): p.read_bytes()
+            for p in self.project.rglob("*")
+            if p.is_file() and not {".git", ".task", ".ruff_cache"}.intersection(p.parts)
+        }
 
 
 class TestGitConsumer(GitConsumerFixture):
-    def test_readme(self):
-        assert self.include() == self.main
-        for tier in ("fast", "pre-push", "full"):
-            self.run_tool("task", tier)
-        (self.project / "sample.py").write_text("x=1  \n")
-        self.run_tool("git", "add", "sample.py")
-        self.run_tool(
-            "git", "commit", "-qm", "test: reject invalid sample", fail=True, error="whitespace"
-        )
-        (self.project / "sample.py").write_text("x=1\n")
-        self.run_tool("git", "add", "sample.py")
-        self.run_tool("git", "commit", "-qm", "test: accept sample")
-        self.env.update(
-            CI="true",
-            DEVBASE_SOURCE=str(self.base),
-            DEVBASE_TASKFILE=str(self.base / "remote/taskfile.yml"),
-        )
-        assert self.run_tool("task", "dev:sync") == "No changes"
-        self.run_tool("task", "dev:check")
-        del self.env["CI"], self.env["DEVBASE_SOURCE"], self.env["DEVBASE_TASKFILE"]
-        with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
-            out.write("\nNext license revision\n")
-        self.run_tool("git", "commit", "-qam", "test: update license", cwd=self.base)
-        updated = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        self.run_tool("task", "dev:check")
-        assert "Next license revision" not in (self.project / "LICENSE").read_text()
-        config = self.project / ".devbase/config.toml"
-        config.write_text(config.read_text().replace("Project Owner", "New Owner"))
-        assert "OUTDATED .devbase/config.toml" in self.run_tool("task", "dev:check", fail=True)
-        self.run_tool("task", "full", fail=True)
-        self.run_tool("task", "dev:sync", "--", "--target-commit", updated)
-        assert "New Owner" in (self.project / "LICENSE").read_text()
-        assert "Next license revision" in (self.project / "LICENSE").read_text()
+    def test_exact_commit_survives_tag_move_and_offline_checkout(self):
+        self.write_root("1.0.0")
+        self.run_tool("git", "tag", "-f", "1.0.0", self.main, cwd=self.base)
+        self.run_tool("task", "-y", "dev:setup")
+        assert (self.runtime_path(self.sha) / "scripts/devbase.py").is_file()
+        assert not self.runtime_path(self.main).exists()
+        assert self.run_tool("git", "rev-parse", "--show-object-format") == "sha1"
+        assert not list(self.project.parent.glob("devbase.*"))
+        self.env["GIT_ALLOW_PROTOCOL"] = "none"
+        self.run_tool("task", "--offline", "dev:check")
+        listed = self.run_tool("task", "--offline", "--list-all")
+        for task in ("setup", "sync", "check", "gates", "measure", "check-*"):
+            assert f"dev:{task}" in listed
+        assert "dev:full" not in listed
+        assert not (self.project / ".devbase").exists()
 
-    def test_existing(self):
-        config = self.project / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text(
-            '[devbase]\ncomponents = ["python.ruff"]\n[license]\ncopyright_holder = "Example"\ncopyright_year = "2026"\n'
-        )
-        extra = "tasks:\n  fast:\n    cmds: [echo mine]\n  test:\n    cmds: [echo tested]\n"
-        assert self.include("1.0.0", extra) == self.sha
-        gates = self.project / ".devbase/gates.toml"
-        gates.write_text(gates.read_text().replace("full = [", 'full = ["test", '))
-        before = gates.read_bytes()
-        self.run_tool("task", "dev:setup")
-        assert gates.read_bytes() == before
-        assert self.run_tool("task", "fast") == "mine"
-        assert "tested" in self.run_tool("task", "full")
-        (self.project / "sample.py").write_text("x=1\n")
-        self.run_tool("git", "add", "sample.py")
-        self.run_tool(
-            "git", "commit", "-qm", "test: reject invalid sample", fail=True, error="ruff-format"
-        )
-        self.run_tool("task", "dev:fast", fail=True)
-        self.run_tool("task", "dev:sync", "--", "--devbase", self.base, fail=True)
-        self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
-        for task in ("dev:sync", "dev:check"):
-            self.run_tool("task", task, fail=True)
-        assert (
-            (
-                json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
-                    "commit"
-                ]
-            )
-            == self.sha
-        )
-
-    def test_ci_rejects_missing_incomplete_mismatched_pair_before_engine_or_writes(self, subtests):
-        extra = "\ntasks:\n  project:\n    cmds:\n      - printf 'project-ran\\n'\n"
-        self.include(extra=extra)
-        manifest = self.project / ".devbase/manifest.json"
-
-        def snapshot():
-            return {
-                p.relative_to(self.project).as_posix(): p.read_bytes()
-                for p in self.project.rglob("*")
-                if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
-            }
-
-        before = snapshot()
-        assert self.run_tool("task", "--offline", "project", env={"CI": "true"}) == "project-ran"
-        assert snapshot() == before
-        outside = self.base.parent / "outside-taskfile.yml"
-        shutil.copyfile(self.base / "remote" / "taskfile.yml", outside)
-        missing = "CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair"
-        mismatch = "DEVBASE_TASKFILE must match DEVBASE_SOURCE/remote/taskfile.yml"
-        cases = (
-            ("missing", {"CI": "true"}, missing),
-            (
-                "source-only",
-                {"CI": "true", "DEVBASE_SOURCE": str(self.base)},
-                missing,
-            ),
-            (
-                "taskfile-only",
-                {
-                    "CI": "true",
-                    "DEVBASE_TASKFILE": str(self.base / "remote/taskfile.yml"),
-                },
-                missing,
-            ),
-            (
-                "mismatch",
-                {
-                    "CI": "true",
-                    "DEVBASE_SOURCE": str(self.base),
-                    "DEVBASE_TASKFILE": str(outside),
-                },
-                mismatch,
-            ),
-        )
-        for label, env, error in cases:
-            with subtests.test(label=label):
-                for task in ("dev:setup", "dev:sync", "dev:check", "dev:gates", "dev:measure"):
-                    self.run_tool("task", "--offline", task, fail=True, env=env, error=error)
-                    assert snapshot() == before
-
-        original_manifest = manifest.read_bytes()
-        old_commit = json.loads(original_manifest)["base_source"]["commit"]
-        self.run_tool(
-            "git", "commit", "--allow-empty", "-qm", "test: advance upstream", cwd=self.base
-        )
-        new_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        assert old_commit != new_commit
-        self.run_tool(
-            "task",
-            "--offline",
-            "dev:sync",
-            fail=True,
-            env={"CI": "true"},
-            error=missing,
-        )
-        assert manifest.read_bytes() == original_manifest
-        assert snapshot() == before
-
-    def test_ci_verified_self_hosted_pair_preserves_pinned_behavior(self):
-        self.include()
-        pair = {
-            "CI": "true",
-            "DEVBASE_SOURCE": str(self.base),
-            "DEVBASE_TASKFILE": str(self.base / "remote" / "taskfile.yml"),
-        }
-
-        def snapshot():
-            return {
-                p.relative_to(self.project).as_posix(): p.read_bytes()
-                for p in self.project.rglob("*")
-                if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
-            }
-
-        before = snapshot()
-        assert self.run_tool("task", "--offline", "dev:sync", env=pair) == "No changes"
-        assert snapshot() == before
-        assert "OK" in self.run_tool("task", "--offline", "dev:check", env=pair)
-        self.run_tool(
-            "task",
-            "--offline",
-            "dev:setup",
-            fail=True,
-            env=pair,
-            error="CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE",
-        )
-        assert snapshot() == before
-
-        managed = self.project / ".editorconfig"
-        managed.write_text("root = true\n# local drift\n", encoding="utf-8")
-        before_drift = snapshot()
-        self.run_tool(
-            "task",
-            "--offline",
-            "dev:sync",
-            fail=True,
-            env=pair,
-            error="pinned CI sync requires a clean no-op state",
-        )
-        assert snapshot() == before_drift
-
-    def test_main_checksum_requires_review_when_include_changes(self):
-        self.include()
-        root = self.project / "taskfile.yml"
-        original = root.read_text()
-        source = self.base / "remote/taskfile.yml"
-
-        def pin():
-            digest = hashlib.sha256(source.read_bytes()).hexdigest()
-            old = original.split('&devbase_include_sha256 "', 1)[1].split('"', 1)[0]
-            root.write_text(original.replace(old, digest))
-
-        pin()
-        self.run_tool("task", "dev:check")
-        source.write_text(source.read_text() + "\n# Updated include\n")
-        self.run_tool("git", "commit", "-qam", "test: change include", cwd=self.base)
-        self.run_tool("task", "dev:check", fail=True, error="checksum")
-        pin()
-        self.run_tool("task", "dev:check")
-
-    def test_target_and_include_mismatch_never_executes_candidate_or_writes(self):
-        self.include()
-        manifest = self.project / ".devbase/manifest.json"
-        before_manifest = manifest.read_bytes()
-        before_files = {
-            p.relative_to(self.project).as_posix(): p.read_bytes()
-            for p in self.project.rglob("*")
-            if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
-        }
-        marker = self.project.parent / "candidate-executed"
-        source = self.base / "scripts/devbase.py"
-        marker_code = f"\nopen({str(marker)!r}, 'w').close()\n"
-        source.write_text(
-            source.read_text(encoding="utf-8").replace(
-                "from __future__ import annotations\n",
-                "from __future__ import annotations\n" + marker_code,
-                1,
-            )
-        )
-        control = subprocess.run(
-            [sys.executable, "-I", "-B", str(source), "--help"],
-            cwd=self.project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert control.returncode == 0, control.stderr
-        assert marker.exists()
-        marker.unlink()
-        (self.base / "remote/taskfile.yml").write_text(
-            (self.base / "remote/taskfile.yml").read_text(encoding="utf-8")
-            + "\n# Synthetic moving include\n"
-        )
-        self.run_tool("git", "commit", "-qam", "test: moving include and marker", cwd=self.base)
-        changed = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        self.run_tool(
-            "task",
-            "--offline",
-            "dev:sync",
-            "--",
-            "--target-commit",
-            changed,
-            fail=True,
-            error="digest mismatch",
-        )
-        assert not marker.exists()
-        assert manifest.read_bytes() == before_manifest
-        after_files = {
-            p.relative_to(self.project).as_posix(): p.read_bytes()
-            for p in self.project.rglob("*")
-            if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
-        }
-        assert after_files == before_files
-
-    def test_declared_digest_without_native_checksum_is_refused(self):
-        upstream = (self.base / "remote/taskfile.yml").read_bytes()
-        digest = hashlib.sha256(upstream).hexdigest()
-        project = self.project.parent / "no-checksum"
-        project.mkdir()
-        (project / "taskfile.yml").write_text(
-            "version: '3'\n\nvars:\n"
-            f'  DEVBASE_TASKFILE_SHA256: "{digest}"\n'
-            "includes:\n  devbase:\n"
-            "    taskfile: 'https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main'\n"
-            "    flatten: true\n",
-            encoding="utf-8",
-        )
-        result = subprocess.run(
-            ["task", "-y", "dev:setup"],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode != 0
-        assert "Cannot verify root Taskfile" in result.stderr + result.stdout
-        assert not (project / ".devbase").exists()
-
-    def test_tag_move_applies_exact_planned_or_explicit_target(self):
-        tag = "0.2"
-        planned = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        self.run_tool("git", "tag", tag, planned, cwd=self.base)
-        assert self.include(tag) == planned
-        self.run_tool(
-            "task", "--offline", "dev:sync", "--", "--dry-run", "--target-commit", planned
-        )
-        self.run_tool("git", "commit", "--allow-empty", "-qm", "test: move tag", cwd=self.base)
-        moved = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        self.run_tool("git", "tag", "-f", tag, moved, cwd=self.base)
-        manifest = self.project / ".devbase/manifest.json"
-        before_files = {
-            p.relative_to(self.project).as_posix(): p.read_bytes()
-            for p in self.project.rglob("*")
-            if p.is_file() and ".git" not in p.parts and ".task" not in p.parts and p != manifest
-        }
-        assert self.run_tool("task", "dev:sync", "--", "--target-commit", planned) == "No changes"
-        assert json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"] == planned
-        self.run_tool("task", "dev:sync", "--", "--target-commit", moved)
-        assert json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"] == moved
-        assert (
-            {
-                p.relative_to(self.project).as_posix(): p.read_bytes()
-                for p in self.project.rglob("*")
-                if p.is_file()
-                and ".git" not in p.parts
-                and ".task" not in p.parts
-                and p != manifest
-            }
-        ) == before_files
-        assert self.run_tool("task", "dev:sync", "--", "--target-commit", moved) == "No changes"
-
-    def test_old_loader_without_target_refuses_before_writes(self):
-        self.include()
-        manifest = self.project / ".devbase/manifest.json"
-        before = manifest.read_bytes()
-        base_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        proc = run_cli(
-            "sync", "--project", str(self.project), "--devbase", str(self.base), "--remote"
-        )
-        assert proc.returncode != 0
-        assert "verified target" in proc.stderr + proc.stdout
-        assert manifest.read_bytes() == before
-        assert not (self.project / "candidate-executed").exists()
-        assert base_commit and digest
-
-    def test_raw_sha_requires_checksum_and_matching_target(self):
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_HEAD(self):
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain")
-                self.end_headers()
-
-            def do_GET(self):
-                self.do_HEAD()
-                self.wfile.write(REMOTE_TASKFILE.read_bytes())
-
-        with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-            thread = threading.Thread(target=server.serve_forever)
-            thread.start()
-            try:
-                self.loopback = True
-                raw = f"http://127.0.0.1:{server.server_port}/kisev/devbase/{self.sha}/remote/taskfile.yml"
-                digest = hashlib.sha256(REMOTE_TASKFILE.read_bytes()).hexdigest()
-                project = self.project.parent / "raw-missing-checksum"
-                project.mkdir()
-                (project / "taskfile.yml").write_text(
-                    "version: '3'\nincludes:\n  devbase:\n"
-                    f"    taskfile: '{raw}'\n    flatten: true\n",
-                    encoding="utf-8",
-                )
-                result = subprocess.run(
-                    ["task", "--insecure", "-y", "dev:setup"],
-                    cwd=project,
-                    env=self.env,
-                    text=True,
-                    capture_output=True,
-                    timeout=30,
-                )
-                assert result.returncode != 0
-                assert "verified include checksum" in result.stderr + result.stdout
-                assert not (project / ".devbase").exists()
-
-                project2 = self.project.parent / "raw-wrong-target"
-                project2.mkdir()
-                (project2 / "taskfile.yml").write_text(
-                    "version: '3'\nvars:\n"
-                    f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{digest}"\n'
-                    "includes:\n  devbase:\n"
-                    f"    taskfile: '{raw}'\n    flatten: true\n"
-                    "    checksum: *devbase_include_sha256\n",
-                    encoding="utf-8",
-                )
-                for command in ("dev:setup", "dev:sync"):
-                    self.run_tool(
-                        "task",
-                        "-y",
-                        command,
-                        "--",
-                        "--target-commit",
-                        self.main,
-                        cwd=project2,
-                        fail=True,
-                        error="does not match the raw SHA URL",
-                        env={"GIT_ALLOW_PROTOCOL": "none"},
-                    )
-                    assert not (project2 / ".devbase").exists()
-            finally:
-                server.shutdown()
-                thread.join()
-
-    def test_fresh_adoption_requires_exact_target_and_does_not_reresolve(self):
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        source = self.base / "scripts/devbase.py"
-        marker = self.project.parent / "fresh-marker"
-        original = source.read_text(encoding="utf-8")
-        injected = original.replace(
-            "from __future__ import annotations\n",
-            f"from __future__ import annotations\nopen({str(marker)!r}, 'w').write('A')\n",
-            1,
-        )
-        source.write_text(injected, encoding="utf-8")
-        (self.base / "remote/taskfile.yml").write_text(
-            (self.base / "remote/taskfile.yml").read_text(encoding="utf-8")
-            + "\n# same include bytes\n"
-        )
-        self.run_tool("git", "commit", "-qam", "test: fresh A", cwd=self.base)
-        commit_a = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        taskfile = snippets[1].split("```")[0]
-        (self.project / "taskfile.yml").write_text(
-            taskfile.replace("<sha256-of-reviewed-remote-taskfile>", digest), encoding="utf-8"
-        )
-        (self.project / ".devbase").mkdir()
-        (self.project / ".devbase/config.toml").write_text(
-            '[devbase]\nprofiles = ["core"]\ncomponents = []\nexclude_components = []\n'
-            'extensions = []\n[license]\ncopyright_holder = "Fixture"\n'
-            'copyright_year = "2026"\n[overrides]\nexclude = []\nexcluded_tools = []\n'
-            "[overrides.paths]\n",
-            encoding="utf-8",
-        )
-        before = {
-            p.relative_to(self.project).as_posix(): p.read_bytes()
-            for p in self.project.rglob("*")
-            if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
-        }
-        for args in (
-            ("task", "-y", "dev:sync", "--", "--dry-run"),
-            ("task", "-y", "dev:setup"),
-        ):
-            result = subprocess.run(
-                args, cwd=self.project, env=self.env, text=True, capture_output=True, timeout=30
-            )
-            assert result.returncode != 0, result.stdout + result.stderr
-            assert "Fresh adoption requires" in result.stderr + result.stdout
-            assert not marker.exists()
-            assert not (self.project / ".devbase/manifest.json").exists()
-        result = subprocess.run(
-            ["task", "-y", "dev:sync", "--", "--dry-run", "--target-commit", commit_a],
-            cwd=self.project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert marker.read_text() == "A"
-        assert not (self.project / ".devbase/manifest.json").exists()
-        source.write_text(injected.replace("write('A')", "write('B')"), encoding="utf-8")
-        self.run_tool("git", "commit", "-qam", "test: fresh B same include", cwd=self.base)
-        commit_b = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        marker.unlink()
-        for args in (
-            ("task", "-y", "dev:sync", "--", "--dry-run"),
-            ("task", "-y", "dev:setup"),
-        ):
-            result = subprocess.run(
-                args, cwd=self.project, env=self.env, text=True, capture_output=True, timeout=30
-            )
-            assert result.returncode != 0, result.stdout + result.stderr
-            assert not marker.exists()
-            assert not (self.project / ".devbase/manifest.json").exists()
-        result = subprocess.run(
-            ["task", "-y", "dev:setup", "--", "--target-commit", commit_b],
-            cwd=self.project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert marker.read_text() == "B"
-        manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
-        assert manifest["base_source"]["commit"] == commit_b
-        for path, content in before.items():
-            assert (self.project / path).read_bytes() == content, path
-
-    def test_root_taskfile_checksum_uses_actual_root_and_nesting(self):
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        target = self.main
-        project = self.project.parent / "alt-root"
-        project.mkdir()
-        canonical = (
-            "version: '3'\n\nvars:\n"
-            f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{digest}"\n'
-            "includes:\n  devbase:\n"
-            "    taskfile: 'https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main'\n"
-            "    flatten: true\n    checksum: *devbase_include_sha256\n"
-        )
-        (project / "taskfile.yml").write_text(canonical, encoding="utf-8")
-        alt = canonical.replace("    checksum: *devbase_include_sha256\n", "")
-        (project / "alt.yml").write_text(alt, encoding="utf-8")
-        result = subprocess.run(
-            ["task", "-t", "alt.yml", "-y", "dev:setup", "--", "--target-commit", target],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Cannot verify root Taskfile" in result.stderr + result.stdout
-        assert not (project / ".devbase").exists()
-        nested = canonical
-        (project / "taskfile.yml").write_text(
-            canonical.replace("    checksum: *devbase_include_sha256\n", "").replace(
-                "    flatten: true\n",
-                "    flatten: true\n      checksum: *devbase_include_sha256\n",
-            ),
-            encoding="utf-8",
-        )
-        result = subprocess.run(
-            ["task", "-y", "dev:setup", "--", "--target-commit", target],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert not (project / ".devbase").exists()
-        assert nested != ""
-
-        env_project = self.project.parent / "env-override"
-        env_project.mkdir()
-        subprocess.run(["git", "init", "-qb", "main"], cwd=env_project, env=self.env, check=True)
-        (env_project / "taskfile.yml").write_text(canonical, encoding="utf-8")
-        env = dict(self.env, DEVBASE_TASKFILE_SHA256="0" * 64)
-        result = subprocess.run(
-            ["task", "-y", "dev:setup", "--", "--target-commit", target],
-            cwd=env_project,
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        manifest = json.loads((env_project / ".devbase/manifest.json").read_text())
-        assert manifest["base_source"]["commit"] == target
-
-    def test_root_checksum_binding_follows_executed_include_and_allows_neighbor(self):
-        remote_bytes = (self.base / "remote" / "taskfile.yml").read_bytes()
-        remote_digest = hashlib.sha256(remote_bytes).hexdigest()
-        marker = self.project.parent / "binding-marker"
-        source = self.base / "scripts" / "devbase.py"
-        source.write_text(
-            source.read_text(encoding="utf-8").replace(
-                "from __future__ import annotations\n",
-                f"from __future__ import annotations\nopen({str(marker)!r}, 'w').write('C')\n",
-                1,
-            ),
-            encoding="utf-8",
-        )
-        self.run_tool("git", "commit", "-qam", "test: target C marker", cwd=self.base)
-        target = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        reviewed = remote_bytes.replace(b"# Include with flatten: true.", b"# Reviewed A")
-        (self.project / "reviewed.yml").write_bytes(reviewed)
-        reviewed_digest = hashlib.sha256(reviewed).hexdigest()
-        bad = self.project.parent / "bad-binding"
-        bad.mkdir()
-        (bad / "reviewed.yml").write_bytes(reviewed)
-        (bad / "taskfile.yml").write_text(
-            "version: '3'\nvars:\n"
-            f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{reviewed_digest}"\n'
-            "includes:\n  devbase:\n"
-            "    taskfile: ./reviewed.yml\n"
-            "    checksum: *devbase_include_sha256\n"
-            "  actual:\n"
-            "    taskfile: 'https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main'\n"
-            "    flatten: true\n",
-            encoding="utf-8",
-        )
-        before_bad = {
-            p.relative_to(bad).as_posix(): p.read_bytes()
-            for p in bad.rglob("*")
-            if p.is_file() and ".task" not in p.parts
-        }
-        result = subprocess.run(
-            ["task", "-y", "dev:sync", "--", "--target-commit", target],
-            cwd=bad,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "devbase include" in result.stderr + result.stdout
-        assert not marker.exists()
-        assert not (bad / ".devbase").exists()
-        assert (
-            {
-                p.relative_to(bad).as_posix(): p.read_bytes()
-                for p in bad.rglob("*")
-                if p.is_file() and ".task" not in p.parts
-            }
-        ) == before_bad
-
-        good = self.project.parent / "good-binding"
-        good.mkdir()
-        (good / "project.yml").write_text(
-            "version: '3'\ntasks:\n  neighbor:\n    cmds: ['true']\n", encoding="utf-8"
-        )
-        (good / "taskfile.yml").write_text(
-            "version: '3'\nvars:\n"
-            f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{remote_digest}"\n'
-            "includes:\n  devbase:\n"
-            "    taskfile: '{{.DEVBASE_TASKFILE | default "
-            '"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}\'\n'
-            "    flatten: true\n"
-            "    checksum: *devbase_include_sha256\n"
-            "  project:\n"
-            "    taskfile: ./project.yml\n"
-            "    flatten: true\n",
-            encoding="utf-8",
-        )
-        (good / ".devbase").mkdir()
-        (good / ".devbase/config.toml").write_text(
-            '[devbase]\nprofiles = ["core"]\ncomponents = []\nexclude_components = []\n'
-            'extensions = []\n[license]\ncopyright_holder = "Fixture"\n'
-            'copyright_year = "2026"\n[overrides]\nexclude = []\nexcluded_tools = []\n'
-            "[overrides.paths]\n",
-            encoding="utf-8",
-        )
-        before_good = {
-            p.relative_to(good).as_posix(): p.read_bytes()
-            for p in good.rglob("*")
-            if p.is_file() and ".task" not in p.parts
-        }
-        result = subprocess.run(
-            ["task", "-y", "dev:sync", "--", "--dry-run", "--target-commit", target],
-            cwd=good,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert marker.read_text() == "C"
-        assert (
-            {
-                p.relative_to(good).as_posix(): p.read_bytes()
-                for p in good.rglob("*")
-                if p.is_file() and ".task" not in p.parts
-            }
-        ) == before_good
-
-    def test_setup_restore_uses_manifest_and_old_cli_without_new_flags(self):
-        real = (self.base / "scripts/devbase.py").read_text(encoding="utf-8")
-        inject = (
-            "\nfrom pathlib import Path as _LegacyPath\n"
-            "_LegacyPath('legacy-argv.txt').write_text(repr(__import__('sys').argv))\n"
-            "if '--expected-commit' in __import__('sys').argv or "
-            "'--expected-include-sha256' in __import__('sys').argv:\n"
-            "    raise SystemExit(201)\n"
-        )
-        old_engine = real.replace(
-            "from __future__ import annotations\n",
-            "from __future__ import annotations\n" + inject,
-            1,
-        )
-        (self.base / "scripts/devbase.py").write_text(old_engine, encoding="utf-8")
-        (self.base / "remote/taskfile.yml").write_text(
-            (self.base / "remote/taskfile.yml").read_text(encoding="utf-8") + "\n# old cli\n"
-        )
-        self.run_tool("git", "commit", "-qam", "test: old cli commit", cwd=self.base)
-        old_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        project = self.project.parent / "old-restore"
-        project.mkdir()
-        subprocess.run(["git", "init", "-qb", "main"], cwd=project, env=self.env, check=True)
-        (project / "taskfile.yml").write_text(
-            "version: '3'\nvars:\n"
-            f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{digest}"\n'
-            "includes:\n  devbase:\n"
-            "    taskfile: 'https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main'\n"
-            "    flatten: true\n    checksum: *devbase_include_sha256\n",
-            encoding="utf-8",
-        )
-        proc = run_cli(
-            "setup",
-            "--project",
-            str(project),
-            "--devbase",
-            str(self.base),
-            "--remote",
-            "--expected-commit",
-            old_commit,
-            "--expected-include-sha256",
-            digest,
-        )
-        assert proc.returncode == 0, proc.stdout + proc.stderr
-        manifest_path = project / ".devbase/manifest.json"
-        before_manifest = manifest_path.read_bytes()
-        cache = project.parent / "cache" / "devbase"
-        shutil.rmtree(cache)
-        result = subprocess.run(
-            ["task", "-y", "dev:setup", "--", "--target-commit", old_commit],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "--expected-commit" not in (project / "legacy-argv.txt").read_text()
-        assert "--expected-include-sha256" not in (project / "legacy-argv.txt").read_text()
-        assert manifest_path.read_bytes() == before_manifest
-        check = subprocess.run(
-            ["task", "--offline", "dev:check"],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert check.returncode == 0, check.stdout + check.stderr
-        assert "OK" in check.stdout
-
-        # A mismatch between verified loaded include and manifest restore target refuses before launch.
-        (self.base / "remote/taskfile.yml").write_text(
-            (self.base / "remote/taskfile.yml").read_text(encoding="utf-8") + "\n# transition\n"
-        )
-        self.run_tool("git", "commit", "-qam", "test: changed include", cwd=self.base)
-        new_digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
-        root = project / "taskfile.yml"
-        root.write_text(root.read_text().replace(digest, new_digest), encoding="utf-8")
-        (project / "legacy-argv.txt").unlink()
-        mismatch = subprocess.run(
-            ["task", "-y", "dev:setup", "--", "--target-commit", old_commit],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert mismatch.returncode != 0, mismatch.stdout + mismatch.stderr
-        assert "restore include digest mismatch" in mismatch.stderr + mismatch.stdout
-        assert not (project / "legacy-argv.txt").exists()
-        assert manifest_path.read_bytes() == before_manifest
-
-        # Explicit transition through a reviewed new sync then locked check.
-        (self.base / "scripts/devbase.py").write_text(real, encoding="utf-8")
-        self.run_tool("git", "commit", "-qam", "test: new cli commit", cwd=self.base)
-        new_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        sync = subprocess.run(
-            ["task", "dev:sync", "--", "--target-commit", new_commit],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert sync.returncode == 0, sync.stdout + sync.stderr
-        manifest = json.loads(manifest_path.read_text())
-        assert manifest["base_source"]["commit"] == new_commit
-        check = subprocess.run(
-            ["task", "--offline", "dev:check"],
-            cwd=project,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        assert check.returncode == 0, check.stdout + check.stderr
-
-    def bind_consumer(self):
-        git = self.project / ".git"
-        self.env.update(
-            GIT_DIR=str(git),
-            GIT_COMMON_DIR=str(git),
-            GIT_INDEX_FILE=str(git / "index"),
-            GIT_WORK_TREE=str(self.project),
-            GIT_OBJECT_DIRECTORY=str(git / "objects"),
-        )
+    def test_native_include_checksum_and_executed_root(self):
+        self.write_root()
+        text = self.taskfile.read_text()
+        alt = self.project / "alt.yml"
+        alt.write_text(text.replace("    checksum: *digest\n", ""))
+        self.run_tool("task", "-t", "alt.yml", "-y", "dev:setup", fail=True, error="checksum")
+        self.taskfile.write_text(text.replace("checksum: *digest", 'checksum: "' + "0" * 64 + '"'))
+        self.run_tool("task", "-y", "dev:setup", fail=True, error="checksum")
+        assert not (self.project / "LICENSE").exists()
+        assert not self.runtime_path().exists()
 
     def test_project_hook_isolates_native_include(self):
         self.include()
@@ -1022,10 +178,13 @@ class TestGitConsumer(GitConsumerFixture):
             + 'project_task dev:gates\ntest "$GIT_INDEX_FILE" = "$PWD/.git/index"\n'
         )
         hook.chmod(0o755)
-        self.bind_consumer()
+        self.env["GIT_INDEX_FILE"] = str(self.project / ".git/index")
         self.run_tool("git", "hook", "run", "pre-push")
 
-    def test_sha(self):
+    def test_raw_include_binds_the_url_and_ignores_hook_git_bindings(self):
+        # Only the disposable upstream serves the raw include on loopback.
+        loader = self.base / "remote/taskfile.yml"
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_HEAD(self):
                 self.send_response(200)
@@ -1034,30 +193,77 @@ class TestGitConsumer(GitConsumerFixture):
 
             def do_GET(self):
                 self.do_HEAD()
-                self.wfile.write(REMOTE_TASKFILE.read_bytes())
+                self.wfile.write(loader.read_bytes())
 
         with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-            thread = threading.Thread(target=server.serve_forever)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
             thread.start()
             try:
                 self.loopback = True
-                raw = f"http://127.0.0.1:{server.server_port}/kisev/devbase/{self.sha}/remote/taskfile.yml"
-                assert self.include(raw=raw) == self.sha
-                self.run_tool("task", "dev:check")
-                # HTTP loads the include without running Git before the task body.
+                origin = f"http://127.0.0.1:{server.server_port}"
+                loader.write_text(
+                    loader.read_text().replace("https://raw.githubusercontent.com", origin)
+                )
+                self.run_tool(
+                    "git", "commit", "-qam", "test: use loopback raw transport", cwd=self.base
+                )
+                target = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+                raw = f"{origin}/kisev/devbase/{target}/remote/taskfile.yml"
+                self.write_root(raw=raw, commit=self.main)
+                self.run_tool("task", "-y", "dev:setup", fail=True, error="Raw URL")
+                assert not (self.project / "LICENSE").exists()
+                self.write_root(raw=raw, commit=target)
                 self.run_tool("git", "add", "taskfile.yml")
-                index = self.project / ".git/index"
-                head = self.project / ".git/HEAD"
-                before = (head.read_bytes(), index.read_bytes())
-                self.bind_consumer()
-                (self.project / ".devbase/manifest.json").unlink()
-                self.run_tool("task", "dev:setup")
-                manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
-                assert manifest["base_source"]["commit"] == self.sha
-                assert ((head.read_bytes(), index.read_bytes())) == before
+                self.run_tool("git", "commit", "-qm", "test: pin source")
+                git = self.project / ".git"
+                before = ((git / "index").read_bytes(), self.run_tool("git", "rev-parse", "HEAD"))
+                bindings = {
+                    "GIT_DIR": str(git),
+                    "GIT_COMMON_DIR": str(git),
+                    "GIT_WORK_TREE": str(self.project),
+                    "GIT_INDEX_FILE": str(git / "index"),
+                    "GIT_OBJECT_DIRECTORY": str(git / "objects"),
+                }
+                self.run_tool("task", "-y", "dev:setup", env=bindings)
+                assert before == (
+                    (git / "index").read_bytes(),
+                    self.run_tool("git", "rev-parse", "HEAD"),
+                )
+                self.run_tool("task", "--offline", "dev:check", env={"GIT_ALLOW_PROTOCOL": "none"})
+                assert self.runtime_path(target).is_dir()
+                assert not list(self.project.parent.glob("devbase.*"))
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_mismatched_target_never_executes_engine(self):
+        self.write_root()
+        loader = self.base / "remote/taskfile.yml"
+        loader.write_text(loader.read_text() + "\n# Different loader\n")
+        (self.base / "scripts/devbase.py").write_text("open('executed', 'w').close()\n")
+        self.run_tool("git", "commit", "-qam", "test: unrelated engine", cwd=self.base)
+        target = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+        self.taskfile.write_text(
+            self.taskfile.read_text().replace(self.main, target).replace("ref=main", "ref=1.0.0")
+        )
+        before = self.snapshot()
+        for command in ("dev:setup", "dev:sync"):
+            self.run_tool("task", "-y", command, fail=True, error="include mismatch")
+            assert self.snapshot() == before
+            assert not self.runtime_path(target).exists()
+
+    def test_missing_include_cache_fails_without_network(self):
+        self.write_root()
+        trace = self.project.parent / "offline.trace"
+        self.run_tool(
+            "task",
+            "--offline",
+            "dev:check",
+            fail=True,
+            env={"GIT_ALLOW_PROTOCOL": "none", "GIT_TRACE": str(trace)},
+        )
+        assert not trace.exists() or "fetch" not in trace.read_text()
+        assert not self.runtime_path().exists()
 
 
 class TestSha256GitConsumer(TestGitConsumer):

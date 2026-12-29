@@ -129,13 +129,13 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         "markdownlint": (
             "docs.markdownlint",
             "markdownlint",
-            'markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**" "#.devbase/**"',
+            'markdownlint-cli2 "**/*.md" "#.agents/**" "#.git/**"',
             ("fast", "full"),
         ),
         "mdformat": (
             "docs.mdformat",
             "mdformat",
-            r"find . -type d \( -name .git -o -name .agents -o -name .devbase -o -name node_modules \) "
+            r"find . -type d \( -name .git -o -name .agents -o -name node_modules \) "
             r"-prune -o -type f -name '*.md' -print0 | xargs -0 -r mdformat --check --exclude 'skills/**'",
             ("fast", "full"),
         ),
@@ -144,7 +144,7 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
         "shellcheck": (
             "shell.shellcheck",
             "shellcheck",
-            r"find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune "
+            r"find . -type d \( -name .git -o -name .agents \) -prune "
             r"-o -type f -name '*.sh' -print0 | xargs -0 -r shellcheck",
             ("fast", "full"),
         ),
@@ -495,7 +495,6 @@ class TestTemplateFiles:
                     "dist",
                     ".venv",
                     "vendor",
-                    ".devbase",
                     *patterns,
                 ]
 
@@ -538,7 +537,6 @@ class TestTemplateFiles:
                     "dist",
                     ".venv",
                     "vendor",
-                    ".devbase",
                     *patterns,
                 ]
 
@@ -956,65 +954,57 @@ class TestTaskfileFragment:
         assert ".devbase/devbase.py" not in text
         assert ".devbase/taskfile.yml" not in text
         assert "{{.ROOT_DIR}}" in text
-        assert "{{.CLI_ARGS}}" in text
+        assert "{{.CLI_ARGS_LIST | toJson | shellQuote}}" in text
         assert re.search(r"(?m)^\s*(includes|remote|remotes):", text) is None
         assert "http://" not in text
 
 
 class TestRenderingIntegration:
-    def _assert_script_available(self) -> Path:
-        script = REPO / "scripts" / "devbase.py"
-        assert script.is_file(), (
-            "scripts/devbase.py is not present yet; rendering integration against the CLI contract is pending"
-        )
-        return script
-
     def _sync(self, project: Path) -> subprocess.CompletedProcess[str]:
-        script = self._assert_script_available()
         env = fixture_env()
-        for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-            env.pop(key, None)
-        return run_command(
-            [
-                sys.executable,
-                str(script),
-                "sync",
-                "--project",
-                str(project),
-            ],
-            cwd=project,
-            env=env,
-            timeout=60,
-        )
+        env.pop("CI", None)
+        env.update(DEVBASE_SOURCE=str(REPO), DEVBASE_TASKFILE=str(REPO / "remote/taskfile.yml"))
+        return run_command(["task", "--offline", "dev:sync"], cwd=project, env=env)
 
     def _write_project(self, project: Path, profiles: list[str]) -> None:
-        self._assert_script_available()
-        (project / ".devbase").mkdir(parents=True, exist_ok=True)
-        source = json.dumps(str(REPO))
-        profiles_literal = ", ".join(json.dumps(profile) for profile in profiles)
-        config = "\n".join(
-            [
-                "[devbase]",
-                f"profiles = [{profiles_literal}]",
-                f"source = {source}",
-                "extensions = []",
-                "",
-                "[license]",
-                'copyright_holder = "DevBase Test"',
-                'copyright_year = "2026"',
-                "",
-                "[overrides]",
-                "exclude = []",
-                "",
-                "[overrides.paths]",
-                'tombi = ["vendor/"]',
-                'markdownlint = ["ignored/"]',
-                'ruff = ["generated/"]',
-                'oxlint = ["dist/"]',
-                "",
-            ]
+        subprocess.run(["git", "init", "-q"], cwd=project, env=fixture_env(), check=True)
+        config = (
+            """version: '3'
+includes:
+  devbase:
+    taskfile: '{{.DEVBASE_TASKFILE}}'
+    flatten: true
+vars:
+  DEVBASE_PROFILES: """
+            + json.dumps(profiles)
+            + """
+  DEVBASE_EXCLUDE_COMPONENTS: [core.gates]
+  DEVBASE_LICENSE: {map: {copyright_holder: "DevBase Test", copyright_year: "2026"}}
+  DEVBASE_OVERRIDES:
+    map:
+      paths:
+        tombi: [vendor/]
+        markdownlint: [ignored/]
+        ruff: [generated/]
+        oxlint: [dist/]
+"""
         )
-        (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
+        if "ci" in profiles:
+            config += """tasks:
+  fast:
+    cmds:
+      - task: dev:check
+      - task: dev:check-ci-actionlint
+      - task: dev:check-ci-zizmor
+  pre-push:
+    cmds:
+      - task: fast
+      - task: dev:check-core-license-policy
+  full:
+    cmds:
+      - task: pre-push
+"""
+        (project / "taskfile.yml").write_text(config, encoding="utf-8")
 
     def _assert_selected_checks(self, checks, profiles: tuple[str, ...]) -> None:
         expected = {
@@ -1045,17 +1035,16 @@ class TestRenderingIntegration:
                         assert (project / destination).is_file(), f"missing rendered {destination}"
             assert not (project / ".markdownlint.json").exists()
 
-            manifest = json.loads((project / ".devbase/manifest.json").read_bytes())
-            prek = DEVBASE.render_hooks(REPO, manifest["components"])
+            assert not (project / ".devbase").exists()
+            prek = (project / ".pre-commit-config.yaml").read_text()
             markers = ("markdownlint", "shellcheck", "ruff-check", "rustfmt", "oxlint")
             assert [prek.index(marker) for marker in markers] == sorted(
                 prek.index(marker) for marker in markers
             )
 
             checks = DEVBASE.load_profile_checks(
-                REPO, None, DEVBASE.load_config(project / ".devbase/config.toml")
+                REPO, None, DEVBASE.load_config(project / "taskfile.yml")
             )
-            assert manifest["check_keys"] == [check.key for check in checks]
             self._assert_selected_checks(checks, all_profiles)
 
             rendered_destinations = {
@@ -1132,12 +1121,12 @@ class TestRenderingIntegration:
                         )
 
                 checks = DEVBASE.load_profile_checks(
-                    REPO, None, DEVBASE.load_config(project / ".devbase/config.toml")
+                    REPO, None, DEVBASE.load_config(project / "taskfile.yml")
                 )
                 self._assert_selected_checks(checks, ("core", selected))
 
-                manifest = json.loads((project / ".devbase/manifest.json").read_bytes())
-                prek = DEVBASE.render_hooks(REPO, manifest["components"])
+                assert not (project / ".devbase").exists()
+                prek = (project / ".pre-commit-config.yaml").read_text()
                 selected_markers = hook_job_markers(selected)
                 for profile in PROFILE_ORDER:
                     markers = hook_job_markers(profile)

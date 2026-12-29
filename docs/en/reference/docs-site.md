@@ -14,7 +14,6 @@ Template source lives under `templates/bootstrap/docs-site/` and uses only `@@PR
 checkout source):
 
 - `.gitignore`, `README.md.tmpl`, `package.json.tmpl`, `package-lock.json.tmpl`, `mise.toml.tmpl`, `taskfile.yml.tmpl`
-- `.devbase/config.toml.tmpl` and `.devbase/gates.toml.tmpl`
 - `.github/workflows/docs.yml.tmpl` (project-owned Pages caller)
 - `docs/index.md.tmpl`, `docs/.vitepress/config.ts.tmpl` and `docs/en/**`, `docs/ru/**`
 - `scripts/generate-llms.mjs.tmpl` (optional helper)
@@ -76,16 +75,10 @@ npm run docs:build
 npm run docs:llms
 ```
 
-`.devbase/config.toml` selects `profiles = ["core", "docs", "ci"]`, omits `source` for remote adoption, records license
-`copyright_holder`/`copyright_year` without any extra license identifier requirement and retains
-`[overrides]`. `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Sync creates `.pre-commit-config.yaml`
-for prek. The taskfile defines `hooks`, `test` (`npm run docs:build`),
-`devbase-check`, `prek-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs
-and ci component check under `[profile_checks]` to a task in `full`; `fast` excludes the static `test` build and
-`core.license-policy`, while `pre-push` and `full` include both. `full` remains the mandatory merge gate. The template
-`README.md` documents fresh-render setup with `task dev:setup` and no local checkout, and describes `task fast` as the
-DevBase drift check (`task dev:check`), not as sync.
+The reviewed [Taskfile](config.md) selects `DEVBASE_PROFILES: [core, docs, ci]`.
+It stores the license holder, year and overrides, includes the pinned source with a local CI override
+and supplies `hooks`, `test`, `devbase-check`, `prek-validate`, `fast`, `pre-push` and `full`.
+All selected checks run in `full`. Only `pre-push` and `full` run the static build and license report.
 
 ## GitHub Pages workflow contract
 
@@ -132,7 +125,7 @@ deployment and does not replace any check.
 The advisory `core.license-policy` task covers the committed `package-lock.json` for VitePress `1.6.4`.
 It runs only in `pre-push` and `full`, outside `fast` and `pre-commit`. Coverage gaps and findings never
 block publication. No duplicate inventory helper is shipped. Hooks run offline against local
-config; engine commands operate on a supplied checkout without fetching `base_source` themselves, while remote setup
+config; engine commands operate on a supplied checkout without fetching `DEVBASE_COMMIT` themselves, while remote setup
 tasks obtain the selected ref explicitly with tool-managed caches. `npm ci` installs from the npm registry; after it,
 `npm run docs:build`, `npm run docs:preview` and `npm run docs:llms` work offline. Keep `docs:dev` and `docs:preview`
 local due to the Vite/esbuild development-server advisories and never write secrets into docs, fixtures, config or logs.

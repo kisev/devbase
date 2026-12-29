@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: ci). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# Managed by DevBase (profile: ci). Review explicit updates with git diff.
 name: DevBase security
 
 on:
@@ -28,34 +27,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -I -B - <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          required_tasks = {
-              "dev:check-security-secrets": "security.secrets",
-              "dev:check-security-vulnerabilities": "security.vulnerabilities",
-          }
-          manifest = json.loads(Path(".devbase/manifest.json").read_text())
-          components, keys = manifest.get("components"), manifest.get("check_keys")
-          if not isinstance(components, list) or not isinstance(keys, list):
-              raise SystemExit("Invalid DevBase manifest selection")
-          missing = [
-              name
-              for name, component in required_tasks.items()
-              if component not in components or component not in keys
-          ]
-          if missing:
-              print(
-                  "error: optional security profile prerequisite is missing: "
-                  + ", ".join(missing)
-                  + " require selected components and executable check keys; "
-                  + "select the optional security profile and run task dev:sync",
-                  file=sys.stderr,
-              )
-              raise SystemExit(1)
-          PY
+          for component in security.secrets security.vulnerabilities; do
+            if ! python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" component-enabled "$component"; then
+              echo "error: select $component in the project Taskfile before running the security workflow" >&2
+              exit 1
+            fi
+          done
       - name: Restore Trivy vulnerability database cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:

@@ -29,11 +29,11 @@
   synced managed reusable workflow `.github/workflows/devbase-docs-site.yml` from the selected `ci` profile
   (`ci.github` component). Keep least-privilege permissions: caller job `contents: read`, `pages: write`,
   `id-token: write`; managed build job `contents: read`/`pages: read`; deploy job `pages: write`/`id-token: write` in
-  the `github-pages` environment. Do not hand-edit managed workflows or actions; keep third-party actions in managed
+  the `github-pages` environment. Review workflow edits. Keep third-party actions in managed
   workflows pinned to immutable full commit SHAs (local `./` references remain local path references) and never
   weaken required CI checks.
 - Preserve `fast`, `pre-push` and `full` gate semantics. `full` remains the mandatory merge gate; every selected core,
-  docs and ci component check must stay mapped under `[profile_checks]` in `.devbase/gates.toml` to a task in `full`.
+  docs and ci component check must stay mapped in `taskfile.yml` to a task in `full`.
   Never write secrets into docs, fixtures, config, logs or commits; secrets belong only in environment variables.
 - Follow Conventional Commits 1.0.0 from the composed core rules for every commit; commit only on an explicit operator
   command.

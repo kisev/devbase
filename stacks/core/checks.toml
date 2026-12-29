@@ -5,7 +5,7 @@
 id = "sync-check"
 component = "core.sync"
 tool = "devbase-script"
-description = "Check managed files, base fingerprint and gates"
+description = "Validate native settings and tasks"
 command = 'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project . --devbase "$DEVBASE_RUNTIME"'
 tiers = ["fast", "pre-push", "full"]
 

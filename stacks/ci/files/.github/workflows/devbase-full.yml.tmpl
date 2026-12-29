@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: ci). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# Managed by DevBase (profile: ci). Review explicit updates with git diff.
 name: DevBase full
 
 on:
@@ -30,42 +29,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          selected="$(python3 -I -B - <<'PY'
-          import json
-          from pathlib import Path
-
-          manifest = json.loads(Path(".devbase/manifest.json").read_text())
-          components, keys = manifest["components"], manifest["check_keys"]
-          if not isinstance(components, list) or not isinstance(keys, list):
-              raise SystemExit("Invalid DevBase manifest selection")
-          key = "security.vulnerabilities"
-          if (key in components) != (key in keys):
-              raise SystemExit("Inconsistent DevBase vulnerability check selection")
-          print("yes" if key in components else "no")
-          PY
-          )"
-          if [ "$selected" = yes ]; then
+          if python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" component-enabled security.vulnerabilities; then
             export TRIVY_CACHE_DIR="$RUNNER_TEMP/devbase-trivy"
             trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .
             test -n "$(find "$TRIVY_CACHE_DIR" -type f -print -quit)"
             echo "TRIVY_CACHE_DIR=$TRIVY_CACHE_DIR" >> "$GITHUB_ENV"
+          else
+            test "$?" -eq 1
           fi
       - name: Run full gate
         shell: bash
         run: |
           set -euo pipefail
           task --offline full
-      - name: Check managed files against recorded base
+      - name: Check selected project settings
         shell: bash
         run: |
           set -euo pipefail
           task --offline dev:check
       - name: Measure verification tiers
+        id: measure
         shell: bash
         run: |
           set -euo pipefail
-          task --offline --silent dev:measure > devbase-measure.json
+          if python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" component-enabled core.gates; then
+            task --offline --silent dev:measure > devbase-measure.json
+            echo "report=true" >> "$GITHUB_OUTPUT"
+          else
+            test "$?" -eq 1
+          fi
       - name: Upload tier measurements
+        if: steps.measure.outputs.report == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: devbase-measure

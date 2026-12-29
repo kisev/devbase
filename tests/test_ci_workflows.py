@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -14,22 +13,17 @@ import tempfile
 import textwrap
 import tomllib
 from pathlib import Path
-from typing import TypedDict
 
 import pytest
 
 from scripts import devbase
-from tests.remote_target import target_args
+from tests.test_remote_includes import GitConsumerFixture
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 TEMPLATE_ROOT = REPO / "stacks" / "ci" / "files"
 CANONICAL_URL = "https://github.com/kisev/devbase.git"
-MANAGED_HEADER = (
-    "# Managed by DevBase (profile: ci). Do not edit by hand; change the\n"
-    "# template in DevBase and run `task dev:sync`.\n"
-)
-
+MANAGED_HEADER = "# Managed by DevBase (profile: ci). Review explicit updates with git diff.\n"
 DESTINATIONS = {
     ".github/workflows/devbase-fast.yml": (
         "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl"
@@ -555,7 +549,7 @@ class TestPinPermissionAndSetupShape:
     def test_setup_action_installs_pinned_mise_and_states_base_source_checkout(self) -> None:
         text = read_template(".github/actions/devbase-setup/action.yml")
         lower = text.lower()
-        assert "checks out the pinned public DevBase base commit" in text
+        assert "Taskfile-pinned DevBase checkout" in text
         assert "without fetching" not in lower
         assert "no remote fetch" not in lower
         assert "mise-version:" in text
@@ -572,39 +566,27 @@ class TestPinPermissionAndSetupShape:
         assert "http://" not in text
         assert r"[0-9a-f]{40}|[0-9a-f]{64}" in text
         assert "GIT_TERMINAL_PROMPT=0" in text
-        assert "-c credential.helper=" in text
-        assert text.count("GIT_TERMINAL_PROMPT=0") >= 4
-        assert text.count("-c credential.helper=") >= 4
+        assert '"-c", "credential.helper="' in text
         assert "secrets." not in lower
         assert "github.token" not in lower
         assert '--devbase "$DEVBASE_SOURCE"' in text
-        assert "checkout -q --detach" in text
+        assert '"checkout", "-q", "--detach"' in text
         assert "--no-tags" in text
         for forbidden in ("refs/heads", "refs/tags", "origin main", "origin master"):
             assert forbidden not in text
 
     def test_setup_action_resolves_exact_cache_key_and_pinned_sync(self) -> None:
         text = read_template(".github/actions/devbase-setup/action.yml")
-        resolve = extract_step_run(text, "Resolve pinned public DevBase base source")
-        checkout = extract_step_run(text, "Check out pinned public DevBase base commit")
-        check = extract_step_run(text, "Check managed DevBase files")
+        checkout = extract_step_run(text, "Verify the Taskfile and check out the pinned source")
+        assert "fromYaml" in checkout
+        assert "RUNNER_TEMP" in checkout
+        assert "DEVBASE_TASKFILE_SHA256" in checkout
+        assert "hashlib.sha256" in checkout
+        assert "DEVBASE_COMMIT" in checkout
+        assert "DEVBASE_REPO" in checkout
+        assert ".devbase/" not in checkout
         sync = extract_step_run(text, "Verify pinned DevBase sync is a no-op")
-        assert "hashlib.sha256" in resolve
-        assert 'f"{url}\\n{commit}"' in resolve
-        assert "RUNNER_TEMP" in resolve
-        assert "devbase-base" in resolve
-        assert "rev-parse HEAD" in checkout
-        assert "verification failed" in checkout
-        assert (
-            'python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" check --project . --devbase "$DEVBASE_SOURCE"'
-            in check
-        )
-        assert (
-            'python3 -I -B "$DEVBASE_SOURCE/scripts/devbase.py" sync --project . --devbase "$DEVBASE_SOURCE"'
-            in sync
-        )
         assert '"$output" != "No changes"' in sync
-        assert "clean no-op state" in sync
 
 
 class TestTierMapping:
@@ -687,699 +669,177 @@ class TestTierMapping:
         assert "if: always()" not in full
 
 
-class BaseSource(TypedDict):
-    url: str
-    commit: str
-
-
-class ValidManifest(TypedDict):
-    schema_version: int
-    base_source: BaseSource
-    runtime_sha256: str
-
-
-class TestBaseSourceSetupValidation:
+class TestSetupAction(GitConsumerFixture):
     @pytest.fixture(autouse=True)
-    def prepare(self, tmp_path) -> None:
-        self.base = tmp_path
-        self.action_text = read_template(".github/actions/devbase-setup/action.yml")
-        self.resolve_script = extract_step_run(
-            self.action_text, "Resolve pinned public DevBase base source"
+    def runner(self, git_consumer):
+        self.runner_dir = self.project.parent / "runner"
+        self.runner_dir.mkdir()
+        self.output = self.runner_dir / "env"
+        self.env.update(
+            CI="true",
+            RUNNER_TEMP=str(self.runner_dir),
+            GITHUB_ENV=str(self.output),
+            GITHUB_REPOSITORY="example/project",
+            GIT_DEFAULT_HASH="sha1",
         )
-        self.real_git = shutil.which("git")
-        assert self.real_git is not None, "git must be available for offline fixtures"
+        self.action = read_template(".github/actions/devbase-setup/action.yml")
+        self.checkout_step = "Verify the Taskfile and check out the pinned source"
 
-    def valid_manifest(self, commit: str | None = None) -> ValidManifest:
-        return {
-            "schema_version": 3,
-            "runtime_sha256": "a" * 64,
-            "base_source": {
-                "url": CANONICAL_URL,
-                "commit": commit or ("0123456789abcdef" * 2 + "01234567"),
-            },
-        }
+    def run_step(self, name, **kwargs):
+        return self.run_tool("bash", "-c", extract_step_run(self.action, name), **kwargs)
 
-    def install_git_wrapper(self, log_path: Path) -> Path:
-        assert self.real_git is not None
-        wrapper_dir = self.base / "fake-bin"
-        wrapper_dir.mkdir(parents=True, exist_ok=True)
-        wrapper = wrapper_dir / "git"
-        script = (
-            "#!/bin/sh\n"
-            "set -eu\n"
-            'if [ -n "${DEVBASE_TEST_GIT_LOG:-}" ]; then\n'
-            '  printf \'%s\\n\' "$*" >> "$DEVBASE_TEST_GIT_LOG"\n'
-            "fi\n"
-            'if [ -n "${DEVBASE_TEST_FAKE_HEAD:-}" ]; then\n'
-            '  last=""\n'
-            '  prev=""\n'
-            '  for arg in "$@"; do\n'
-            '    prev="$last"\n'
-            '    last="$arg"\n'
-            "  done\n"
-            '  if [ "$prev" = "rev-parse" ] && [ "$last" = "HEAD" ]; then\n'
-            "    printf '%s\\n' \"$DEVBASE_TEST_FAKE_HEAD\"\n"
-            "    exit 0\n"
+    def checkout(self, **kwargs):
+        self.output.write_text("")
+        self.run_step(self.checkout_step, **kwargs)
+        values = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        assert set(values) == {"DEVBASE_SOURCE", "DEVBASE_TASKFILE"}
+        source = Path(values["DEVBASE_SOURCE"])
+        assert values["DEVBASE_TASKFILE"] == str(source / "remote/taskfile.yml")
+        return source, values
+
+    def test_ci_and_task_read_the_same_root(self):
+        self.write_root()
+        replacement = self.taskfile.with_name("Taskfile.yaml")
+        replacement.write_bytes(self.taskfile.read_bytes())
+        self.run_step(self.checkout_step, fail=True, error="Expected one regular root Taskfile")
+        self.taskfile.unlink()
+        self.run_tool("task", "--offline", "dev:sync", env={**self.pair, "CI": ""})
+        _, pair = self.checkout()
+        self.run_step("Check selected DevBase settings", env=pair)
+        self.run_tool("task", "--offline", "dev:check", env=pair)
+
+    def test_exact_clean_public_checkout_and_read_only_verification(self):
+        self.write_root(components=["python.ruff"], commit=self.sha)
+        # Fill initial settings from the exact adopted revision, then customize in the project.
+        self.run_tool("task", "-y", "dev:sync", env={"CI": ""})
+        ruff = self.project / "ruff.toml"
+        ruff.write_text(ruff.read_text().replace("line-length = 100", "line-length = 120"))
+        before = self.snapshot()
+        trace = self.runner_dir / "trace"
+        source, pair = self.checkout(env={"GIT_TRACE": str(trace)})
+        assert source.parent == self.runner_dir
+        key = hashlib.sha256(f"{CANONICAL_URL}\n{self.sha}".encode()).hexdigest()
+        assert key in source.name
+        assert self.run_tool("git", "rev-parse", "HEAD", cwd=source) == self.sha
+        assert (
+            self.run_tool("git", "rev-parse", "--show-object-format", cwd=source)
+            == self.upstream_format
+        )
+        assert f"--no-tags {CANONICAL_URL} {self.sha}" in trace.read_text()
+        assert not self.run_tool("git", "status", "--porcelain", "--ignored", cwd=source)
+        self.env["GIT_ALLOW_PROTOCOL"] = "none"
+        self.run_step("Check selected DevBase settings", env=pair)
+        assert self.run_step("Verify pinned DevBase sync is a no-op", env=pair) == "No changes"
+        self.run_tool("task", "--offline", "dev:check", env=pair)
+        assert self.snapshot() == before
+        tampered = source / "stacks/python/files/ruff.toml.tmpl"
+        tampered.write_text("changed")
+        for step in ("Check selected DevBase settings", "Verify pinned DevBase sync is a no-op"):
+            self.run_step(step, env=pair, fail=True)
+            assert self.snapshot() == before
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        second, _ = self.checkout()
+        assert source != second
+        assert tampered.read_text() == "changed"
+        assert not self.run_tool("git", "status", "--porcelain", "--ignored", cwd=second)
+
+    def test_wrong_include_digest_does_not_export_the_pair(self):
+        self.write_root()
+        digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
+        self.taskfile.write_text(self.taskfile.read_text().replace(digest, "0" * 64))
+        before = self.snapshot()
+        self.run_step(self.checkout_step, fail=True, error="Wrong DevBase include checksum")
+        assert self.snapshot() == before
+        assert not self.output.exists()
+
+    def test_wrong_revision_and_dirty_checkout_do_not_export_the_pair(self):
+        self.write_root()
+        bin_dir = self.runner_dir / "bin"
+        bin_dir.mkdir()
+        wrapper = bin_dir / "git"
+        real = shutil.which("git") or pytest.fail("missing git")
+        wrapper.write_text(
+            "#!/bin/sh\nset -eu\n"
+            'if [ "$6" = fetch ] && [ "$MODE" = revision ]; then exec "$REAL" -C "$5" fetch -q --depth=1 --no-tags "${10}" "$ALT"; fi\nif [ "$6" = checkout ]; then\n'
+            '  if [ "$MODE" = dirty ]; then touch "$5/untracked"; else\n'
+            '    exec "$REAL" -C "$5" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD\n'
             "  fi\n"
-            "fi\n"
-            f'exec {shlex.quote(self.real_git)} "$@"\n'
+            'fi\nexec "$REAL" "$@"\n'
         )
-        wrapper.write_text(script, encoding="utf-8")
         wrapper.chmod(0o755)
-        if not log_path.exists():
-            log_path.write_text("", encoding="utf-8")
-        return wrapper_dir
-
-    def run_resolve(
-        self,
-        workspace: Path,
-        runner_temp: Path,
-        env_file: Path,
-        wrapper_dir: Path,
-        log_path: Path,
-    ) -> subprocess.CompletedProcess[str]:
-        env = offline_env(
-            {
-                "RUNNER_TEMP": str(runner_temp),
-                "GITHUB_ENV": str(env_file),
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "PATH": f"{wrapper_dir}{os.pathsep}{os.environ['PATH']}",
-                "DEVBASE_TEST_GIT_LOG": str(log_path),
-            }
-        )
-        return run_command(["bash", "-c", self.resolve_script], cwd=workspace, env=env)
-
-    def snapshot(self, root: Path) -> dict[str, bytes]:
-        return {
-            path.relative_to(root).as_posix(): path.read_bytes()
-            for path in sorted(root.rglob("*"))
-            if path.is_file() and ".git" not in path.relative_to(root).parts
-        }
-
-    def test_valid_base_source_validation_accepts_40_and_64_char_commits(self, subtests) -> None:
-        commits = (
-            "0123456789abcdef" * 2 + "01234567",
-            "0123456789abcdef" * 4,
-        )
-        for index, commit in enumerate(commits):
-            with subtests.test(commit_length=len(commit)):
-                case = self.base / f"valid-{index}"
-                workspace = case / "workspace"
-                (workspace / ".devbase").mkdir(parents=True)
-                (workspace / ".devbase" / "manifest.json").write_text(
-                    json.dumps(self.valid_manifest(commit)), encoding="utf-8"
-                )
-                runner_temp = case / "runner-temp"
-                env_file = case / "github-env"
-                env_file.write_text("", encoding="utf-8")
-                log_path = case / "git.log"
-                wrapper_dir = self.install_git_wrapper(log_path)
-                before = self.snapshot(workspace)
-
-                proc = self.run_resolve(workspace, runner_temp, env_file, wrapper_dir, log_path)
-                assert proc.returncode == 0, combined(proc)
-                assert self.snapshot(workspace) == before
-                assert log_path.read_text(encoding="utf-8") == ""
-
-                values = {}
-                for line in env_file.read_text(encoding="utf-8").splitlines():
-                    key, _sep, value = line.partition("=")
-                    values[key] = value
-                expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{commit}".encode()).hexdigest()
-                checkout = Path(values["DEVBASE_BASE_CHECKOUT"])
-                assert values["DEVBASE_BASE_URL"] == CANONICAL_URL
-                assert values["DEVBASE_BASE_COMMIT"] == commit
-                assert checkout.parent == runner_temp
-                assert checkout.name.startswith(f"devbase-base-{expected_key}-")
-                assert "DEVBASE_SOURCE" not in values
-                assert "DEVBASE_TASKFILE" not in values
-
-    def test_invalid_or_legacy_provenance_fails_before_git_or_writes(self, subtests) -> None:
-        base_manifest = self.valid_manifest()
-        invalid_payloads: list[tuple[str, str | None]] = [
-            ("missing", None),
-            ("malformed-json", "{not-json"),
-            ("root-list", "[]"),
-            (
-                "schema-v1",
-                json.dumps({"schema_version": 1, "profiles": ["core"], "files": {}}),
-            ),
-            (
-                "schema-v2",
-                json.dumps({"schema_version": 2, "profiles": ["core"], "files": {}}),
-            ),
-            ("schema-bool", json.dumps({**base_manifest, "schema_version": True})),
-            ("schema-float", json.dumps({**base_manifest, "schema_version": 3.0})),
-            ("schema-v4", json.dumps({**base_manifest, "schema_version": 4})),
-        ]
-        legacy = dict(base_manifest)
-        legacy.pop("runtime_sha256")
-        invalid_payloads.append(("no-runtime", json.dumps(legacy)))
-        for digest in (None, 42, "a" * 63, "a" * 65, "A" * 64, "z" * 64):
-            invalid_payloads.append(
-                ("bad-runtime", json.dumps({**base_manifest, "runtime_sha256": digest}))
-            )
-        missing_base_source = dict(base_manifest)
-        missing_base_source.pop("base_source")
-        invalid_payloads.append(("missing-base-source", json.dumps(missing_base_source)))
-        invalid_payloads.append(
-            ("base-source-list", json.dumps({**base_manifest, "base_source": []}))
-        )
-
-        bad_url_cases = (
-            "http://github.com/kisev/devbase.git",
-            "https://user@github.com/kisev/devbase.git",
-            "https://github.com/other/devbase.git",
-            CANONICAL_URL + "?ref=main",
-            "",
-        )
-        for index, url in enumerate(bad_url_cases):
-            invalid_payloads.append(
-                (
-                    f"bad-url-{index}",
-                    json.dumps(
-                        {
-                            **base_manifest,
-                            "base_source": {
-                                "url": url,
-                                "commit": base_manifest["base_source"]["commit"],
-                            },
-                        }
-                    ),
-                )
-            )
-        invalid_payloads.append(
-            (
-                "missing-url",
-                json.dumps(
-                    {
-                        **base_manifest,
-                        "base_source": {"commit": base_manifest["base_source"]["commit"]},
-                    }
-                ),
-            )
-        )
-
-        bad_commits = (
-            "main",
-            "HEAD",
-            "v1.2.3",
-            "a" * 12,
-            "a" * 39,
-            "a" * 41,
-            "A" * 40,
-            "g" * 40,
-            "",
-            123,
-            None,
-        )
-        for index, commit in enumerate(bad_commits):
-            invalid_payloads.append(
-                (
-                    f"bad-commit-{index}",
-                    json.dumps(
-                        {
-                            **base_manifest,
-                            "base_source": {"url": CANONICAL_URL, "commit": commit},
-                        }
-                    ),
-                )
-            )
-        invalid_payloads.append(
-            (
-                "missing-commit",
-                json.dumps(
-                    {
-                        **base_manifest,
-                        "base_source": {"url": CANONICAL_URL},
-                    }
-                ),
-            )
-        )
-
-        for index, (label, payload) in enumerate(invalid_payloads):
-            with subtests.test(case=label):
-                case = self.base / f"invalid-{index}"
-                workspace = case / "workspace"
-                (workspace / ".devbase").mkdir(parents=True)
-                manifest_path = workspace / ".devbase" / "manifest.json"
-                if payload is not None:
-                    manifest_path.write_text(payload, encoding="utf-8")
-                runner_temp = case / "runner-temp"
-                env_file = case / "github-env"
-                env_file.write_text("", encoding="utf-8")
-                log_path = case / "git.log"
-                wrapper_dir = self.install_git_wrapper(log_path)
-                before = self.snapshot(workspace)
-
-                proc = self.run_resolve(workspace, runner_temp, env_file, wrapper_dir, log_path)
-                assert proc.returncode != 0, combined(proc)
-                output = combined(proc)
-                assert "explicit local DevBase sync/update" in output
-                assert "manifest" in output.lower()
-                assert self.snapshot(workspace) == before
-                assert log_path.read_text(encoding="utf-8") == ""
-                assert not runner_temp.exists()
-
-    def test_missing_runner_environment_fails_closed(self) -> None:
-        workspace = self.base / "missing-env-workspace"
-        (workspace / ".devbase").mkdir(parents=True)
-        (workspace / ".devbase" / "manifest.json").write_text(
-            json.dumps(self.valid_manifest()), encoding="utf-8"
-        )
-        wrapper_dir = self.install_git_wrapper(self.base / "missing-env-git.log")
-        env = offline_env(
-            {
-                "RUNNER_TEMP": "",
-                "GITHUB_ENV": "",
-                "PATH": f"{wrapper_dir}{os.pathsep}{os.environ['PATH']}",
-            }
-        )
-        proc = run_command(["bash", "-c", self.resolve_script], cwd=workspace, env=env)
-        assert proc.returncode != 0
-        assert "RUNNER_TEMP and GITHUB_ENV" in combined(proc)
-        env_file = self.base / "github-env"
-        for separator in ("\r", "\n"):
-            env.update(RUNNER_TEMP=f"temp{separator}line", GITHUB_ENV=str(env_file))
-            proc = run_command(["bash", "-c", self.resolve_script], cwd=workspace, env=env)
-            assert proc.returncode != 0
-            assert "RUNNER_TEMP must be a single line" in combined(proc)
-            assert not env_file.exists()
-
-
-class TestBaseSourceSetupGitFixture:
-    upstream_format = "sha1"
-
-    @pytest.fixture(autouse=True)
-    def prepare(self, tmp_path) -> None:
-        self.base = tmp_path
-        self.action_text = read_template(".github/actions/devbase-setup/action.yml")
-        real_git = shutil.which("git")
-        assert real_git is not None, "git must be available for offline fixtures"
-        assert real_git is not None
-        self.real_git = str(Path(real_git).resolve())
-
-    def _git(self, repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        proc = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "-c",
-                "user.name=DevBase CI Test",
-                "-c",
-                "user.email=devbase-ci-test@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-                *args,
-            ],
-            env=offline_env(),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if check and proc.returncode != 0:
-            raise AssertionError(
-                f"git {' '.join(args)} failed in {repo}: {proc.stdout}\n{proc.stderr}"
-            )
-        return proc
-
-    def head(self, repo: Path) -> str:
-        return self._git(repo, "rev-parse", "HEAD").stdout.strip()
-
-    def make_source(self, name: str) -> Path:
-        source = self.base / f"{name}-source"
-        source.mkdir(parents=True)
-        for directory in (
-            "scripts",
-            "remote",
-            "core",
-            "stacks",
-            "templates/hooks",
-            "packs/licenses",
+        before = self.snapshot()
+        for mode, error in (
+            ("revision", "Wrong DevBase checkout revision"),
+            ("dirty", "Dirty DevBase checkout"),
         ):
-            shutil.copytree(
-                REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
-            )
-        self._git(source, "init", "-q", "-b", "main", f"--object-format={self.upstream_format}")
-        self._git(source, "config", "uploadpack.allowAnySHA1InWant", "true")
-        self._git(source, "add", "-A")
-        self._git(source, "commit", "-q", "-m", "initial fixture")
-        return source
+            env = {
+                "PATH": f"{bin_dir}:{self.env['PATH']}",
+                "REAL": real,
+                "MODE": mode,
+                "ALT": self.sha,
+            }
+            self.run_step(self.checkout_step, env=env, fail=True, error=error)
+            assert not self.output.exists()
+            assert self.snapshot() == before
 
-    def commit_change(self, source: Path, relative: str, content: str, message: str) -> str:
-        path = source / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        self._git(source, "add", "-A")
-        self._git(source, "commit", "-q", "-m", message)
-        return self.head(source)
+    def test_invalid_inputs_fail_before_git_or_writes(self, subtests):
+        self.write_root()
+        original = self.taskfile.read_text()
+        trace = self.project.parent / "trace"
+        for old, new in (
+            (self.main, "main"),
+            (self.main, "1" * 41),
+            (self.main, "F" * 40),
+            (CANONICAL_URL, "https://example.org/devbase.git"),
+            ("    checksum: *digest\n", ""),
+            ("flatten: true", "flatten: false"),
+            ("ref=main", f"ref={self.sha}"),
+            ("{{.DEVBASE_TASKFILE", "{{.WRONG_TASKFILE"),
+        ):
+            with subtests.test(value=new):
+                self.taskfile.write_text(original.replace(old, new))
+                before = self.snapshot()
+                self.run_step(self.checkout_step, env={"GIT_TRACE": str(trace)}, fail=True)
+                assert self.snapshot() == before
+                assert not trace.exists()
+                assert not list(self.runner_dir.iterdir())
+        self.taskfile.write_text(original)
+        self.run_step(self.checkout_step, env={"GITHUB_ENV": ""}, fail=True)
+        assert not list(self.runner_dir.iterdir())
 
-    def make_project(self, source: Path, name: str) -> Path:
-        project = self.base / f"{name}-project"
-        project.mkdir(parents=True, exist_ok=True)
-        config = (
-            "[devbase]\n"
-            'profiles = ["core"]\n'
-            "components = []\n"
-            "exclude_components = []\n"
-            "extensions = []\n\n"
-            "[license]\n"
-            'copyright_holder = "CI Workflow Test"\n'
-            'copyright_year = "2026"\n\n'
-            "[overrides]\n"
-            "exclude = []\n"
-            "excluded_tools = []\n\n"
-            "[overrides.paths]\n"
-        )
-        config_path = project / ".devbase" / "config.toml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(config, encoding="utf-8")
-        checks = devbase.load_profile_checks(source, None, devbase.load_config(config_path))
-        (project / ".devbase/gates.toml").write_text(devbase._default_gates(checks))
-        (project / "taskfile.yml").write_text(
+    def test_self_hosted_checkout_must_match_runner_commit(self):
+        (self.base / "taskfile.yml").write_text(
             "version: '3'\nincludes:\n  devbase:\n"
-            "    taskfile: '{{.DEVBASE_TASKFILE | default "
-            '"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}\'\n'
+            "    taskfile: '{{.DEVBASE_TASKFILE | default \"remote/taskfile.yml\"}}'\n"
             "    flatten: true\n"
+            "vars:\n  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.license, core.prek]\n"
         )
-        return project
-
-    def make_fixture(self, name: str) -> tuple[Path, Path, str, dict[str, object]]:
-        source = self.make_source(name)
-        commit = self.head(source)
-        project = self.make_project(source, name)
-        sync = run_command(
-            [
-                sys.executable,
-                str(SCRIPT),
-                "sync",
-                "--project",
-                str(project),
-                "--devbase",
-                str(source),
-                "--remote",
-                *target_args(source),
-            ],
-            cwd=project,
-            env=offline_env({"XDG_CACHE_HOME": str(self.base / "local-cache")}),
+        self.run_tool("task", "--offline", "dev:sync", cwd=self.base, env={"CI": ""})
+        self.run_tool("git", "add", ".", cwd=self.base)
+        self.run_tool("git", "commit", "-qm", "test: self-hosted source", cwd=self.base)
+        self.env.update(
+            GITHUB_REPOSITORY="kisev/devbase", GIT_ALLOW_PROTOCOL="none", GITHUB_SHA=self.main
         )
-        assert sync.returncode == 0, combined(sync)
-        assert {path.name for path in (project / ".devbase").iterdir()} == {
-            "config.toml",
-            "gates.toml",
-            "manifest.json",
-        }
-        manifest = json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
-        assert manifest["base_source"] == {"url": CANONICAL_URL, "commit": commit}
-        return source, project, commit, manifest
-
-    def write_git_config(self, name: str, source: Path) -> Path:
-        config = self.base / f"{name}.gitconfig"
-        config.write_text(
-            f'[url "{source}"]\n\tinsteadOf = {CANONICAL_URL}\n[safe]\n\tdirectory = *\n',
-            encoding="utf-8",
+        self.run_step(
+            self.checkout_step, cwd=self.base, fail=True, error="Wrong DevBase checkout revision"
         )
-        return config
-
-    def install_git_wrapper(self, name: str, log_path: Path) -> Path:
-        wrapper_dir = self.base / f"{name}-fake-bin"
-        wrapper_dir.mkdir(parents=True, exist_ok=True)
-        wrapper = wrapper_dir / "git"
-        script = (
-            "#!/bin/sh\n"
-            "set -eu\n"
-            'if [ -n "${DEVBASE_TEST_GIT_LOG:-}" ]; then\n'
-            '  printf \'%s\\n\' "$*" >> "$DEVBASE_TEST_GIT_LOG"\n'
-            "fi\n"
-            'if [ -n "${DEVBASE_TEST_FAKE_HEAD:-}" ]; then\n'
-            '  last=""\n'
-            '  prev=""\n'
-            '  for arg in "$@"; do\n'
-            '    prev="$last"\n'
-            '    last="$arg"\n'
-            "  done\n"
-            '  if [ "$prev" = "rev-parse" ] && [ "$last" = "HEAD" ]; then\n'
-            "    printf '%s\\n' \"$DEVBASE_TEST_FAKE_HEAD\"\n"
-            "    exit 0\n"
-            "  fi\n"
-            "fi\n"
-            f'exec {shlex.quote(self.real_git)} "$@"\n'
+        assert not self.output.exists()
+        self.env["GITHUB_SHA"] = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
+        source, pair = self.checkout(cwd=self.base)
+        assert source == self.base
+        self.run_step("Check selected DevBase settings", cwd=self.base, env=pair)
+        assert (
+            self.run_step("Verify pinned DevBase sync is a no-op", cwd=self.base, env=pair)
+            == "No changes"
         )
-        wrapper.write_text(script, encoding="utf-8")
-        wrapper.chmod(0o755)
-        log_path.write_text("", encoding="utf-8")
-        return wrapper_dir
-
-    def action_env(
-        self,
-        workspace: Path,
-        runner_temp: Path,
-        env_file: Path,
-        git_config: Path,
-        wrapper_dir: Path,
-        log_path: Path,
-        extra: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        environment = {
-            "CI": "true",
-            "XDG_CACHE_HOME": str(self.base / "cache"),
-            "RUNNER_TEMP": str(runner_temp),
-            "GITHUB_ENV": str(env_file),
-            "GIT_CONFIG_GLOBAL": str(git_config),
-            "PATH": f"{wrapper_dir}{os.pathsep}{os.environ['PATH']}",
-            "DEVBASE_TEST_GIT_LOG": str(log_path),
-        }
-        if extra:
-            environment.update(extra)
-        return offline_env(environment)
-
-    def run_action_script(
-        self, step_name: str, workspace: Path, env: dict[str, str]
-    ) -> subprocess.CompletedProcess[str]:
-        script = extract_step_run(self.action_text, step_name)
-        return run_command(["bash", "-c", script], cwd=workspace, env=env)
-
-    def env_file_values(self, env_file: Path) -> dict[str, str]:
-        values: dict[str, str] = {}
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            key, separator, value = line.partition("=")
-            if separator:
-                values[key] = value
-        return values
-
-    def run_resolve_and_checkout(
-        self,
-        workspace: Path,
-        runner_temp: Path,
-        env_file: Path,
-        env: dict[str, str],
-    ) -> dict[str, str]:
-        resolve = self.run_action_script(
-            "Resolve pinned public DevBase base source", workspace, env
-        )
-        assert resolve.returncode == 0, combined(resolve)
-        values = self.env_file_values(env_file)
-        env.update(values)
-        checkout = self.run_action_script(
-            "Check out pinned public DevBase base commit", workspace, env
-        )
-        assert checkout.returncode == 0, combined(checkout)
-        env.update(self.env_file_values(env_file))
-        return self.env_file_values(env_file)
-
-    def test_setup_checks_out_exact_commit_and_never_reuses_dirty_head(self) -> None:
-        source, project, commit, _manifest = self.make_fixture("clean")
-        runner_temp = self.base / "runner-temp-clean"
-        env_file = self.base / "github-env-clean"
-        env_file.write_text("", encoding="utf-8")
-        log_path = self.base / "git-clean.log"
-        wrapper_dir = self.install_git_wrapper("clean", log_path)
-        git_config = self.write_git_config("clean", source)
-        env = self.action_env(project, runner_temp, env_file, git_config, wrapper_dir, log_path)
-        before = self.snapshot(project)
-
-        values = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-        expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{commit}".encode()).hexdigest()
-        checkout = Path(values["DEVBASE_BASE_CHECKOUT"])
-        assert checkout.parent == runner_temp
-        assert checkout.name.startswith(f"devbase-base-{expected_key}-")
-        assert values["DEVBASE_SOURCE"] == str(checkout)
-        assert values["DEVBASE_TASKFILE"] == str(checkout / "remote/taskfile.yml")
-        assert self.head(checkout) == commit
-        assert self._git(checkout, "remote", "get-url", "origin").stdout.strip() == CANONICAL_URL
-        fetch_log = log_path.read_text(encoding="utf-8")
-        assert "fetch" in fetch_log
-        assert "credential.helper=" in fetch_log
-        assert "--no-tags" in fetch_log
-
-        check = self.run_action_script("Check managed DevBase files", project, env)
-        assert check.returncode == 0, combined(check)
-        assert "OK" in check.stdout
-        sync = self.run_action_script("Verify pinned DevBase sync is a no-op", project, env)
-        assert sync.returncode == 0, combined(sync)
-        assert sync.stdout.strip() == "No changes"
-        task = run_command(["task", "--offline", "dev:check"], cwd=project, env=env)
-        assert task.returncode == 0, combined(task)
-        assert "OK" in task.stdout
-        assert self.snapshot(project) == before
-
-        log_path.write_text("", encoding="utf-8")
-        (checkout / "scripts/devbase.py").write_text("raise SystemExit(99)\n")
-        (checkout / "remote/taskfile.yml").write_text("dirty\n")
-        assert self.head(checkout) == commit
-        again = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-        fresh = Path(again["DEVBASE_SOURCE"])
-        assert fresh != checkout
-        assert again["DEVBASE_TASKFILE"] == str(fresh / "remote/taskfile.yml")
-        assert "fetch" in log_path.read_text()
-        assert self.head(fresh) == commit
-        check_again = self.run_action_script("Check managed DevBase files", project, env)
-        assert check_again.returncode == 0, combined(check_again)
-        sync_again = self.run_action_script("Verify pinned DevBase sync is a no-op", project, env)
-        assert sync_again.returncode == 0, combined(sync_again)
-        assert sync_again.stdout.strip() == "No changes"
-        assert self.snapshot(project) == before
-
-    def test_setup_recreates_cache_when_head_does_not_match_commit(self) -> None:
-        source, project, old_commit, _manifest = self.make_fixture("stale-cache")
-        new_commit = self.commit_change(source, "notes.txt", "newer base\n", "newer base")
-        assert old_commit != new_commit
-
-        runner_temp = self.base / "runner-temp-stale"
-        expected_key = hashlib.sha256(f"{CANONICAL_URL}\n{old_commit}".encode()).hexdigest()
-        checkout = runner_temp / "devbase-base" / expected_key
-        clone = run_command(
-            ["git", "clone", "-q", str(source), str(checkout)],
-            cwd=self.base,
-            env=offline_env(),
-        )
-        assert clone.returncode == 0, combined(clone)
-        self._git(checkout, "checkout", "-q", "--detach", new_commit)
-        assert self.head(checkout) == new_commit
-        marker = checkout / "stale-marker.txt"
-        marker.write_text("stale\n", encoding="utf-8")
-
-        env_file = self.base / "github-env-stale"
-        env_file.write_text("", encoding="utf-8")
-        log_path = self.base / "git-stale.log"
-        wrapper_dir = self.install_git_wrapper("stale", log_path)
-        git_config = self.write_git_config("stale", source)
-        env = self.action_env(project, runner_temp, env_file, git_config, wrapper_dir, log_path)
-        before = self.snapshot(project)
-
-        values = self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-        assert values["DEVBASE_SOURCE"] != str(checkout)
-        assert self.head(Path(values["DEVBASE_SOURCE"])) == old_commit
-        assert marker.exists()
-        check = self.run_action_script("Check managed DevBase files", project, env)
-        assert check.returncode == 0, combined(check)
-        assert self.snapshot(project) == before
-
-    def test_setup_fails_closed_when_checked_out_commit_mismatches(self) -> None:
-        source, project, commit, _manifest = self.make_fixture("mismatch")
-        runner_temp = self.base / "runner-temp-mismatch"
-        env_file = self.base / "github-env-mismatch"
-        env_file.write_text("", encoding="utf-8")
-        log_path = self.base / "git-mismatch.log"
-        wrapper_dir = self.install_git_wrapper("mismatch", log_path)
-        git_config = self.write_git_config("mismatch", source)
-        env = self.action_env(project, runner_temp, env_file, git_config, wrapper_dir, log_path)
-        before = self.snapshot(project)
-        resolve = self.run_action_script("Resolve pinned public DevBase base source", project, env)
-        assert resolve.returncode == 0, combined(resolve)
-        env.update(self.env_file_values(env_file))
-        wrong_commit = "b" * len(commit)
-        assert wrong_commit != commit
-        env["DEVBASE_TEST_FAKE_HEAD"] = wrong_commit
-        checkout = self.run_action_script(
-            "Check out pinned public DevBase base commit", project, env
-        )
-        assert checkout.returncode != 0
-        output = combined(checkout)
-        assert "verification failed" in output
-        assert commit in output
-        assert wrong_commit in output
-        assert "DEVBASE_SOURCE" not in self.env_file_values(env_file)
-        assert "DEVBASE_TASKFILE" not in self.env_file_values(env_file)
-        assert self.snapshot(project) == before
-
-    def test_setup_check_and_pinned_sync_fail_closed_on_drift_and_mismatch(
-        self,
-        subtests,
-    ) -> None:
-        source, project, _commit, _manifest = self.make_fixture("drift")
-        runner_temp = self.base / "runner-temp-drift"
-        env_file = self.base / "github-env-drift"
-        env_file.write_text("", encoding="utf-8")
-        log_path = self.base / "git-drift.log"
-        wrapper_dir = self.install_git_wrapper("drift", log_path)
-        git_config = self.write_git_config("drift", source)
-        env = self.action_env(project, runner_temp, env_file, git_config, wrapper_dir, log_path)
-        self.run_resolve_and_checkout(project, runner_temp, env_file, env)
-
-        managed = project / ".editorconfig"
-        original = managed.read_bytes()
-        managed.write_text("root = true\n# local drift\n", encoding="utf-8")
-        before = self.snapshot(project)
-        check = self.run_action_script("Check managed DevBase files", project, env)
-        assert check.returncode != 0
-        assert "MODIFIED .editorconfig" in combined(check)
-        assert self.snapshot(project) == before
-        sync = self.run_action_script("Verify pinned DevBase sync is a no-op", project, env)
-        assert sync.returncode != 0
-        assert "pinned CI sync requires a clean no-op state" in combined(sync)
-        assert self.snapshot(project) == before
-
-        managed.write_bytes(original)
-        manifest_path = project / ".devbase" / "manifest.json"
-        original_manifest = manifest_path.read_bytes()
-        mutate = json.loads(original_manifest.decode("utf-8"))
-        recorded_fingerprint = mutate["base_fingerprint"]
-        replacement = "0" * 64 if recorded_fingerprint != "0" * 64 else "1" * 64
-        mutate["base_fingerprint"] = replacement
-        manifest_path.write_text(
-            json.dumps(mutate, sort_keys=True, indent=2) + "\n", encoding="utf-8"
-        )
-        before_mismatch = self.snapshot(project)
-        check_mismatch = self.run_action_script("Check managed DevBase files", project, env)
-        assert check_mismatch.returncode != 0
-        assert "STALE_BASE" in combined(check_mismatch)
-        assert self.snapshot(project) == before_mismatch
-        sync_mismatch = self.run_action_script(
-            "Verify pinned DevBase sync is a no-op", project, env
-        )
-        assert sync_mismatch.returncode != 0
-        assert "base fingerprint mismatch" in combined(sync_mismatch)
-        assert self.snapshot(project) == before_mismatch
-
-        for field, value in (("runtime_sha256", "0" * 64), ("check_keys", [])):
-            with subtests.test(field=field):
-                manifest_path.write_text(
-                    json.dumps({**json.loads(original_manifest), field: value})
-                )
-                before_mismatch = self.snapshot(project)
-                for step in (
-                    "Check managed DevBase files",
-                    "Verify pinned DevBase sync is a no-op",
-                ):
-                    rejected = self.run_action_script(step, project, env)
-                    assert rejected.returncode != 0, combined(rejected)
-                    assert self.snapshot(project) == before_mismatch
-
-    def snapshot(self, root: Path) -> dict[str, bytes]:
-        return {
-            path.relative_to(root).as_posix(): path.read_bytes()
-            for path in sorted(root.rglob("*"))
-            if path.is_file() and ".git" not in path.relative_to(root).parts
-        }
+        self.run_tool("task", "--offline", "dev:check", cwd=self.base, env=pair)
 
 
-class TestSha256SetupGitFixture(TestBaseSourceSetupGitFixture):
+class TestSha256SetupAction(TestSetupAction):
     upstream_format = "sha256"
 
 
-class TestSecurityWorkflowBoundary:
+class TestSecurityWorkflowBoundary(GitConsumerFixture):
     @pytest.fixture(autouse=True)
     def prepare(self, tmp_path) -> None:
         self.text = read_template(".github/workflows/devbase-security.yml")
@@ -1407,72 +867,75 @@ class TestSecurityWorkflowBoundary:
         assert re.search(r"(?m)^\s+actionlint\s", self.text) is None
         assert re.search(r"(?m)^\s+zizmor\s", self.text) is None
 
-    def test_security_prerequisite_fails_closed_when_tasks_are_missing(self, subtests) -> None:
+    def test_security_prerequisite_fails_closed_when_tasks_are_missing(self):
         script = extract_step_run(self.text, "Verify optional security profile prerequisite")
-        with tempfile.TemporaryDirectory(prefix="devbase-security-prereq-") as tmp:
-            project = Path(tmp)
-            manifest = project / ".devbase/manifest.json"
-            manifest.parent.mkdir()
-            selected = ["security.secrets", "security.vulnerabilities"]
-            manifest.write_text(json.dumps({"components": selected, "check_keys": []}))
-            missing = run_command(["bash", "-c", script], cwd=project, env=offline_env())
-            assert missing.returncode != 0
-            output = combined(missing)
-            assert "optional security profile prerequisite" in output
-            assert "dev:check-security-secrets" in output
-            assert "dev:check-security-vulnerabilities" in output
+        for excluded in ("security.vulnerabilities", "security.secrets"):
+            self.write_root(profiles=["security"], exclude=["core.gates", excluded])
+            self.run_tool("bash", "-c", script, env=self.pair, fail=True, error=excluded)
+        self.write_root(profiles=["security"])
+        self.run_tool("bash", "-c", script, env=self.pair)
 
-            valid = {"components": selected, "check_keys": selected}
-            manifest.write_text(json.dumps(valid))
-            present = run_command(["bash", "-c", script], cwd=project, env=offline_env())
-            assert present.returncode == 0, combined(present)
-            for field in valid:
-                for bad in ([selected[0]], [selected[1]], None, " ".join(selected)):
-                    with subtests.test(field=field, bad=bad):
-                        manifest.write_text(json.dumps({**valid, field: bad}))
-                        excluded = run_command(
-                            ["bash", "-c", script], cwd=project, env=offline_env()
-                        )
-                        assert excluded.returncode != 0
-
-    def test_full_provisions_only_selected_vulnerabilities_before_gate(self) -> None:
+    def test_full_provisions_only_selected_vulnerabilities_before_gate(self):
         full = read_template(".github/workflows/devbase-full.yml")
         step = "Provision Trivy database for selected full checks"
         script = extract_step_run(full, step)
         assert full.index(step) < full.index("task --offline full")
-        with tempfile.TemporaryDirectory(prefix="devbase-full-security-") as tmp:
-            project = Path(tmp)
-            manifest = project / ".devbase/manifest.json"
-            manifest.parent.mkdir()
-            github_env = project / "env"
-            trivy = project / "trivy"
-            trivy.write_text(
-                '#!/bin/sh\nset -eu\n[ "$*" = "fs --download-db-only --cache-dir $TRIVY_CACHE_DIR ." ]\n'
-                'mkdir -p "$TRIVY_CACHE_DIR"\ntouch "$TRIVY_CACHE_DIR/db"\n'
-            )
-            trivy.chmod(0o755)
-            env = offline_env(
-                {"RUNNER_TEMP": tmp, "GITHUB_ENV": str(github_env), "PATH": f"{tmp}:/usr/bin:/bin"}
-            )
-            manifest.write_text(
-                json.dumps({"components": ["security.secrets"], "check_keys": ["security.secrets"]})
-            )
-            skip = run_command(["bash", "-c", script], cwd=project, env=env)
-            assert skip.returncode == 0, combined(skip)
-            assert not github_env.exists()
-            vuln = ["security.vulnerabilities"]
-            for components, keys in ((vuln, []), ([], vuln)):
-                manifest.write_text(json.dumps({"components": components, "check_keys": keys}))
-                mismatch = run_command(["bash", "-c", script], cwd=project, env=env)
-                assert mismatch.returncode != 0
-                assert not github_env.exists()
-            manifest.write_text(json.dumps({"components": vuln, "check_keys": vuln}))
-            selected = run_command(["bash", "-c", script], cwd=project, env=env)
-            assert selected.returncode == 0, combined(selected)
-            assert github_env.read_text() == f"TRIVY_CACHE_DIR={tmp}/devbase-trivy\n"
-            trivy.write_text("#!/bin/sh\nexit 1\n")
-            failed = run_command(["bash", "-c", script], cwd=project, env=env)
-            assert failed.returncode != 0
+        runner = self.project.parent / "runner"
+        runner.mkdir()
+        github_env = runner / "env"
+        trivy = runner / "trivy"
+        trivy.write_text(
+            '#!/bin/sh\nset -eu\n[ "$*" = "fs --download-db-only --cache-dir $TRIVY_CACHE_DIR ." ]\n'
+            'mkdir -p "$TRIVY_CACHE_DIR"\ntouch "$TRIVY_CACHE_DIR/db"\n'
+        )
+        trivy.chmod(0o755)
+        env = {
+            **self.pair,
+            "RUNNER_TEMP": str(runner),
+            "GITHUB_ENV": str(github_env),
+            "PATH": f"{runner}:{self.env['PATH']}",
+        }
+        self.write_root(components=["security.secrets"])
+        self.run_tool("bash", "-c", script, env=env)
+        assert not github_env.exists()
+        self.write_root(components=["security.unknown"])
+        self.run_tool("bash", "-c", script, env=env, fail=True)
+        assert not github_env.exists()
+        self.write_root(components=["security.vulnerabilities"])
+        self.run_tool("bash", "-c", script, env=env)
+        assert github_env.read_text() == f"TRIVY_CACHE_DIR={runner}/devbase-trivy\n"
+        trivy.write_text("#!/bin/sh\nexit 1\n")
+        self.run_tool("bash", "-c", script, env=env, fail=True)
+
+    def test_full_publishes_measurements_only_for_tier_adopters(self):
+        full = read_template(".github/workflows/devbase-full.yml")
+        script = extract_step_run(full, "Measure verification tiers")
+        assert "if: steps.measure.outputs.report == 'true'" in full
+        report = self.project / "devbase-measure.json"
+        output = self.project.parent / "outputs"
+        env = {**self.pair, "GITHUB_OUTPUT": str(output)}
+        self.write_root()
+        self.run_tool("bash", "-c", script, env=env)
+        assert not report.exists()
+        assert not output.exists()
+        self.write_root(
+            exclude=["core.license", "core.license-policy", "core.prek"],
+            extra="""tasks:
+  fast:
+    cmds:
+      - task: dev:check
+  pre-push:
+    cmds:
+      - task: fast
+  full:
+    cmds:
+      - task: pre-push
+""",
+        )
+        self.run_tool("task", "--offline", "dev:sync", env=env)
+        self.run_tool("bash", "-c", script, env=env)
+        assert report.is_file() and json.loads(report.read_bytes())
+        assert output.read_text() == "report=true\n"
 
     def test_security_trivy_cache_boundary_is_online_then_offline(self) -> None:
         provisioning = extract_step_run(self.text, "Provision Trivy vulnerability database")
@@ -1500,72 +963,28 @@ class TestSecurityWorkflowBoundary:
         assert "set -euo pipefail" in vulnerability_step
 
 
-class TestCiCheckCommandExecution:
+class TestCiCheckCommandExecution(GitConsumerFixture):
     @pytest.fixture(autouse=True)
-    def prepare(self, tmp_path) -> None:
-        self.base = tmp_path
-        self.project = self.base / "project"
-        (self.project / ".devbase").mkdir(parents=True)
-        config = (
-            "[devbase]\n"
-            'profiles = ["core", "ci"]\n'
-            "components = []\n"
-            "exclude_components = []\n"
-            f"source = {json.dumps(str(REPO))}\n"
-            "extensions = []\n\n"
-            "[license]\n"
-            'copyright_holder = "DevBase CI Check Test"\n'
-            'copyright_year = "2026"\n\n'
-            "[overrides]\n"
-            "exclude = []\n"
-            "excluded_tools = []\n\n"
-            "[overrides.paths]\n"
-        )
-        (self.project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
-        sync = run_command(
-            [sys.executable, str(SCRIPT), "sync", "--project", str(self.project)],
-            cwd=self.project,
-            env=offline_env(),
-        )
-        assert sync.returncode == 0, combined(sync)
-        assert not (self.project / ".devbase/taskfile.yml").exists()
-        self.bin_dir = self.base / "fake-bin"
+    def prepare(self, git_consumer, tmp_path):
+        self.write_root(components=["ci.actionlint", "ci.zizmor"])
+        self.run_tool("task", "-y", "dev:setup")
+        workflows = self.project / ".github/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "project.yml").write_text(read_template(".github/workflows/devbase-fast.yml"))
+        self.bin_dir = tmp_path / "fake-bin"
         write_fake_ci_lint_binaries(self.bin_dir)
-        self.args_log = self.base / "args.log"
-        self.args_log.write_text("", encoding="utf-8")
+        self.args_log = tmp_path / "args.log"
+        self.args_log.write_text("")
 
-    def run_check(
-        self,
-        name: str,
-        *,
-        path: str | None = None,
-        finding: bool = False,
-    ) -> subprocess.CompletedProcess[str]:
-        env = offline_env(
-            {
-                "PATH": path
-                if path is not None
-                else f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
-                "DEVBASE_FAKE_ARGS_LOG": str(self.args_log),
-                "DEVBASE_FAKE_FINDING": "1" if finding else "0",
-            }
-        )
-        return run_command(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(SCRIPT),
-                "run-check",
-                f"dev:check-ci-{name}",
-                "--project",
-                ".",
-                "--devbase",
-                str(REPO),
-            ],
-            cwd=self.project,
-            env=env,
-        )
+    def run_check(self, name, *, path=None, finding=False):
+        env = {
+            **self.env,
+            "PATH": path or f"{self.bin_dir}:{self.env['PATH']}",
+            "DEVBASE_FAKE_ARGS_LOG": str(self.args_log),
+            "DEVBASE_FAKE_FINDING": "1" if finding else "0",
+            "GIT_ALLOW_PROTOCOL": "none",
+        }
+        return run_command(["task", "--offline", f"dev:check-ci-{name}"], cwd=self.project, env=env)
 
     def test_runtime_ci_tasks_execute_exact_commands_with_fake_binaries(self, subtests) -> None:
         for name in CI_EXPECTED_COMMANDS:
@@ -1591,6 +1010,8 @@ class TestCiCheckCommandExecution:
         task = shutil.which("task")
         assert task is not None
         (empty_bin / "task").symlink_to(task)
+        for binary in ("cat", "git", "python3"):
+            (empty_bin / binary).symlink_to(shutil.which(binary) or pytest.fail(binary))
         for name in CI_EXPECTED_COMMANDS:
             with subtests.test(case="missing-tool", tool=name):
                 proc = self.run_check(name, path=str(empty_bin))

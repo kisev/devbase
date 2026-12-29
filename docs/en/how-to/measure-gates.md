@@ -1,36 +1,19 @@
-# Measure gates
+# Measure verification tiers
 
 **Language:** English | [Русский](../../ru/how-to/measure-gates.md)
 
-`task dev:measure` runs the tier mapping in `.devbase/gates.toml` and prints machine-readable JSON with each tier's
-total duration and each task's duration, without changing source files. Use it before and after adoption or after
-moving a check to a heavier tier.
-
-## Interpret the result
-
-With `[tier_end]`, 6/10/16 tasks take 16 separate `task --offline` launches. Read the
-three elapsed times at the boundaries of one run. Shared rows describe the same executions.
-Explicit arrays take 32 launches in this example, preserving order and repeats. Compare
-like modes and cache conditions. Neither mode times public task overrides. Run the required
-gates separately: they stop on failure. Check `first_failure` before using any duration.
-
-## Run
+Use this command only for a timing investigation in a project with `core.gates`.
+It runs checks again. Prepare the tools and caches first.
 
 ```bash
-task dev:measure
+task --offline --silent dev:measure
 ```
 
-The CLI behind the task is:
+The JSON report lists the actual Task sequence, `duration_ms` and `exit_code` for each task.
+Inspect `first_failure` before comparing durations. `reused_from` identifies an identical sequence
+whose measurements came from another tier. Repeated tasks within a sequence still run in order.
+Compare the same commands, inputs, environment and cache conditions.
 
-```text
-python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" measure --project .
-```
-
-Each tier entry reports `tier`, `duration_ms` and `tasks` with `task`, `duration_ms` and `exit_code`. Use the same
-measurement command before and after a change for before/after comparison. `fast` is the inner loop, `pre-push` adds
-scoped unit verification, fast static checks and the license policy check, and `full` is the complete mandatory merge
-gate. Moving a check to a heavier tier is allowed. Preserve required checks. Measuring `pre-push` and `full`
-includes the selected license audit. Its exit code cannot establish inventory coverage. Read the report with
-`task --offline dev:check-core-license-policy` when needed. The task has no commit hook.
-
-See [Gates reference](../reference/gates.md) and [CLI reference](../reference/cli.md).
+For acceptance run the required public commands, including `task full`.
+For license coverage inspect `task --offline dev:check-core-license-policy` separately when selected.
+See [verification rules](../reference/gates.md).

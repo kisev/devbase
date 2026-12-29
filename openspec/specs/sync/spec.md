@@ -7,120 +7,46 @@ and explicit updates instead of hidden network-fetched hooks.
 
 ## Requirements
 
-### Requirement: Sync is explicit and deterministic
-
-`task dev:sync` MUST write only selected managed destinations and a schema 3 manifest with their hashes,
-components, check keys, configuration fingerprint, `base_fingerprint`, diagnostic `base_revision`, exact
-`base_source` and runtime integrity evidence. Only config, gates and manifest SHALL belong under `.devbase/`.
-Only explicit local sync MAY upgrade outdated evidence. Unknown schemas MUST fail closed.
-
-#### Scenario: Repeated sync changes nothing
-
-- **WHEN** a project syncs twice at unchanged inputs
-- **THEN** the second invocation reports `No changes` and writes no project files
-
-#### Scenario: Dry-run shows the diff and writes nothing
-
-- **WHEN** a sync dry run would create, update or remove files
-- **THEN** it lists the plan and leaves project files and manifest untouched
-
-#### Scenario: License pack files and LICENSE are managed destinations
-
-- **WHEN** both license components are selected
-- **THEN** `LICENSE` renders holder and year through generic placeholders without license schema logic
-- **AND** pack files remain external and are covered by runtime integrity evidence
-
-#### Scenario: Tag resolves to an immutable full commit
-
-- **WHEN** a project syncs an immutable release tag
-- **THEN** the resolved commit identifies the exact base
-
-#### Scenario: Manifest records canonical base provenance
-
-- **WHEN** a tag or main is synced
-- **THEN** the manifest records only canonical public `https://github.com/kisev/devbase.git` and the resolved
-  lower-case 40- or 64-character commit as source, without credentials or moving refs
-
-#### Scenario: Local self-hosted source resolves from local checkout
-
-- **WHEN** DevBase uses `source = "."` and local inputs change
-- **THEN** explicit local sync records the local revision and reviewed diff offline subject to edit protection
-
-#### Scenario: Legacy schema versions are outdated and explicitly upgraded
-
-- **WHEN** a version 1 or 2 manifest or a version 3 manifest without runtime evidence is checked
-- **THEN** check reports outdated provenance without writing and explicit local sync can upgrade it
-- **AND** unknown versions fail naming path and version
-
-#### Scenario: CI sync requires matching fingerprint, commit and clean no-op state
-
-- **WHEN** CI supplies the pinned checkout
-- **THEN** sync reports `No changes` only for matching commit, fingerprints and zero planned writes
-- **AND** any mismatch fails before writes
-
-### Requirement: Drift is visible
-
-`task dev:check` MUST compare the working tree and manifest against selected profile/component output and current base
-inputs, recomputing `base_fingerprint` from the supplied local base checkout rather than relying only on git revision.
-It MUST report drift and `base_source` problems, exit non-zero without writing, and report `STALE_BASE`/outdated when
-fingerprints differ. Pinned CI sync MUST fail closed; explicit local sync is the reviewed update; offline manifest-only
-check MUST be rejected.
-
-#### Scenario: Managed file was edited by hand
-
-- **WHEN** a file listed in the manifest differs from its recorded rendered hash
-- **THEN** `task dev:check` reports the path as modified and exits non-zero without changing the file
-
-#### Scenario: Missing, modified and undesired destinations are reported
-
-- **WHEN** managed files are missing or modified, an undesired destination exists, or `base_source` has a schema or
-  commit problem
-- **THEN** `task dev:check` reports each problem, exits non-zero naming recorded/current fingerprints where relevant,
-  and writes nothing
-
-#### Scenario: Changed license pack content is reported
-
-- **WHEN** a selected file under `packs/licenses/` changes so the base fingerprint no longer matches the manifest
-- **THEN** `task dev:check` reports the recorded and current fingerprints, exits non-zero and leaves project files
-  unchanged until an explicit sync
-
-#### Scenario: Check reports stale content and local explicit sync updates it
-
-- **WHEN** the local base checkout recomputes a different `base_fingerprint` than the manifest records
-- **THEN** `dev:check` reports `STALE_BASE`/outdated with recorded and current fingerprints and writes nothing; local
-  explicit `dev:sync` writes the new provenance and managed diff as the reviewed update flow
-
-#### Scenario: Pinned CI sync fails closed on mismatch or planned drift
-
-- **WHEN** a pinned `dev:sync --devbase <checkout>` sees a fingerprint/commit mismatch or would create, update, remove,
-  conflict or change the manifest
-- **THEN** it exits non-zero before writing, requires a clean no-op state, and directs the operator to `dev:check`,
-  drift fixes and the explicit reviewed update flow
-
-#### Scenario: Offline manifest-only check is rejected
-
-- **WHEN** a caller attempts to check only the manifest without a local base checkout for fingerprint recomputation
-- **THEN** the command fails closed explaining that base drift and fingerprint verification require the base source
-
 ### Requirement: Local edits are protected on sync
 
-When a managed destination differs from both its previously recorded hash and the newly rendered output, sync MUST
-refuse to overwrite it by default and MUST list the conflicting paths. Explicit resolution MUST be possible without
-affecting project-owned files. An existing unmanaged `LICENSE` MUST be treated as a conflict when `core.license` is
-selected; an excluded `core.license` leaves the project's own license untouched.
-
-#### Scenario: Conflicting managed file blocks sync
-
-- **WHEN** a managed file or an unmanaged existing `LICENSE` was locally modified and a newer DevBase output would
-  replace it
-- **THEN** sync stops with a non-zero exit, names the file and leaves all other files untouched unless overwrite
-  resolution is explicitly requested
+Before applying a local refresh, sync MUST verify all affected paths. It MAY fill new, unoccupied
+paths and replace selected editable files recoverable from HEAD. It MUST refuse conflicting or
+uncertain destinations before any writes, preserve unrelated work and never automatically stage,
+merge or commit files. Existing license and executable input protections MUST remain in force.
 
 #### Scenario: Project-owned files are never written
 
-- **WHEN** sync runs with any profile selection
-- **THEN** it writes only destinations declared in the manifest and never edits project-owned files; excluding
-  `core.license` preserves an existing project `LICENSE`
+- **WHEN** an unselected project file exists alongside refreshable settings
+- **THEN** sync leaves the project file untouched even if the template catalog contains its name
+
+#### Scenario: Review an update in Git
+
+- **WHEN** a committed Ruff limit of 120 differs from the template and the template now targets
+  py313
+- **THEN** sync can offer the new defaults, the project can recover 120 in Git and keep py313, and
+  checks accept the reconciled result
+
+#### Scenario: Explicit refresh is repeatable
+
+- **WHEN** the project commits a customization then explicitly refreshes the same template again
+- **THEN** preview may offer the same defaults and shows the affected path before replacement
+
+#### Scenario: Conflicting managed file blocks sync
+
+- **WHEN** an affected path contains staged, unstaged, partially staged, untracked or ignored work,
+  a tracked deletion, a link or uncertain recoverability
+- **THEN** the entire operation fails before writes even with overwrite resolution and reports the
+  affected paths
+
+#### Scenario: Independent work
+
+- **WHEN** a new destination is empty and unrelated files have pending changes
+- **THEN** delivery can create that destination without touching unrelated paths or the index
+
+#### Scenario: License collision
+
+- **WHEN** the project already has a different LICENSE
+- **THEN** selection of the template reports a conflict and exclusion leaves the file untouched
 
 ### Requirement: Hooks do not depend on the network
 
@@ -140,84 +66,43 @@ the source. The engine MUST use supplied local inputs offline.
 - **WHEN** CI needs the pinned base
 - **THEN** setup verifies public HTTPS and exact commit and supplies the checkout to check and sync
 
-### Requirement: DevBase provenance is content-based and non-self-referential
-
-The manifest MUST record selected profiles/components, `base_source` (public HTTPS URL and exact full commit SHA), a
-deterministic content `base_fingerprint` over actual selected base inputs, and diagnostic `base_revision`. Tags resolve
-at sync time and moving refs MUST NOT be stored. `dev:check` MUST compare content fingerprints, not git revisions, so
-unchanged content with a new `HEAD` is not stale.
-
-#### Scenario: Self-source commit does not create a sync loop
-
-- **WHEN** DevBase uses itself as the source with `source = "."` and a commit changes `HEAD` without changing rendered
-  base inputs
-- **THEN** `dev:check` does not report stale base content and `dev:sync` remains a no-op
-
-#### Scenario: Fingerprint covers selected base inputs
-
-- **WHEN** the `base_fingerprint` of a project with selected profiles/components and license pack is inspected
-- **THEN** it covers templates, scripts, components, catalog/profile metadata, checks, hooks, tool metadata,
-  the selected audit adapter, selected LICENSE template and any active pack metadata
-- **AND** revisions after the 0.3.0 policy retirement exclude the retired license-policy.toml
-- **AND** altering the verified adapter still fails integrity checks
-
-#### Scenario: Changed base content is reported
-
-- **WHEN** the configured DevBase checkout changes a template, script, component, check, hook, profile check, license
-  pack file or tool input
-- **THEN** `dev:check` reports recorded and current fingerprints and leaves the project unchanged until explicit sync
-
-#### Scenario: Git revision remains diagnostic only
-
-- **WHEN** two source states have identical rendered base inputs but different git revisions
-- **THEN** the content fingerprint remains equal and no stale-base error is emitted solely because the revisions differ
-
-#### Scenario: Base source commit is exact and revision remains diagnostic
-
-- **WHEN** two source states have identical base inputs but different git revisions, or a tag moved after sync
-- **THEN** the content fingerprint is compared independently, `base_revision` does not trigger stale detection
-  alone, and `base_source.commit` remains the exact stored full commit recorded at sync time
-
 ### Requirement: Explicit project ownership of Tombi configuration
 
-With `docs.tombi` selected, `overrides.project_owned_configs = ["tombi.toml"]` MUST preserve the existing root
-file and omit it from managed outputs while retaining both required checks, offline jobs and synced base revision
-provenance. Omitted or empty selection MUST retain managed defaults.
-
-#### Scenario: Adopt with project rules
-
-- **WHEN** a project opts in and syncs twice at the same revision
-- **THEN** the second sync reports no changes, Tombi uses project rules for offline lint and format checks, and
-  missing required gate mappings still fail validation
-
-#### Scenario: Transfer ownership
-
-- **WHEN** explicit sync releases a previously managed file, including one edited locally
-- **THEN** only its manifest entry is dropped, the file survives even with overwrite resolution, and subsequent
-  project edits cause no drift while other managed edits still trigger drift and conflicts
+With docs.tombi selected, a project MUST be able to opt out of refreshing the existing root
+tombi.toml through Taskfile settings. Lint and format checks MUST still run against it. Omitting
+the opt-out retains ordinary editable delivery.
 
 #### Scenario: Guard the transition
 
-- **WHEN** ownership changes before explicit sync
-- **THEN** check and pinned sync fail without writes, dry-run preserves all bytes, and reverting to management
-  conflicts by default with a different project file
+- **WHEN** a maintainer resumes template refresh while local edits are pending
+- **THEN** preview preserves all bytes and application fails before writing
+
+#### Scenario: Transfer ownership
+
+- **WHEN** a project elects to maintain its own tombi.toml
+- **THEN** the file is omitted from refresh and no ownership record needs changing
+
+#### Scenario: Adopt with project rules
+
+- **WHEN** a project opts out of delivery and explicitly refreshes twice
+- **THEN** the file survives unchanged and both offline checks use the project rules
 
 #### Scenario: Reject unsupported ownership
 
-- **WHEN** the list names another destination, `docs.tombi` is unselected, or the opted-in file is missing,
-  a directory or a symlink
-- **THEN** sync and check, including floating checks, fail without writes
+- **WHEN** the option names an unsupported path, the component is absent or tombi.toml is missing,
+  linked or not a regular file
+- **THEN** setup, check and refresh reject the invalid selection before writing
 
 ### Requirement: Verify runtime inputs before execution
 
-The synced revision and deterministic runtime digest MUST identify an external private cache. Its inputs
-MUST cover the engine, shared launchers, selected templates, checks, hook definitions, tools and selected
-pack code and policy. Missing, linked, malformed or changed inputs MUST fail before executing cached code.
-The base fingerprint MUST still cover these inputs independently of HEAD.
+The reviewed source revision and verified runtime content MUST identify any external cache. Inputs
+MUST cover the engine, selected templates, checks, hook definitions, tools and selected pack
+code. Missing, linked, malformed or changed inputs MUST fail before executing cached code.
+Validation MUST use trusted source evidence independent of the cache and consumer history.
 
 #### Scenario: Tampered engine or policy
 
-- **WHEN** the engine or selected policy differs from the synced bytes, including by symlink substitution
+- **WHEN** the engine or selected pack differs from the verified source, including by symlink substitution
 - **THEN** an offline check fails before any cached code runs and points to explicit setup for recovery
 
 #### Scenario: Shared machine
@@ -225,68 +110,36 @@ The base fingerprint MUST still cover these inputs independently of HEAD.
 - **WHEN** projects lock different inputs at one revision or two setups publish the same content
 - **THEN** each consumer sees only its complete verified inputs and no persistent source checkout
 
-### Requirement: Retire managed copies safely
-
-Local migration MUST remove only known retired regular files matching recorded ownership and content.
-It MUST reject unsafe paths and protect modified and project-owned files even on forced migration.
-
-#### Scenario: Pilot with local changes
-
-- **WHEN** an old managed pack was edited or a destination has a linked ancestor
-- **THEN** migration reports the conflict before writes and preserves all files
-
-#### Scenario: Clean migration
-
-- **WHEN** all old runtime copies match their managed hashes
-- **THEN** sync retires them without deleting unrelated content or changing project-owned entrypoints
-
-### Requirement: Manifest lists have deterministic wrapping
-
-Sync MUST keep schema 3 provenance and list order intact. It MUST render `profiles`, `components`
-and `check_keys` inline when the complete JSON line fits 100 columns, including indentation and
-any trailing comma, and otherwise write one item per line.
-
-#### Scenario: Consumer formatting agrees with sync
-
-- **WHEN** a project syncs core with shell.shfmt, python.uv and ci.zizmor at a fixed base revision
-- **THEN** Oxfmt 0.84.0 with two spaces and default width accepts the manifest and the next
-  preview reports no changes
-
-#### Scenario: Boundary includes punctuation
-
-- **WHEN** a list would produce a 100-column or 101-column line
-- **THEN** only the 100-column line stays inline and both round-trip without value changes
-
 ### Requirement: Remote apply uses one verified target and refuses mismatches
 
-Remote apply MUST use one verified target commit and include digest and MUST fetch exactly that commit. It MUST refuse
-missing or mismatched binding before launching candidate code or writing project files or runtime.
+Remote apply MUST use one reviewed exact source commit and verified include digest. Missing or
+mismatched binding MUST fail before candidate execution, publication of a runtime or project
+writes.
 
 #### Scenario: Remote apply uses exactly the selected target
 
-- **WHEN** a project applies a verified update target commit that differs from the manifest commit
-- **THEN** the manifest records that target commit and the runtime contains that commit's verified include bytes
+- **WHEN** the Taskfile points at a newly reviewed target
+- **THEN** preview and apply use precisely that commit and its verified include
 
 #### Scenario: Mismatched target or include refuses with no writes
 
-- **WHEN** remote apply receives a target whose fetched commit or include digest differs from the verified target
-- **THEN** it exits non-zero before launching candidate code or writing project files and runtime
+- **WHEN** the fetched commit or include differs from the reviewed inputs
+- **THEN** the operation fails before executing candidate code or modifying project files
 
 ### Requirement: Locked check and pinned CI sync stay separate from apply
 
-Locked offline `dev:check` MUST remain valid from the verified manifest runtime while `main` advances and the
-reviewed include checksum stays unchanged. Pinned CI `sync --devbase` without remote semantics MUST remain a clean
-no-op only.
+An offline check MUST use the reviewed source even if the upstream branch advances. In CI, pinned
+sync MUST only verify inputs and MUST NOT reapply templates.
 
 #### Scenario: Upstream main advancement does not invalidate a correct locked check
 
-- **WHEN** upstream main advances while the project retains its reviewed include/checksum and verified runtime
-- **THEN** offline check of the unchanged project still succeeds without fetching or comparing to the new main
+- **WHEN** upstream advances after provisioning
+- **THEN** an offline check still uses the reviewed source and never fetches a replacement
 
 #### Scenario: Pinned CI sync remains separate from apply
 
-- **WHEN** CI runs `sync --devbase <checkout>` without `--remote`
-- **THEN** a matching clean no-op prints `No changes`; any planned project or manifest write fails closed
+- **WHEN** CI verifies a project with valid customized settings
+- **THEN** verification succeeds without refreshing any file
 
 ### Requirement: CI direct engine invocations require a verified bound pair
 
@@ -312,26 +165,25 @@ When `CI` is set, direct engine operations that resolve a base source MUST requi
 
 ### Requirement: CI setup is disabled and verified-pair sync stays pinned
 
-When `CI` is set, `setup` MUST be refused before writes and sync with the verified pair MUST remain pinned: clean state
-prints exactly `No changes` with no writes, including with `--resolve overwrite` or `--dry-run` applied separately,
-while drift, template/fingerprint or commit mismatch or any pending change MUST fail before writes under any option.
+In CI, setup MUST refuse before writes. Sync MUST require the verified local pair and check
+required inputs without writing under any option. On success it MUST report No changes. A
+mismatched source, altered executable input or invalid mandatory configuration MUST fail.
 
 #### Scenario: CI setup cannot modify fresh or existing projects
 
-- **WHEN** `setup` runs with `CI=true` with or without a verified pair against a fresh or existing project
-- **THEN** it fails non-zero and leaves the project snapshot unchanged
+- **WHEN** CI requests setup with either a fresh or a configured checkout
+- **THEN** setup fails before any write
 
 #### Scenario: Verified pair clean sync is a pinned no-op
 
-- **WHEN** a direct or composite engine `sync` runs with the verified pair, matching `--devbase` and a clean manifest
-  and working tree, with no options or with `--resolve overwrite` or `--dry-run` applied separately
-- **THEN** each run exits zero with exactly `No changes` and leaves the project snapshot unchanged
+- **WHEN** CI requests sync with a valid source pair and approved custom settings, including dry-run
+  or overwrite resolution
+- **THEN** the project stays unchanged and the result is No changes
 
 #### Scenario: Drift and changed templates fail closed under pinned sync
 
-- **WHEN** a verified-pair `sync` sees managed-file drift, a changed base template fingerprint or any pending change,
-  with no options or with `--resolve overwrite` or `--dry-run`
-- **THEN** it fails non-zero before writes and the project snapshot remains unchanged
+- **WHEN** CI requests sync after source substitution or executable input corruption
+- **THEN** validation fails without writing even when overwrite was requested
 
 ### Requirement: Runtime cache recovery preserves a complete verified generation
 
@@ -371,7 +223,7 @@ deleting it.
 #### Scenario: A symlink in a known runtime path requires owner action
 
 - **WHEN** a known runtime file is replaced with a symlink and `dev:setup` attempts recovery
-- **THEN** setup fails closed while preserving the symlink, target bytes, and manifest, and no
+- **THEN** setup fails closed while preserving the symlink, target bytes and project files, and no
   marker from the damaged runtime executes
 - **AND** after the owner removes the symlink, an explicit setup retry restores the expected regular
   file
@@ -394,3 +246,71 @@ deleting it.
 - **WHEN** a runtime file has been corrupted and a caller attempts a guarded launch
 - **THEN** validation fails before process execution and no marker or other effect from the
   corrupted program appears
+
+### Requirement: Explicit delivery to native destinations
+
+On the supporting revision after 0.3.0, setup and sync MUST use the reviewed root Taskfile and
+selected templates at standard paths. They MUST NOT create or require .devbase, a manifest or
+equivalent private project state. Only explicit local sync MAY refresh existing editable
+destinations.
+
+#### Scenario: New project
+
+- **WHEN** the root Taskfile selects Ruff and the project has no prior installation
+- **THEN** setup can deliver missing defaults and check works without a hidden DevBase directory
+
+#### Scenario: Preview matches delivery
+
+- **WHEN** a local sync previews new and changed files at a reviewed revision
+- **THEN** it lists affected paths without writes and apply uses the same selection and verified
+  inputs
+
+#### Scenario: Repeat delivery
+
+- **WHEN** all selected destinations already contain the offered bytes
+- **THEN** sync leaves them unchanged and reports no pending changes
+
+#### Scenario: Deselect a setting
+
+- **WHEN** a component is no longer selected
+- **THEN** sync stops offering its settings and leaves existing files intact
+- **AND** existing project tasks and custom hooks are reconciled in Git without automatic pruning
+
+### Requirement: Validation respects native configuration
+
+dev:check MUST identify missing or invalid required inputs, broken project mappings and
+mismatched executable sources without writing. Differences between a template and editable
+project settings MUST NOT alone fail setup, checks or CI. Required checks MUST still use the
+actual project files.
+
+#### Scenario: Ruff uses project settings
+
+- **WHEN** a project changes the offered line limit from 100 to 120
+- **THEN** repeat setup, validation and CI leave 120 intact and Ruff runs with the project settings
+
+#### Scenario: Invalid settings
+
+- **WHEN** the project settings are malformed or a required file is missing
+- **THEN** the relevant check fails and names the problem without silently restoring defaults
+
+#### Scenario: Real failures
+
+- **WHEN** a selected test fails or the runtime has been changed
+- **THEN** a customized native configuration does not waive the failure
+
+### Requirement: Reviewed inputs establish source identity
+
+Remote consumers MUST identify the exact public base revision and reviewed Task include checksum
+in their root Taskfile. Project history MUST suffice to recover the prior selection and settings.
+No update may rely on retained template hashes or private installation history.
+
+#### Scenario: Fresh checkout
+
+- **WHEN** a clean clone restores the reviewed revision with empty caches
+- **THEN** the same Taskfile and source produce the same defaults without a prior manifest or
+  persistent base checkout
+
+#### Scenario: Local source
+
+- **WHEN** DevBase uses its own reviewed checkout for verification
+- **THEN** the candidate checkout identifies its source without embedding its own future commit

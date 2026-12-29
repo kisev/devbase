@@ -1,174 +1,45 @@
 # DevBase foundation reference
 
-This reference summarizes the current DevBase foundation contract. Treat repository specs, the engine and active
-OpenSpec changes as authoritative. Inspect the current tree before editing.
+See [Optional packs reference](optional-packs.md) for stack, CI, security and bootstrap contracts.
 
-All guidance is for agents. Mutating commands require explicit operator permission. See
-[Optional packs reference](optional-packs.md) for settled stack, CI, security, bootstrap, docs-site, Tauri and skill
-packs.
+## Reviewed inputs
 
-## Components, profiles and configuration
+Review the root `taskfile.yml` as code. In its `vars`, pin `DEVBASE_REPO` to
+`https://github.com/kisev/devbase.git` and `DEVBASE_COMMIT` to an exact 40- or 64-character commit.
+Use the same revision in `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
+Verify those bytes independently, set `DEVBASE_TASKFILE_SHA256` to the lowercase digest and use its YAML
+anchor for `checksum` on the flattened `devbase` include. Keep the local `DEVBASE_TASKFILE` override for CI.
+A remote consumer needs no local checkout or private project directory.
 
-DevBase uses a centralized component catalog in `scripts/devbase.py` (`PROFILES`, `COMPONENTS`, `COMPONENT_TOOLS`,
-`CATALOG`).
+The centralized catalog in `scripts/devbase.py` expands Taskfile lists `DEVBASE_PROFILES`,
+`DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. The implicit core preset always includes
+`core.sync` and `core.taskfile`. Exclude `core.gates` for direct checks without tier tasks.
+Use `DEVBASE_OVERRIDES.map` for path patterns, `project_owned_configs: [tombi.toml]` for a pre-existing
+Tombi file and `tombi_uv` for exact pyproject paths. Preserve local lint and format rules.
 
-Components are the first-class attachable units. Profiles are additive presets over them. Core always applies, and its
-mandatory runtime components are `core.sync` and `core.taskfile`.
+## Installation and updates
 
-Profile groups:
+Setup fills unoccupied defaults and installs selected native prek hooks. An existing hook configuration
+belongs to the project. Checks verify the external cache against the reviewed include before offline
+execution. On corruption, inspect the cache and repeat explicit setup. Never remove unknown entries.
+CI verifies the Taskfile pin, include digest, checkout and local pair before running checks.
+Pinned CI sync reports `No changes` or fails without applying templates.
 
-- Core and docs presets: `core`, `docs`.
-- Shell, Python and Rust presets: `shell`, `python`, `rust`.
-- Node and TypeScript presets: `node`, `typescript`.
-- Go, CI and security presets: `go`, `ci`, `security`.
-
-Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`).
-Optional profiles are `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci` and `security`.
-
-`.devbase/config.toml` selects effective components. Remote adoption omits `source` and uses the remote Taskfile
-include with `task dev:setup`. Local self-hosted DevBase uses `source = "."`.
-Example consumer selection:
-
-```toml
-[devbase]
-profiles = ["core", "docs"]
-components = ["python.ruff"]
-exclude_components = ["docs.tombi"]
-extensions = []
-
-[license]
-copyright_holder = "Example Organization"
-copyright_year = "2026"
-
-[overrides]
-exclude = []
-
-[overrides.paths]
-ruff = []
-```
-
-- `profiles` is additive and `core` is implicit. Selecting a profile is equivalent to selecting its components.
-- `components` attaches individual components. `exclude_components` removes selected non-mandatory components.
-  Excluding `core.sync` or `core.taskfile` is rejected before any write.
-- Unselected components materialize no configuration, generated check tasks or hook jobs.
-- Colliding destinations from effective components fail closed before writes. The error names the destination and
-  components. Resolve with `exclude_components` or one profile. An example collision is `node` plus `typescript` on
-  shared configuration files.
-- Profile and component metadata is centralized. There are no per-profile metadata files or component fragments.
-  Source templates and executable checks live only under `stacks/<profile>/`. Selected artifacts are materialized as
-  managed files and recorded in the manifest.
-- `.devbase/gates.toml`, root `taskfile.yml`, `AGENTS.md`, docs, `mise.toml` and
-  `.devbase/config.toml` are project-owned and never written by sync.
-
-Every behavior change in DevBase goes through `openspec/changes/<name>/` with delta specs, design for shared behavior,
-tasks and `openspec validate --all`. Consuming projects reference DevBase capabilities in their own OpenSpec changes
-rather than duplicating shared requirements.
-
-## Remote adoption and sync/check
-
-Review the project and Task include as executable inputs before running Task. Review checksum changes separately.
-Merge this into root `taskfile.yml`, preserving project tasks:
-
-```yaml
-version: '3'
-
-vars:
-  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "<sha256-of-reviewed-remote-taskfile>"
-includes:
-  devbase:
-    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
-    flatten: true
-    checksum: *devbase_include_sha256
-```
-
-Sync creates a missing project-owned `.pre-commit-config.yaml` with selected local jobs. Maintain it manually.
-Use `"aqua:j178/prek" = "0.6.2"` (MIT). Map `core.prek-validate` to `prek-validate`.
-Run `prek validate-config .pre-commit-config.yaml` explicitly so a missing file fails.
-
-No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release tags become
-normal after a release. For a full commit SHA use
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default.
-Keep tool caches outside Git.
-
-The engine `scripts/devbase.py` is standard-library only. It operates offline on a supplied checkout without fetching
-`base_source` itself.
-
-- On first adoption, `task dev:setup` initializes missing config and gates, syncs the selected revision and installs
-  hooks. On a clone, setup restores the exact manifest commit without changing tracked files.
-  If that commit is unavailable or conflicts with a SHA pin, stop. Never substitute a newer `main`.
-- Run setup again to recover a missing Task include or damaged runtime. The include checks the private
-  `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` inventory before executing cached code.
-  Use an absolute external cache root (default `~/.cache`). Links, unexpected files or changed bytes block execution.
-- Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run --target-commit <full SHA>` first and
-  apply the same explicit target commit; fresh `task dev:setup -- --target-commit <full SHA>` also needs an exact
-  target. Keep one reviewed YAML anchor for `DEVBASE_TASKFILE_SHA256` and native `checksum: *alias`.
-  Existing-manifest setup restores only the manifest commit (old 0.2.0 CLI compatible); report old cached loaders as
-  requiring review and cache warm-up.
-- `task dev:check` writes nothing. Use `task --offline dev:check` with the locked runtime.
-  Modified or missing managed files still fail closed. Drift, outdated content or provenance mismatch in pinned mode
-  reports `STALE_BASE` or outdated provenance non-zero. An offline manifest-only check is rejected because it cannot
-  recompute the base fingerprint.
-- `--devbase DIR` or `DEVBASE_HOME` overrides the optional `[devbase] source`. Local self-hosted DevBase uses
-  `source = "."`.
-- Pinned CI sync (`dev:sync --devbase <checkout>` without remote semantics) fails closed before writes unless commit,
-  fingerprint and tree/manifest form a clean no-op (`No changes`). Any drift or mismatch requires the explicit reviewed
-  update flow.
-
-### Migrate a pilot project
-
-1. Save edits and inspect active hooks, `core.hooksPath` and linked worktrees with all owners.
-   Native installation may chain an existing `pre-commit` script and duplicate jobs. Stop on unresolved ownership.
-2. With explicit operator permission, update the Task include and preview the target as above.
-   Sync retires only regular, manifest-owned legacy engine, Taskfile, hook and license files matching recorded
-   hashes. Edited, linked or unowned legacy files require manual reconciliation even with `--resolve overwrite`.
-3. Apply the reviewed sync and reconcile project checks. Keep only `config.toml`, `gates.toml` and `manifest.json`
-   under `.devbase/`. Use `lefthook uninstall` only for confirmed stock hooks. Have owners retire identified
-   custom or legacy DevBase scripts explicitly. Preserve unrelated hooks.
-4. On a prepared checkout run `task dev:setup`, `task --offline dev:check` and `task --offline full`.
-   Test each event through Git and verify each expected check runs once. For rollback restore the reviewed
-   revision, pins, configuration and matching installation together.
-
-## Manifest and provenance
-
-`.devbase/manifest.json` uses `schema_version = 3` and records:
-
-- `components`: the effective selected component list, so the project knows which DevBase specs and checks apply.
-- `check_keys` and `config_fingerprint`: selected checks and the effective configuration fingerprint.
-- `runtime_sha256`: the revision-bound digest of the private runtime inventory.
-- `base_source`: pinned public HTTPS `url = "https://github.com/kisev/devbase.git"` with no credentials or tokens, and
-  an exact full commit SHA (40 lowercase hex characters, or 64 for SHA-256 repositories). Tags may resolve to a full
-  commit at sync time, but only the resolved commit is stored. Moving refs are never stored.
-- `base_fingerprint`: a deterministic content hash over selected base inputs. Inputs include template and script
-  sources, selected hook snippets, selected `stacks/<profile>/checks.toml` contracts, selected license pack inputs
-  and `core/tools.toml`.
-- `base_revision`: the git HEAD of the DevBase source at sync time as diagnostic metadata only. Advancing git HEAD
-  without changing base content does not change `base_fingerprint` and never makes a project stale by itself.
-- `files`: managed destinations with source, tool, profile and content hash.
-
-Legacy v1/v2 manifests and schema 3 without runtime evidence require explicit local sync to upgrade. Unknown or
-unsupported manifest versions fail closed naming the manifest path and version.
-
-Pinned CI setup validates the public HTTPS URL and full lowercase commit. It checks out exactly that commit into a cache
-keyed by URL and commit, verifies HEAD, and rejects legacy, missing, malformed or credential-bearing provenance before
-writing. Before Task loads, CI sets `DEVBASE_SOURCE` to this verified checkout and `DEVBASE_TASKFILE`
-to its absolute `remote/taskfile.yml` path. With `CI=true`, DevBase tasks and direct engine invocations require both
-as a matching local pair and fail before source acquisition, runtime access, engine launch or writes when the pair is
-missing, incomplete or mismatched; direct operations require matching `--devbase`, reject `--remote` and refuse
-`setup`. Task include loading and project tasks that do not invoke DevBase remain separate. CI never runs local hook
-setup.
+On a reviewed local update, preview `task dev:sync -- --dry-run`, then run `task dev:sync` with approval.
+Check `git status --short` for new files and `git diff` for replacements. For a Ruff update, keep the
+new Python target but restore a custom 120-column line length. Verify the reconciled result with real
+Ruff checks. A later explicit sync may offer the same template again. No automatic pruning or merging.
+Stop on staged, unstaged, untracked, ignored, linked or deleted destinations that would lose work.
 
 ## License pack and core boundary
 
-The optional `packs/licenses/` pack supplies the reporting adapter `packs/licenses/license_policy.py`
-and the MIT template `packs/licenses/LICENSE.tmpl`. Assess the actual project grant separately from
-the template. The audit uses evidence from root LICENSE, LICENSE.md, LICENSE.txt or COPYING. If missing
-or ambiguous, report the gap without assuming MIT.
+Review the actual project license. When it is missing or ambiguous, report the gap without assuming MIT.
 
 Core has no license-specific logic. It renders generic config placeholders using the exact `@@CONFIG:<path>@@` syntax
-from `.devbase/config.toml`. When a required path is missing or non-scalar, rendering fails closed before writes.
+from the project Taskfile. When a required path is missing or non-scalar, rendering fails closed before writes.
 
 `core.license` is a light artifact-only component in the `core` preset. It materializes `LICENSE` from
-`packs/licenses/LICENSE.tmpl` using `[license] copyright_holder` and `copyright_year` only.
+`packs/licenses/LICENSE.tmpl` using `DEVBASE_LICENSE.map.copyright_holder` and `copyright_year` only.
 
 No separate SPDX identifier field is required or validated. Core does not validate holder shape or year format and
 never infers the year from the clock or git.
@@ -182,8 +53,6 @@ Existing unmanaged `LICENSE` files conflict instead of being overwritten. To ret
   It runs in `pre-push` and `full` (not `fast`) with no commit hook.
   The verified runtime supplies the command:
   `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`
-- It maps under `[profile_checks]` as `"core.license-policy" = "dev:check-core-license-policy"`. That task must
-  appear in `full`.
 - Provision Trivy `0.77.0` for offline inventory and jq `1.8.2` (`aqua:jqlang/jq`) to query the
   bundled OSADL snapshot. Only exact pairs of single identifiers are supported. Keep AND, OR,
   WITH and ambiguous evidence unknown. The audit never installs tools or fetches data. A successful
@@ -202,7 +71,7 @@ Existing unmanaged `LICENSE` files conflict instead of being overwritten. To ret
 
 A project pinned to 0.3.0 retains its blocking policy. Rehearse a reviewed upgrade in a disposable checkout.
 The advisory revision ignores legacy `[license.policy]` lists, package exceptions and `mit-v1` settings
-without rewriting them. Preserve `[license.inventory]` required_locks for coverage reporting. Review
+without rewriting them. Preserve `DEVBASE_LICENSE.map.inventory.required_locks` for coverage reporting. Review
 project-owned wrappers, metadata preparation, CI and publication conditions with their owner. Migrate
 callers of retired flags and JSON verdicts explicitly. Confirm warnings reach the logs and tests run
 afterward. A failing product test, security check or runtime integrity check still stops its normal path.
@@ -213,34 +82,13 @@ other selected checks. Tool admission remains a separate permissive-only require
 
 ## Gates and hooks
 
-`.devbase/gates.toml` maps project tasks into `fast`, `pre-push` and `full`:
-
-- `fast` is the inner-loop format, lint and type checks. It has no license audit, heavy tests or network work.
-- `pre-push` adds scoped unit tests, static checks and the offline advisory license report.
-- `full` is the complete mandatory merge gate and includes every required check mapped from selected components.
-- Moving a check to a heavier tier is allowed. Dropping or weakening a required check is not.
-- Every required check declared by a selected component in `stacks/<profile>/checks.toml` is available as
-  `dev:check-<profile>-<id>`. It must map under `[profile_checks]`, keyed `<profile>.<check_id>`, to a task that
-  appears in `full`.
-- Validation checks only selected components' checks. It fails naming missing mappings or checks absent from `full`.
-- Explicit `required`, `fast`, `pre-push` and `full` entries and selected `[profile_checks]` values are validated before
-  any task starts. Empty, NUL-containing, flag, assignment and recursive gate names fail with the gates file, key and
-  position or mapping key. A selected check cannot map to another generated `dev:check-*` task; project wrappers and the
-  check's own generated task remain valid. `strict_tiers = true` on `core.license-policy` requires its mapped task and
-  any separately scheduled own generated task in `pre-push`/`full`, outside `fast`; other explicit tiers stay independent.
-
-`dev:check-*` resolves only selected checks from the verified catalog. Project tasks override `fast`, `pre-push`
-and `full` aliases. Nested Task calls run offline.
-
-Only `task dev:setup` installs hooks via `prek install`. Direct engine setup, sync and CI install no hooks.
-Use `default_install_hook_types` and matching `stages` for optional `commit-msg` and `pre-push` jobs.
-For a project gate on every push, including empty commits, set `always_run: true` and `pass_filenames: false`
-and call the project task offline. Keep Git environment cleanup local to the Task invocation.
-
-Local prek jobs are deterministic and file-scoped. They need no hook cache or DevBase dispatcher.
-Excluding `core.prek` skips core jobs while retaining independently selected hooks and the prek pin.
-The staged `secret-scan` in `core.prek` remains the only commit-level secret hook. Keep license reporting
-and generative LLM/OCR review out of commit hooks.
+With `core.gates`, put explicit Task calls in `fast`, `pre-push` and `full`. Validate via
+`task --offline dev:gates`. Start with `dev:check` so missing bindings fail before tools run.
+Keep every selected check and any project tasks in `DEVBASE_REQUIRED_TASKS` in full. Without tiers,
+retain direct checks and the project's merge requirements. Workflows invoking a tier need a real task.
+An independent Git pre-push hook does not select tiers. Keep pre-commit and pre-push deterministic,
+file-scoped where applicable, offline, free of generative LLM/OCR review and tested through Git.
+Use `task --offline dev:measure` only for diagnostics. Equal task sequences can reuse a measured result.
 
 ## Tool admission
 
@@ -307,7 +155,7 @@ rewrite history. Sync does not manage `CHANGELOG.md` or `changelog/`.
 
 ### Closeout
 
-Closeout requires `task fast`, `task pre-push`, `task full` and `openspec validate --all`.
+In DevBase and tier adopters closeout requires `task fast`, `task pre-push`, `task full` and `openspec validate --all`.
 
 Only in DevBase itself, a successful final `task full` can cover a local tier with an identical ordered prefix.
 Compare actual commands, arguments, working directory, environment, overrides and failure behavior. Run changed

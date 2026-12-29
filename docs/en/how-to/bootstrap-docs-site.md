@@ -2,20 +2,9 @@
 
 **Language:** English | [Русский](../../ru/how-to/bootstrap-docs-site.md)
 
-The `docs-site` bootstrap template renders a static bilingual VitePress documentation site with the shared DevBase
-common skeleton.
-
-It selects `core`, `docs` and `ci` profiles and composes `AGENTS.md` rules. Rendering is offline. The generated
-project uses remote GitHub includes, and `task dev:setup` obtains the selected ref temporarily with no local DevBase
-checkout.
-
-The site uses Node LTS `26.15.1` with `npm` and VitePress `1.6.4`.
-
-## Render the template
-
-From a local DevBase checkout, render the template into a new project directory. The renderer substitutes supported
-placeholders (`@@PROJECT_NAME@@`, `@@COPYRIGHT_HOLDER@@`, `@@COPYRIGHT_YEAR@@` and the legacy `@@DEVBASE_SOURCE@@`
-input). It strips `.tmpl` suffixes and never overwrites existing files without `--force`:
+The `docs-site` template selects `core`, `docs` and `ci` in its root Taskfile and creates a
+bilingual VitePress 1.6.4 site. Use a clean, reviewed DevBase checkout at a public commit.
+Rendering is offline. The project keeps the commit and native include checksum in Git.
 
 ```bash
 python3 scripts/bootstrap.py render docs-site \
@@ -25,52 +14,25 @@ python3 scripts/bootstrap.py render docs-site \
   --output ../example-docs
 ```
 
-The rendered project contains:
-
-- project-owned skeleton files;
-- VitePress configuration;
-- bilingual docs under `docs/en/` and `docs/ru/`;
-- a composed `AGENTS.md` with core and docs-site rules.
-
-The rendered `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Run `task dev:setup`
-with no local DevBase checkout. Initial sync creates `.pre-commit-config.yaml` for prek.
-
-`package.json` pins `vitepress` exactly `1.6.4` and commits `package-lock.json` for `npm`.
-
-Bun is not the default. It remains optional and user-installed only. Its metadata is `NOASSERTION` with statically
-linked LGPL components. The license audit reports `bun.lock` and `bun.lockb` as unsupported without blocking a build.
-
-## Install and verify
-
-Run `task dev:setup` to obtain the selected DevBase ref temporarily and sync managed files. It needs no local DevBase
-checkout, symlink or `source` path.
-
-Preview and apply later syncs, install pinned dependencies with `npm ci`, and run local checks. Engine commands and
-hooks run offline against local config. `npm ci` installs from the npm registry, and `npm run docs:build` then works
-offline:
+Review the project, hooks, license holder and year. Activate mise and prepare the pinned
+Node LTS 26.15.1 and npm dependencies using the supplied `package-lock.json`.
+The initial setup fills missing settings and installs prek without a persistent DevBase checkout.
 
 ```bash
 cd ../example-docs
-task dev:setup -- --target-commit <full-sha>
-task dev:sync -- --dry-run
-task dev:sync
+git init
+mise install
+task dev:setup
 npm ci
-task dev:check
-task fast
+task --offline dev:check
+task --offline fast
+task --offline full
 ```
 
-`task dev:sync` materializes managed docs checks, the license pack and `ci` GitHub Actions workflows from the selected
-DevBase ref obtained temporarily.
-
-`task dev:check` validates managed files, content fingerprint and gates.
-
-`task fast` runs the DevBase drift check (`task dev:check`), hook validation, docs lint/format and CI workflow checks.
-
-Run `task pre-push` and `task full` before merge. `full` includes every selected check plus the static `test` build and
-`core.license-policy`.
-
-Rebuild static output into `docs/.vitepress/dist/` with `npm run docs:build`.
+The `fast` tier verifies project settings, hooks, documentation and CI files.
+`pre-push` and `full` add the static site build and advisory license audit.
+Before [refreshing templates](update-base.md), preview `task dev:sync -- --dry-run` and review the
+resulting changes in Git.
 
 ## Edit bilingual pages
 
@@ -113,7 +75,7 @@ In repository settings, set Pages source to GitHub Actions.
 
 Keep the project-owned caller `.github/workflows/docs.yml`. It triggers on push to `main` and `workflow_dispatch`. It
 calls the managed reusable workflow `.github/workflows/devbase-docs-site.yml` from the selected `ci` profile
-(`ci.github` component). Do not edit managed workflows or actions by hand.
+(`ci.github` component). Review changes to the local workflows and action in Git.
 
 Grant least privilege:
 

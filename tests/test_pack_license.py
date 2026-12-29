@@ -131,11 +131,16 @@ class TestAdvisory:
         assert next(p["compatibility"] for p in rows["MIT"] if p["name"] == "GPL-3.0-only") == "No"
         assert next(p["compatibility"] for p in rows["GPL-3.0-only"] if p["name"] == "MIT") == "Yes"
 
-    def test_scoped_report_and_ignored_legacy_settings(self):
-        config = self.root / ".devbase/config.toml"
-        config.parent.mkdir()
-        config.write_text(
-            '[license.policy]\ndeny=["MIT"]\n[license.compatibility]\nmode="mit-v1"\n[license.inventory]\nrequired_locks=["absent/uv.lock"]\n'
+    def test_scoped_report_and_ignored_legacy_settings(self, monkeypatch):
+        monkeypatch.setenv(
+            "DEVBASE_LICENSE_JSON",
+            json.dumps(
+                {
+                    "policy": {"deny": ["MIT"]},
+                    "compatibility": {"mode": "mit-v1"},
+                    "inventory": {"required_locks": ["absent/uv.lock"]},
+                }
+            ),
         )
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         text = self.sample()

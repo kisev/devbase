@@ -1,9 +1,9 @@
 # @@PROJECT_NAME@@
 
 Rust CLI project bootstrapped with DevBase. The root Taskfile includes shared DevBase tasks remotely from GitHub
-(`https://github.com/kisev/devbase.git`) on the `main` ref by default.
+(`https://github.com/kisev/devbase.git`) at a reviewed commit.
 
-Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
+Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `taskfile.yml` and
 materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
@@ -13,19 +13,18 @@ Install the pinned tools with `mise install` and make them available on PATH bef
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 task dev:check
 task fast
 ```
 
 Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
-Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+Commit the project-owned `.pre-commit-config.yaml` created by the renderer. Reconcile hook changes on upgrades.
 
-Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
-After review, omit `--dry-run` to update the selected `core`, `ci` and `rust` profiles,
-including `rustfmt.toml`, `clippy.toml`, `deny.toml` and `LICENSE`.
-`task dev:check` verifies managed files, content fingerprint, the license configuration and gates. Never hand-edit
-managed files; change DevBase or project configuration and re-sync.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 ## Layout
 
@@ -36,8 +35,8 @@ managed files; change DevBase or project configuration and re-sync.
 - `.config/nextest.toml` — project-owned cargo-nextest configuration with fail-fast/retry profiles used by
   `cargo nextest run`.
 - `deny.toml` — managed cargo-deny configuration limited to `[bans]` and `[sources]`; the rendered initial copy is
-  byte-identical to the rust stack template so `task dev:sync` records it without conflict.
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
+  byte-identical to the rust stack template so `task dev:sync` leaves it unchanged.
+- `taskfile.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
   project-owned configuration and documentation.
 
 ## Verification and gates
@@ -55,7 +54,7 @@ The `rust` profile selects `rust.rustfmt`, `rust.clippy`, `rust.nextest` and `ru
 `task fast` runs sync check, hook validation, CI `actionlint`/`zizmor` checks and `rustfmt`. `task pre-push` and
 `task full` add `rust.clippy`, `rust.nextest`, `rust.deny`, `test` and `dev:check-core-license-policy`. The advisory
 report runs in `pre-push` and `full` only, never in `fast`. `task full` is mandatory before merge and maps every
-selected component check under `[profile_checks]` in `.devbase/gates.toml`.
+selected component check in `taskfile.yml`.
 
 ## Offline metadata prerequisite
 

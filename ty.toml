@@ -1,8 +1,7 @@
-# Managed by DevBase (profile: python). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# DevBase default. Review explicit updates with git diff.
 
 [environment]
 python-version = "3.12"
 
 [src]
-exclude = ["build", "dist", ".venv", "vendor", ".devbase"]
+exclude = ["build", "dist", ".venv", "vendor"]

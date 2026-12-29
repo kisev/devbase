@@ -6,7 +6,7 @@ id = "shellcheck"
 component = "shell.shellcheck"
 tool = "shellcheck"
 description = "Lint shell scripts"
-command = '''find . -type d \( -name .git -o -name .agents -o -name .devbase \) -prune -o -type f -name '*.sh' -print0 | xargs -0 -r shellcheck'''
+command = '''find . -type d \( -name .git -o -name .agents \) -prune -o -type f -name '*.sh' -print0 | xargs -0 -r shellcheck'''
 tiers = ["fast", "full"]
 
 [[checks]]

@@ -20,7 +20,7 @@ components; components MUST be individually selectable/excludable and unselected
 
 - **WHEN** a project selects the `ci` profile and another project selects `ci.actionlint`, `ci.zizmor` and `ci.github`
   explicitly
-- **THEN** both receive identical managed artifacts, generated CI tasks, hook jobs and manifest components
+- **THEN** both receive identical managed artifacts, generated CI tasks, hook jobs and effective component selections
 
 #### Scenario: CI components are selectable and excludable
 
@@ -43,19 +43,24 @@ components; components MUST be individually selectable/excludable and unselected
 
 ### Requirement: actionlint and zizmor are mandatory selected-component checks
 
-`stacks/ci/checks.toml` MUST expose `dev:check-ci-actionlint` and `dev:check-ci-zizmor` in fast and full
-via runtime dispatch. Each selected check MUST have a mapping in full. Bootstrap and DevBase MUST include
+`stacks/ci/checks.toml` MUST expose `dev:check-ci-actionlint` and `dev:check-ci-zizmor` directly.
+Tier adopters MUST include each selected check in full. Bootstrap and DevBase MUST include
 both in fast and full. `ghalint` MUST NOT replace either.
 
 #### Scenario: Selected CI checks render exact tasks and tiers
 
-- **WHEN** CI is selected
+- **WHEN** CI and core.gates are selected with default mappings
 - **THEN** runtime tasks invoke `actionlint -no-color -shellcheck= -pyflakes=` and
   `zizmor --offline --format plain --no-progress --color never .github/workflows` in fast and full
 
+#### Scenario: Direct workflow checks
+
+- **WHEN** a project selects the two linters without tiers or shared CI workflows
+- **THEN** both tasks run directly, both propagate failures and no tier mapping is required
+
 #### Scenario: Missing check mapping or full-tier removal is rejected
 
-- **WHEN** either selected CI mapping or its full task is omitted
+- **WHEN** a tier adopter’s selected CI mapping or its full task is omitted
 - **THEN** validation fails naming the check and full requirement
 
 #### Scenario: Generic validation enforces mapping and full membership only
@@ -121,9 +126,10 @@ Selected CI hooks MUST expand only the corresponding `templates/hooks/ci.actionl
 ### Requirement: ci.github materializes managed reusable workflows and setup action
 
 Component `ci.github` MUST materialize exactly the five `devbase-*.yml` reusable workflows and
-`.github/actions/devbase-setup/action.yml` through `dev:sync`, recording them in the manifest. Project-owned
-`.github/workflows/ci.yml` MUST NOT be a managed destination or template and MUST never be written. Excluding `ci.github`
-MUST remove managed destinations without touching project callers.
+`.github/actions/devbase-setup/action.yml` through `dev:sync` at their standard paths. Project-owned
+`.github/workflows/ci.yml` MUST NOT be a managed destination or template and MUST never be written. Excluding
+`ci.github`
+MUST stop delivering those destinations without touching project callers.
 
 #### Scenario: Sync materializes only managed workflow destinations
 
@@ -131,7 +137,7 @@ MUST remove managed destinations without touching project callers.
 - **THEN** `.github/workflows/devbase-fast.yml`, `.github/workflows/devbase-pre-push.yml`,
   `.github/workflows/devbase-full.yml`, `.github/workflows/devbase-security.yml`,
   `.github/workflows/devbase-docs-site.yml` and `.github/actions/devbase-setup/action.yml` exist with the managed header
-  and are recorded in `.devbase/manifest.json`, while `.github/workflows/ci.yml` is neither created nor managed
+  and are covered by the reviewed selection, while `.github/workflows/ci.yml` is neither created nor managed
 
 #### Scenario: Project-owned caller is preserved
 
@@ -169,38 +175,6 @@ local `full`.
 - **WHEN** the full workflow runs in CI
 - **THEN** it executes the complete `task full` merge gate including every selected required component check and fails
   closed on any failure
-
-### Requirement: Composite setup checks out the exact public base_source commit
-
-The composite action MUST validate canonical public HTTPS `https://github.com/kisev/devbase.git` and the
-full lower-case 40/64-character commit, acquire a clean exact checkout without credentials and verify its
-revision. Engine and Task include MUST come from that checkout. Setup MUST bind pinned check and sync
-with `--devbase <checkout>` and fail closed on invalid provenance.
-
-#### Scenario: Setup checks out exact commit into keyed cache
-
-- **WHEN** schema 3 provenance and runtime evidence are valid
-- **THEN** setup verifies the checkout in a temporary location keyed by URL and commit before execution
-
-#### Scenario: Bad or legacy provenance fails closed before writes
-
-- **WHEN** the manifest is missing, outdated, malformed or contains an unsafe URL or commit
-- **THEN** setup fails before fetching or writing project files
-
-#### Scenario: Pinned CI sync is clean no-op or fails closed
-
-- **WHEN** pinned sync runs
-- **THEN** only matching commit, fingerprints and zero changes yield `No changes`, otherwise it fails before writes
-
-#### Scenario: Commit verification and checkout reuse are strict
-
-- **WHEN** an existing checkout is dirty at the correct HEAD or the wrong revision is obtained
-- **THEN** setup gets a fresh verified checkout or fails without falling back to a named ref
-
-#### Scenario: Hooks and engine stay offline
-
-- **WHEN** hooks, check, sync, gates or measurement execute
-- **THEN** they use local verified source inputs without network acquisition or manifest-only verification
 
 ### Requirement: Security workflow consumes optional security tasks with explicit offline boundary
 
@@ -299,7 +273,8 @@ Both baselines MUST record executed evidence, and advisory verify MUST be record
 
 - **WHEN** the unit suite runs offline
 - **THEN** CI workflow and profile tests cover templates, SHA pins, commands, tiers, hooks, gates, setup checkout and
-  pinned sync behavior, security/docs-site boundaries, release policy, rendered-template lint invocation and generated
+  read-only CI verification, security/docs-site boundaries, release policy, rendered-template lint invocation
+  and generated
   CI task command execution with offline fake binaries (exact argv, findings fail non-zero, missing workflow/tool
   behavior) without network access or secrets
 
@@ -322,14 +297,14 @@ Both baselines MUST record executed evidence, and advisory verify MUST be record
 
 GitHub.com consumers MUST be able to invoke all five workflows by `main`, immutable `major.minor.patch`, moving
 `major.minor` or full SHA without selecting `ci.github`. Published workflows MUST check out the caller and resolve
-`$/.github/actions/devbase-setup` at the called workflow commit. Setup MUST pass the verified synced
-`base_source.commit` checkout to subsequent remote tasks through `DEVBASE_SOURCE`.
+`$/.github/actions/devbase-setup` at the called workflow commit. Setup MUST pass the verified
+Taskfile-pinned checkout to subsequent remote tasks through `DEVBASE_SOURCE`.
 
 #### Scenario: Remote consumer excludes workflow copies
 
 - **WHEN** a caller excludes `ci.github` and selects both CI linters
 - **THEN** sync preserves the caller, installs none of the six CI files and keeps both mandatory checks
-- **AND** setup checks the manifest revision with pinned check and no-op sync even when the workflow ref advances
+- **AND** setup verifies the project pin without writes even when the workflow ref advances
 
 #### Scenario: Local compatibility and lint coverage
 
@@ -353,21 +328,6 @@ license checks, drift checks and measurements.
 - **WHEN** full executes with the vulnerability component selected
 - **THEN** it provisions its own database before offline checks and fails on provisioning failure
 - **AND** projects without the component run the complete gate without a Trivy download
-
-### Requirement: Pinned checkout selects the manifest object format
-
-Setup MUST support either 40- or 64-character validated `base_source.commit` values independently of runner defaults.
-It MUST verify `HEAD` before exporting `DEVBASE_SOURCE` and preserve pinned check and no-op sync.
-
-#### Scenario: Runner checks out a different object format
-
-- **WHEN** the runner defaults to SHA-1 and a synced manifest identifies a SHA-256 commit
-- **THEN** the action checks out the exact SHA-256 revision and pinned validation succeeds
-
-#### Scenario: Mismatch remains fatal
-
-- **WHEN** the fetched checkout differs from the manifest commit
-- **THEN** setup fails before exporting the source and never retries a moving ref
 
 ### Requirement: Security workflow verifies executable check selection
 
@@ -407,3 +367,41 @@ permissions, pinned actions and gate coverage MUST remain in effect.
 
 - **WHEN** another project uses shared CI without adopting this test setup
 - **THEN** CI does not install pytest or xdist on its behalf or require a uv project
+
+### Requirement: Pinned checkout selects the reviewed commit object format
+
+Setup MUST support either 40- or 64-character validated Taskfile commit pins independently of runner defaults.
+It MUST verify `HEAD` before exporting `DEVBASE_SOURCE` and preserve read-only checks.
+
+#### Scenario: Runner checks out a different object format
+
+- **WHEN** the runner defaults to SHA-1 and a reviewed include identifies a SHA-256 commit
+- **THEN** the action checks out the exact SHA-256 revision and pinned validation succeeds
+
+#### Scenario: Mismatch remains fatal
+
+- **WHEN** the fetched checkout differs from the reviewed commit
+- **THEN** setup fails before exporting the source and never retries a moving ref
+
+### Requirement: Composite setup verifies the Taskfile source pin
+
+The composite action MUST verify the public source URL and exact full commit from the reviewed
+root Taskfile. Before running any DevBase command it MUST acquire a clean credential-free checkout
+at that commit and verify the included Taskfile against its reviewed checksum. Engine and include
+MUST come from the same checkout.
+
+#### Scenario: Acquire the reviewed source
+
+- **WHEN** a caller supplies the canonical HTTPS repository, exact commit and matching include digest
+- **THEN** setup verifies the revision at a temporary location keyed by repository and commit
+
+#### Scenario: Bad source or checkout
+
+- **WHEN** the caller lacks its reviewed pin, supplies an invalid URL, or checkout verification fails
+- **THEN** setup stops before executing candidate code or writing project files
+
+#### Scenario: Read-only CI
+
+- **WHEN** checks run against valid project customizations
+- **THEN** CI verifies the selected tools and tasks without refreshing the project
+- **AND** unavailable required inputs fail without fetching during checks

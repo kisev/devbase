@@ -1,5 +1,4 @@
-# Managed by DevBase (profile: docs). Do not edit by hand; change the
-# template in DevBase and run `task dev:sync`.
+# DevBase default. Review explicit updates with git diff.
 
 [files]
 yaml = ["**/*.yaml", "**/*.yml"]

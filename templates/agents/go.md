@@ -16,7 +16,7 @@
   vulnerability database, so offline environments must provide a pre-populated module cache and local vulnerability
   database (for example with `-db` or an internal mirror); never treat an unreachable database as a passing scan.
 - Preserve `fast`, `pre-push` and `full` gate semantics. `full` is the mandatory merge gate and every selected check
-  must stay mapped under `[profile_checks]` in `.devbase/gates.toml` to a task in `full`; keep `go.govulncheck` out of
+  must stay mapped in `taskfile.yml` to a task in `full`; keep `go.govulncheck` out of
   `fast` and `pre-push`, and keep the ci checks (`ci.actionlint`, `ci.zizmor`) in `fast` and `full`.
 - Review `core.license-policy` as an advisory report. The offline inventory can identify modules in `go.mod`
   and `go.sum` without identifying their licenses. Verify missing terms and actual usage separately.

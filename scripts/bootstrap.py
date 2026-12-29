@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
 import unicodedata
@@ -87,6 +89,44 @@ def _validate_values(
         raise BootstrapError("missing or unsafe remote/taskfile.yml for bootstrap include digest")
     values["@@DEVBASE_TASKFILE_SHA256@@"] = hashlib.sha256(include.read_bytes()).hexdigest()
     return values
+
+
+def _reviewed_commit(repo_root: Path, checksum: str) -> str:
+    """Never pair the working loader with an unrelated HEAD."""
+    git = ["git", "--no-replace-objects", "-C", str(repo_root)]
+    try:
+        commit = subprocess.check_output(
+            [*git, "rev-parse", "--verify", "HEAD^{commit}"], text=True
+        ).strip()
+        loader = subprocess.check_output(
+            [*git, "cat-file", "blob", f"{commit}:remote/taskfile.yml"]
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise BootstrapError("render from a reviewed DevBase Git checkout") from exc
+    if hashlib.sha256(loader).hexdigest() != checksum:
+        raise BootstrapError("remote/taskfile.yml differs from the reviewed DevBase commit")
+    return commit
+
+
+def _starter_hooks(repo_root: Path, taskfile: str) -> bytes:
+    """Read only the three JSON array literals in the shipped Taskfile templates."""
+    from scripts import devbase
+
+    selection = {}
+    try:
+        for key in ("profiles", "components", "exclude_components"):
+            variable = "DEVBASE_" + key.upper()
+            matches = re.findall(rf"^  {variable}: (.+)$", taskfile, re.MULTILINE)
+            if len(matches) != 1:
+                raise BootstrapError(f"expected a single {variable} in the starter Taskfile")
+            selection[key] = json.loads(matches[0])
+        components = devbase.effective_components({"devbase": selection})
+        hooks = devbase.render_hooks(repo_root, components)
+    except (ValueError, OSError, devbase.DevbaseError) as exc:
+        raise BootstrapError(f"cannot render starter hooks: {exc}") from exc
+    if not hooks:
+        raise BootstrapError("missing starter hooks in templates/hooks")
+    return hooks.encode("utf-8")
 
 
 def substitute_text(text: str, values: dict[str, str]) -> str:
@@ -366,11 +406,24 @@ def render_project(
         except UnicodeDecodeError:
             content = raw
         else:
+            if "@@DEVBASE_COMMIT@@" in text and "@@DEVBASE_COMMIT@@" not in values:
+                values["@@DEVBASE_COMMIT@@"] = _reviewed_commit(
+                    repo_root, values["@@DEVBASE_TASKFILE_SHA256@@"]
+                )
             content = substitute_text(text, values).encode("utf-8")
         planned[destination] = content
     planned["AGENTS.md"] = compose_agents(
         template, values, repo_root, agent_stem=agent_stem
     ).encode("utf-8")
+
+    if (
+        "@@DEVBASE_COMMIT@@" in values
+        and "taskfile.yml" in planned
+        and ".pre-commit-config.yaml" not in planned
+    ):
+        planned[".pre-commit-config.yaml"] = _starter_hooks(
+            repo_root, planned["taskfile.yml"].decode("utf-8")
+        )
 
     output_path = Path(output)
     _preflight_output(output_path, planned, force)
@@ -433,4 +486,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(REPO_ROOT))
     sys.exit(main())

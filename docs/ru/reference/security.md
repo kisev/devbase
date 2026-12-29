@@ -2,75 +2,20 @@
 
 **Язык:** [English](../../en/reference/security.md) | Русский
 
-Необязательный профиль `security` — аддитивный пресет с явным подключением над двумя компонентами только с
-проверками, `security.secrets` и `security.vulnerabilities`, в централизованном каталоге компонентов. Он не входит в
-`core` и никогда не выбирается проектом только с `core`: dogfooding DevBase хранит `profiles = ["core", "ci"]` без
-security-компонентов и не получает security-задач в `fast`, `pre-push` или `full`. Выберите профиль через
-`profiles = ["core", "security"]` или отдельные компоненты через `components = ["security.secrets"]`; пресет
-`security` эквивалентен явному выбору обоих компонентов. Метаданные профиля/компонентов живут в `scripts/devbase.py`,
-`stacks/security/checks.toml` и `core/tools.toml`; декларативного `profile.toml` или фрагмента компонента нет.
+Значение `DEVBASE_PROFILES: [core, security]` выбирает оба сканера. Можно добавить только
+`security.secrets` или `security.vulnerabilities` в `DEVBASE_COMPONENTS`.
+Сканеры не добавляют файлы или хуки проекта. Пресет core сам по себе их не выбирает.
 
-Security-компоненты только с проверками: они не материализуют управляемый шаблон или другой артефакт, декларативный
-манифест или фрагмент хука и не добавляют дублирующий хук секретов. `profiles` перечисляет `core`, `docs`, `shell`,
-`python`, `rust`, `node`, `typescript`, `go`, `ci` и необязательный профиль `security`.
+После подготовки базы по инструкции ниже выбранные проверки можно вызвать напрямую.
 
-## Явное подключение
-
-```toml
-[devbase]
-profiles = ["core", "security"]
-components = []
-exclude_components = []
+```bash
+task --offline dev:check-security-secrets
+task --offline dev:check-security-vulnerabilities
 ```
 
-`profiles = ["core", "security"]` выбирает `security.secrets` и `security.vulnerabilities`; `profiles = ["core"]`
-плюс `components = ["security.secrets"]` выбирает только сканирование секретов. Все остальные выбранные компоненты,
-включая `core.license`, `core.license-policy` и любые компоненты `ci.*`, остаются без изменений.
-
-## Проверки, задачи и уровни
-
-| Компонент | ID проверки / ключ | Сгенерированная задача | Пин инструмента | Команда | Уровни | Хук |
-| --- | --- | --- | --- | --- | --- | --- |
-| `security.secrets` | `secrets` / `security.secrets` | `dev:check-security-secrets` | `gitleaks = "8.30.1"` (MIT) | `gitleaks dir . --redact --no-banner --exit-code 1` | только `full` | нет |
-| `security.vulnerabilities` | `vulnerabilities` / `security.vulnerabilities` | `dev:check-security-vulnerabilities` | `trivy = "0.77.0"` (Apache-2.0) | `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .` | только `full` | нет |
-
-Обе проверки только для `full`: они отсутствуют в `fast` и `pre-push` и не имеют хука `pre-commit`.
-При запуске доступны только выбранные `dev:check-<profile>-<id>`. Сопоставьте ключ каждой выбранной проверки
-в `[profile_checks]` с её задачей в `full`:
-
-```toml
-full = [
-  "devbase-check",
-  "prek-validate",
-  "dev:check-core-license-policy",
-  "dev:check-security-secrets",
-  "dev:check-security-vulnerabilities",
-]
-
-[profile_checks]
-"core.sync-check" = "devbase-check"
-"core.prek-validate" = "prek-validate"
-"core.license-policy" = "dev:check-core-license-policy"
-"security.secrets" = "dev:check-security-secrets"
-"security.vulnerabilities" = "dev:check-security-vulnerabilities"
-```
-
-Валидация гейтов проверяет только проверки выбранных компонентов и падает ненулевым кодом, называя недостающий ключ
-`security.secrets` или `security.vulnerabilities` либо сопоставленную задачу, отсутствующую в `full`. Сопоставленные
-задачи должны присутствовать в гейте merge `full` и не должны помещаться в `fast` или `pre-push`.
-
-## Исключения
-
-```toml
-[devbase]
-profiles = ["core", "security"]
-exclude_components = ["security.secrets"]
-```
-
-Исключение security-компонента через `exclude_components` удаляет только его задачу проверки, компонент
-манифеста и требование гейта. Другой security-компонент остаётся выбранным и обязательным, а выбранные проверки core и
-политики лицензий остаются сопоставленными и обязательными. Выбор, исключение или сбой security-компонента никогда не
-удаляет и не обходит `core.license-policy`, когда он выбран.
+При выборе `core.gates` включайте выбранные сканеры только в `full`. Чтобы убрать один из них,
+используйте `DEVBASE_EXCLUDE_COMPONENTS` и скорректируйте задачи проекта. Расписание второй проверки
+и аудита лицензий остаётся прежним. Общий [workflow безопасности](ci.md) требует оба сканера.
 
 ## Сканирование секретов и редактирование
 
@@ -120,26 +65,4 @@ Trivy `0.77.0` — единственный пин сканера, переис�
 добавляются; `gitleaks = "8.30.1"` и `trivy = "0.77.0"`, а также пины `mise.toml` не меняются, а `core/tools.toml`
 лишь сопоставляет `profile_tools.security = ["gitleaks", "trivy"]`.
 
-## Границы интеграции с CI и стеками
-
-Файлы CI workflow, composite setup actions, линтеры workflow и оркестрация подготовки кэша принадлежат `ci-pack`, а
-не этому профилю. Сам профиль security не материализует CI workflow и не содержит core-workflow; никакой security
-workflow не является частью `core` или профиля security. Security-этап `ci-pack` — граница интеграции, которая
-использует те же необязательные security-задачи (`dev:check-security-secrets` с gitleaks `8.30.1` и
-`dev:check-security-vulnerabilities` с Trivy `0.77.0`), команды и пины, подготавливает кэш Trivy на отдельном
-онлайн-шаге настройки перед офлайн-сканированием, сохраняет редактирование вывода секретов и никогда не заменяет и не
-дублирует `core.license-policy`. При выборе CI-интеграции через `ci.github` управляемый workflow
-`devbase-security.yml` реализует эту границу и падает fail-closed, когда необязательные задачи профиля security
-отсутствуют. См. [Справочник CI](ci.md) и [Настройку CI](../how-to/configure-ci.md).
-
-Стековые проверки и рекомендации безопасности, например стековое сканирование уязвимостей, принадлежат
-`stack-expansion`; этот профиль не добавляет стековых компонентов безопасности, пинов сканеров, проверок, хуков,
-шаблонов или рекомендаций.
-
-## Инструменты и dogfooding
-
-`core/tools.toml` сопоставляет `profile_tools.security = ["gitleaks", "trivy"]`, используя существующие пины
-`gitleaks = "8.30.1"` и `trivy = "0.77.0"`. Сам DevBase не выбирает профиль security и хранит
-`profiles = ["core", "ci"]`; проекты только с core не видят security-проверок, артефактов, хуков или требований
-гейтов. См. [Компоненты](components.md), [Конфигурацию](config.md), [Гейты](gates.md), [Инструменты](toolchain.md),
-[Политику лицензий](license-policy.md) и [Справочник CI](ci.md).
+См. [Каталог компонентов](components.md) и [Версии инструментов](toolchain.md).

@@ -27,91 +27,18 @@ skills/devbase/references/optional-packs.md
   `gitlaw`, `skills` or others) is modified directly, and sync never copies skill files into projects. Offline tests
   validate the path, frontmatter, references and content without invoking `npx` or the network.
 
-## Foundation coverage
+## Using the skill
 
-The skill documents the current foundation contract:
+Use the skill to review the [Taskfile selection](config.md), native settings and [optional tiers](gates.md).
+Record project-specific requirements and deviations in OpenSpec. Existing pins may still use the
+[legacy manifest](manifest.md). Work in an independent clone when updating them. Transfer only
+reviewed changes and check writable ignored paths. Review existing Git hooks before replacing anything
+and verify each migrated check runs once.
 
-- For `docs.tombi`, review [exact `overrides.tombi_uv` paths](stacks.md) before sync.
-  The optional offline `tool.uv` check runs on working copies in `fast` and `full`.
-  Staged jobs use ordinary Tombi lint and format only.
-- Additive profiles and first-class components: `profiles`, `components` and non-mandatory `exclude_components`,
-  `core` always applies, `core.sync` and `core.taskfile` are mandatory, unselected components materialize nothing,
-  and the catalog is centralized in `scripts/devbase.py` with no declarative manifests.
-- Remote adoption: the root `taskfile.yml` includes
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Review the project-owned
-  `.pre-commit-config.yaml` and any active hooks before installation.
-  `task dev:setup` fetches the selected ref temporarily and syncs the project. No local DevBase checkout, symlink or
-  `source` path is required; the default ref is `main`, release tags become normal after a release, and a full commit
-  SHA is optional. `DEVBASE_SOURCE` is only an optional test/offline/DevBase-development override.
-- The standard-library engine `scripts/devbase.py` provides explicit reviewed `task dev:setup`/`task dev:sync` and
-  read-only `task dev:check`. Manifest `schema_version = 3` records selected components, public HTTPS `base_source`
-  (`url = "https://github.com/kisev/devbase.git"` and exact full commit), content-based `base_fingerprint` and
-  diagnostic `base_revision`. Legacy v1/v2 manifests are outdated, unknown versions fail closed, drift reports
-  `STALE_BASE`; under remote semantics a newer upstream `main` commit does not fail the check by itself, pinned CI sync
-  is a clean no-op, and the engine operates on a supplied checkout without fetching `base_source` itself.
-- The `packs/licenses/` pack supplies the optional MIT template `LICENSE.tmpl` for `core.license` and the
-  `license_policy.py` adapter for `core.license-policy`. Core uses generic config placeholders.
-  Check the project’s actual terms independently. Keep `dev:check-core-license-policy` in `pre-push`
-  and `full` only, outside `fast` and with no commit hook. On supporting revisions after 0.3.0, confirmed conflicts
-  and scanner errors remain advisory through release. A successful task may report incomplete coverage.
-  Review the offline Trivy `0.77.0` inventory, jq lookups in OSADL data and actual release evidence. Report unknown
-  terms, tools outside lockfiles and unsupported inputs (`bun.lock`, `bun.lockb`, lockfile-less `package.json`).
-  See the [audit reference](license-policy.md) and [migration guide](../how-to/choose-license-policy.md)
-  for retired settings and remaining project-owned checks.
-- Permissive-only tool admission requires explicit backends and baseline evidence. `full` is the mandatory merge gate;
-  `fast`, `pre-push` and `full` map every selected component check under `[profile_checks]` into `full`, and gates
-  must not be weakened. Local prek jobs are deterministic, file-scoped and offline. They contain
-  no generative LLM/OCR review.
-- OpenSpec planning rules in `templates/planning-rules/` declare owned paths, dependencies, contracts, acceptance
-  tests, serialization points and vertical slices. The advisory `openspec-verify-change` (`opsx verify`) runs before
-  archive, fixes CRITICAL findings and is not a required gate or CI step; `task full` and `openspec validate --all`
-  remain required, and commit or archive requires explicit operator permission.
-- Multilingual changelogs: every project keeps `changelog/en.md` and `changelog/ru.md` with language-switch links plus
-  root `CHANGELOG.md` as a language chooser linking both; new locales add `changelog/<locale>.md` with language-switch
-  links. Use Keep a Changelog-style sections (`Unreleased`, version/date when released, `Added`, `Changed`, `Fixed`,
-  `Removed`, `Security`) and human-written entries for user-visible changes; commit messages follow Conventional
-  Commits 1.0.0, but entries are never auto-generated and no generator, tool, hook, task, CI check or new required gate
-  is added. Consumers copy `templates/planning-rules/changelog.md`; generated projects receive initial files from the
-  bootstrap `_common` skeleton and core `AGENTS.md` rules.
-
-Settled optional packs are documented as planned or shipped according to the current tree and the owning change:
-
-- Stack expansion covers Python (`python.uv`, `python.pytest`), TypeScript (`typescript.oxlint`, `typescript.oxfmt`,
-  `typescript.tsc`, `typescript.vitest`) on Node LTS `26.15.1` with npm and `package-lock.json`, Rust
-  (`rust.nextest`, bans/sources-only `rust.deny`) and Go (`go.fmt`, `go.vet`, `go.staticcheck`, full-only
-  `go.govulncheck`). Bun is optional, user-installed and not pinned (`NOASSERTION`/LGPL caveat); Bun manifests
-  produce coverage warnings.
-- The CI pack requires both `ci.actionlint` and `ci.zizmor` in `fast`/`full`, materializes managed workflows and the
-  `devbase-setup` action only for selected components, keeps the caller project-owned, pins third-party actions to
-  commit SHAs, treats `ghalint` as optional guidance only and follows the release policy: immutable full
-  `major.minor.patch` tags only after a green `full` gate, moving `major.minor` on each patch release, `main` as latest,
-  no `v` prefix, consumer SHA pinning allowed without weakening gates, and a manual checklist with no automatic tag,
-  release or publishing workflow.
-- The optional `security` profile provides full-only redacted gitleaks and offline cached-DB Trivy checks; a missing
-  database fails closed, no duplicate secret hook is added, and `core.license-policy` is never replaced or duplicated.
-- The bootstrap pack provides the offline standard-library `scripts/bootstrap.py` `list`/`render` renderer,
-  deterministic placeholders, `templates/bootstrap/`, the common skeleton, composed `AGENTS.md` and no overwrite
-  without `--force`. The `_common` skeleton selects `core` and `ci`, each overlay adds its selected stack profile, and
-  Node LTS `26.15.1` with npm is the pinned default only for Node-based templates (`typescript`, `docs-site`,
-  `tauri-rust-gui`), not for `python`, `rust` or `go`; the final Tauri template selects `core`, `ci`, `rust` and
-  `typescript`.
-- The docs-site pack uses VitePress `1.6.4`, bilingual `docs/en/` and `docs/ru/` Diátaxis trees, language-switch
-  links, a static GitHub Pages build and optional `llms.txt`.
-- The Tauri 2 pack provides the `tauri-rust-gui` default Rust GUI template with a minimal TypeScript + Vite frontend,
-  no Electron dependency and Rune only as a future stack not shipped now.
-
-Inspect the repository before acting: do not assume planned optional-pack files exist and do not create artifacts that
-belong to another reviewed change.
-
-## Updating existing consumers
-
-The skill's **Update an existing consumer** section connects source and revision review,
-[shared hook migration](../how-to/update-base.md), sync, setup and focused regression checks.
-Use private WIP copies and check link counts in every tree. Review [staged inputs](stacks.md)
-and reconcile all independent results before advancing the project manifest or CI pins.
-Run each required final gate once on frozen inputs. Report centralized fixes by revision and
-remaining project work separately. Record agent time, calls, retries and manual intervention.
-Separate cold acquisition from warm checks. Avoid estimating effort from line counts.
+With authorization, run `task dev:setup` for missing defaults or preview an explicit refresh with
+`task dev:sync -- --dry-run`. Review new paths and the Git diff after sync. Commit customizations
+only with permission. Another explicit sync may offer the same defaults. Require independent results
+before promoting Taskfile or CI pins. See [Update the base](../how-to/update-base.md).
 
 ## Conventional Commits 1.0.0
 
@@ -157,9 +84,8 @@ gate, tool pin or new required gate, does not rewrite history, and leaves sync n
 ## Operator permissions and safety boundaries
 
 The skill guides agents and contains no instruction to mutate anything autonomously. Ask the operator for explicit
-permission before running any mutating command, including `task dev:setup`, `task dev:sync`, conflict resolution or
-overwrite flows such as `task dev:sync -- --resolve overwrite`, `scripts/bootstrap.py render` or `--force`, `npx skills`
-installation, git commit, push or tag, or OpenSpec archive.
+permission before running any mutating command, including `task dev:setup`, `task dev:sync`,
+`scripts/bootstrap.py render` or `--force`, `npx skills` installation, git commit, push or tag, or OpenSpec archive.
 
 - Do not modify consuming repositories such as `vibe`, `gitlaw`, `skills` or others from DevBase.
 - Do not write secrets, credentials or private keys into files, fixtures, examples, logs or commits; keep secrets only

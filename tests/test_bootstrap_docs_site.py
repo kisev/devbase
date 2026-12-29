@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -15,18 +14,20 @@ from pathlib import Path
 
 import pytest
 
+from scripts import devbase
 from tests.bootstrap_checks import (
     CONVENTIONAL_TYPES,
     SECRET_PATTERNS,
+    assert_tiers,
     combined,
     expand_tasks,
     offline_env,
+    reviewed_source,
     run_command,
     snapshot_tree,
     task_block,
     task_calls,
 )
-from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "bootstrap.py"
@@ -38,6 +39,7 @@ LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout
 SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@DEVBASE_TASKFILE_SHA256@@",
+    "@@DEVBASE_COMMIT@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -56,8 +58,6 @@ TEMPLATE_FILES = {
     "package-lock.json.tmpl",
     "mise.toml.tmpl",
     "taskfile.yml.tmpl",
-    ".devbase/config.toml.tmpl",
-    ".devbase/gates.toml.tmpl",
     ".github/workflows/docs.yml.tmpl",
     "docs/index.md.tmpl",
     "docs/.vitepress/config.ts.tmpl",
@@ -166,7 +166,7 @@ def render_docs_site(
 ) -> subprocess.CompletedProcess[str]:
     return run_command(
         render_args(
-            REPO,
+            reviewed_source(),
             output,
             project=project,
             holder=holder,
@@ -211,49 +211,6 @@ def all_text_files(root: Path) -> dict[str, str]:
         if path.is_file():
             texts[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
     return texts
-
-
-def git(repo: Path, *args: str) -> str:
-    proc = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.name=DevBase Test",
-            "-c",
-            "user.email=devbase-test@example.invalid",
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise AssertionError(f"git {' '.join(args)} failed: {combined(proc)}")
-    return proc.stdout.strip()
-
-
-def make_fixture_source(root: Path) -> Path:
-    source = root / "devbase-source"
-    (source / "scripts").mkdir(parents=True)
-    shutil.copytree(REPO / "remote", source / "remote")
-    shutil.copy2(REPO / "scripts" / "devbase.py", source / "scripts" / "devbase.py")
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
-    for relative in (
-        "stacks/core",
-        "stacks/docs",
-        "stacks/ci",
-        "packs/licenses",
-        "templates/hooks",
-    ):
-        shutil.copytree(REPO / relative, source / relative, ignore=ignore)
-    (source / "core").mkdir()
-    shutil.copy2(REPO / "core" / "tools.toml", source / "core" / "tools.toml")
-    git(source, "init", "-q")
-    git(source, "add", "-A")
-    git(source, "commit", "-q", "-m", "chore: create docs-site fixture source")
-    return source
 
 
 class TestDocsSiteTemplateContract:
@@ -320,7 +277,7 @@ class TestDocsSiteTemplateContract:
             for changelog_text in (en_changelog, ru_changelog):
                 assert "## [Unreleased]" in changelog_text
                 assert "### Added" in changelog_text
-            assert "source =" not in rendered_texts[".devbase/config.toml"]
+            assert ".devbase" not in rendered_texts
             assert "Example Organization" in rendered_texts["docs/.vitepress/config.ts"]
             assert '"name": "docs-demo"' in rendered_texts["package.json"]
             rendered_agents = rendered_texts["AGENTS.md"]
@@ -366,7 +323,7 @@ class TestDocsSiteTemplateContract:
                 "full commit SHAs",
                 "advisories",
                 "`full`",
-                "`[profile_checks]`",
+                "`taskfile.yml`",
                 "secrets",
                 "multilingual changelog",
                 "changelog/en.md",
@@ -784,7 +741,7 @@ class TestDocsSiteTemplateContract:
                 assert forbidden not in script_text
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            gates = (project / ".devbase/gates.toml").read_text(encoding="utf-8")
+            gates = (project / "taskfile.yml").read_text(encoding="utf-8")
             assert "docs:llms" not in taskfile
             assert "docs:llms" not in gates
             assert not (project / "scripts/audit-licenses.mjs").exists()
@@ -877,13 +834,12 @@ class TestDocsSiteTemplateContract:
             proc = render_docs_site(project)
             assert proc.returncode == 0, combined(proc)
 
-            config = tomllib.loads((project / ".devbase/config.toml").read_text("utf-8"))
+            config = devbase.load_config(project / "taskfile.yml")
             assert config["devbase"] == (
                 {
                     "profiles": ["core", "docs", "ci"],
                     "components": [],
                     "exclude_components": [],
-                    "extensions": [],
                 }
             )
             assert config["license"] == (
@@ -902,36 +858,15 @@ class TestDocsSiteTemplateContract:
                 "tombi": [],
             }
 
-            gates = tomllib.loads((project / ".devbase/gates.toml").read_text("utf-8"))
-            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-            for key in ("required", "fast", "pre-push", "full"):
-                assert isinstance(gates[key], list)
-                assert len(gates[key]) == len(set(gates[key])), f"duplicate in {key}"
-            assert set(gates["required"]) == EXPECTED_REQUIRED
+            gates = assert_tiers(project, EXPECTED_PROFILE_CHECKS)
             assert set(gates["fast"]) == EXPECTED_FAST
-            assert set(gates["pre-push"]) == {
-                *EXPECTED_FAST,
-                "test",
-                "dev:check-core-license-policy",
-            }
+            assert set(gates["pre-push"]) == EXPECTED_REQUIRED
             assert set(gates["full"]) == EXPECTED_REQUIRED
-            assert "test" not in gates["fast"]
-            assert "dev:check-core-license-policy" not in gates["fast"]
-            for mapped in EXPECTED_PROFILE_CHECKS.values():
-                assert mapped in gates["full"]
-            assert "test" in gates["full"]
-            assert "dev:check-core-license-policy" in gates["pre-push"]
-            assert "core.secrets" not in gates["profile_checks"]
-            assert "core.vulnerabilities" not in gates["profile_checks"]
-            gates_text = (project / ".devbase/gates.toml").read_text(encoding="utf-8")
+            gates_text = (project / "taskfile.yml").read_text()
             for forbidden in FORBIDDEN_RENDERED:
                 assert forbidden.lower() not in gates_text.lower()
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            assert (
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
-                in taskfile
-            )
             assert "flatten: true" in taskfile
             assert ".devbase/taskfile.yml" not in taskfile
             assert "docs:llms" not in taskfile
@@ -970,7 +905,7 @@ class TestDocsSiteTemplateContract:
             root = Path(tmp)
             env = offline_env()
             env["XDG_CACHE_HOME"] = str(root / "cache")
-            source = make_fixture_source(root)
+            source = reviewed_source()
             project = root / "project"
             proc = render_docs_site(project, devbase_source=str(source))
             assert proc.returncode == 0, combined(proc)
@@ -978,7 +913,7 @@ class TestDocsSiteTemplateContract:
             readme = (project / "README.md").read_text(encoding="utf-8")
             setup = readme.split("## Setup", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
             setup_lines = [line.strip() for line in setup.splitlines() if line.strip()]
-            assert setup_lines[0] == "task dev:setup -- --target-commit <full-sha>"
+            assert setup_lines[0] == "task dev:setup"
             assert setup_lines[1] == "task dev:check"
             assert "task dev:sync" not in setup_lines
             assert "npm ci" in setup_lines
@@ -992,209 +927,12 @@ class TestDocsSiteTemplateContract:
             )
             gate_lines = [line.strip() for line in gate_checks.splitlines() if line.strip()]
             for expected_task in (
-                "task dev:sync",
                 "task dev:check",
                 "task fast",
                 "task pre-push",
                 "task full",
             ):
                 assert expected_task in gate_lines
-
-            before_sync = set(snapshot_tree(project))
-            assert ".github/workflows/docs.yml" in before_sync
-            assert ".github/workflows/devbase-docs-site.yml" not in before_sync
-            git(project, "init", "-q")
-            source_commit = git(source, "rev-parse", "HEAD")
-            env.pop("CI", None)
-            env.update(
-                DEVBASE_SOURCE=str(source), DEVBASE_TASKFILE=str(source / "remote/taskfile.yml")
-            )
-            setup = run_command(
-                ["task", "--offline", "dev:setup", "--", "--target-commit", source_commit],
-                project,
-                env,
-            )
-            assert setup.returncode == 0, combined(setup)
-            hook = project / ".git/hooks/pre-commit"
-            assert os.access(hook, os.X_OK)
-            assert "prek" in hook.read_text()
-            assert (project / ".pre-commit-config.yaml").is_file()
-            for relative in (
-                ".devbase/manifest.json",
-                ".github/workflows/devbase-fast.yml",
-                ".github/workflows/devbase-pre-push.yml",
-                ".github/workflows/devbase-full.yml",
-                ".github/workflows/devbase-docs-site.yml",
-                ".github/actions/devbase-setup/action.yml",
-            ):
-                assert (project / relative).is_file(), f"missing {relative}"
-            manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            assert manifest["schema_version"] == 3
-            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "config.toml",
-                "gates.toml",
-                "manifest.json",
-            }
-            assert manifest["profiles"] == ["core", "docs", "ci"]
-            assert ".github/workflows/docs.yml" not in manifest["files"]
-
-            check = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "check",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert check.returncode == 0, combined(check)
-            assert "OK" in check.stdout.splitlines()
-            gates = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "gates",
-                    "--project",
-                    ".",
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert gates.returncode == 0, combined(gates)
-            assert gates.stdout.strip() == "ok"
-
-    def test_rendered_fixture_syncs_checks_and_validates_gates(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="devbase-docs-site-sync-") as tmp:
-            root = Path(tmp)
-            env = offline_env()
-            env["XDG_CACHE_HOME"] = str(root / "cache")
-            source = make_fixture_source(root)
-            project = root / "project"
-            proc = render_docs_site(project, devbase_source=str(source))
-            assert proc.returncode == 0, combined(proc)
-            caller_path = project / ".github/workflows/docs.yml"
-            original_caller = caller_path.read_bytes()
-
-            sync = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert sync.returncode == 0, combined(sync)
-            manifest_path = project / ".devbase/manifest.json"
-            assert manifest_path.is_file()
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            assert manifest["schema_version"] == 3
-            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "config.toml",
-                "gates.toml",
-                "manifest.json",
-            }
-            assert manifest["profiles"] == ["core", "docs", "ci"]
-            assert set(manifest["components"]) == (
-                {
-                    "core.sync",
-                    "core.taskfile",
-                    "core.prek",
-                    "core.editorconfig",
-                    "core.license",
-                    "core.license-policy",
-                    "docs.ryl",
-                    "docs.tombi",
-                    "docs.markdownlint",
-                    "docs.mdformat",
-                    "ci.actionlint",
-                    "ci.zizmor",
-                    "ci.github",
-                }
-            )
-            managed = set(manifest["files"])
-            assert ".github/workflows/devbase-docs-site.yml" in managed
-            assert ".github/workflows/devbase-fast.yml" in managed
-            assert ".devbase/devbase.py" not in managed
-            assert "LICENSE" in managed
-            assert ".github/workflows/docs.yml" not in managed
-            assert caller_path.read_bytes() == original_caller
-            managed_workflow = (project / ".github/workflows/devbase-docs-site.yml").read_text(
-                encoding="utf-8"
-            )
-            assert "# Managed by DevBase (profile: ci)." in managed_workflow
-            assert (project / ".github/actions/devbase-setup/action.yml").is_file()
-
-            edited_caller = original_caller + b"# project-owned caller edit\n"
-            caller_path.write_bytes(edited_caller)
-            second_sync = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert second_sync.returncode == 0, combined(second_sync)
-            assert "No changes" in second_sync.stdout
-            assert caller_path.read_bytes() == edited_caller
-
-            check = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "check",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert check.returncode == 0, combined(check)
-            assert "OK" in check.stdout.splitlines()
-            gates = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "gates",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
-                project,
-                env,
-            )
-            assert gates.returncode == 0, combined(gates)
-            assert gates.stdout.strip() == "ok"
+            assert "task dev:sync" not in gate_lines
+            assert "task dev:sync -- --dry-run" in readme
+            assert "git diff" in readme

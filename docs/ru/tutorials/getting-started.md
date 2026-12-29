@@ -1,350 +1,52 @@
-# Начало работы с DevBase
+# Подключение Ruff в новом Git-проекте
 
 **Язык:** [English](../../en/tutorials/getting-started.md) | Русский
 
-Этот учебник подключает DevBase в новом проекте через удалённые include из GitHub.
+Начните с пустого репозитория Git и файла Python. Подготовьте Git, Python 3.12+, Task 3.55.0,
+prek 0.6.2, Gitleaks 8.30.1 и Ruff 0.17.8. Базовый набор core также включает рекомендательный
+аудит лицензий с Trivy 0.77.0 и jq 1.8.2. См. [установку инструментов](../how-to/install-toolchain.md).
+До установки проверьте [действующие хуки Git](../how-to/update-base.md).
 
-Компоненты — первичные подключаемые единицы. Профили — аддитивные пресеты над компонентами. Локальная копия
-DevBase, символическая ссылка или путь `source` не требуются. Удалённый Taskfile временно загружает выбранный ref
-для задач настройки и обслуживания. Хуки работают офлайн с локальной конфигурацией.
+## Закрепите проверенную версию
 
-## Предварительные требования
-
-- Сетевой доступ к GitHub, когда удалённые задачи загружают выбранный ref DevBase (по умолчанию `main`), и `git`.
-- Python 3.12+ (только стандартная библиотека).
-- `task` для контракта Taskfile и `prek` для локальных git-хуков.
-- Установленный набор инструментов из явных версий mise в `mise.toml`. См.
-  [Установку инструментов](../how-to/install-toolchain.md) и [Справочник по инструментам](../reference/toolchain.md).
-- Инициализированный OpenSpec-проект для фиксации подключения и отклонений. См.
-  [Управление](../explanation/governance.md).
-
-## 1. Настройте компоненты
-
-Создайте `.devbase/config.toml` (принадлежит проекту). Пример выбирает обязательный пресет `core`, отдельные
-компоненты docs и python и не выбирает компоненты shell.
-
-Удалённое подключение опускает `source`: это только локальное переопределение. Пресет `core` включает необязательные
-`core.license` (MIT `LICENSE`) и `core.license-policy` (офлайн-проверка лицензий зависимостей) по умолчанию.
-`[license]` задаёт детерминированных держателя и год, а поле `spdx` не требуется:
-
-```toml
-[devbase]
-profiles = ["core"]
-components = [
-  "docs.ryl",
-  "docs.tombi",
-  "docs.markdownlint",
-  "docs.mdformat",
-  "python.ruff",
-  "python.ty",
-]
-exclude_components = []
-extensions = []
-
-[license]
-copyright_holder = "Example Organization"
-copyright_year = "2026"
-
-[overrides]
-exclude = []
-
-[overrides.paths]
-ruff = [".devbase"]
-ty = []
-```
-
-Ключевые настройки:
-
-- `profiles` выбирает пресеты (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`,
-  `security`). `core` применяется всегда.
-- `components` подключает отдельные компоненты, включая компоненты невыбранных профилей.
-- `exclude_components` удаляет необязательные компоненты. Обязательные runtime-компоненты `core.sync` и
-  `core.taskfile` исключить нельзя.
-- `python.ty` рендерит `ty.toml` с Python 3.12 и исключением `.devbase`.
-- `python.ruff` рендерит `ruff.toml`.
-- `docs.ryl` рендерит `.ryl.toml` с `ryl check .` и `ryl format --check .`.
-- Остальные компоненты docs рендерят свои конфиги и проверки.
-
-`source` необязателен: опускайте его для удалённого подключения. Локальный self-hosted DevBase хранит `source = "."`.
-`--devbase DIR` переопределяет источник переданной копией для CI или тестов. `DEVBASE_SOURCE` — необязательное
-переопределение удалённой задачи для офлайн-тестов, fixtures и разработки DevBase, а не часть конфигурации проекта по
-умолчанию.
-
-CI задаёт `DEVBASE_TASKFILE` до чтения файлов Task и передаёт `--devbase <checkout>` движку.
-
-Манифест использует `schema_version = 3` с
-`base_source = { url = "https://github.com/kisev/devbase.git", commit = "<full 40-character lowercase commit SHA>" }`.
-URL — публичный HTTPS без токена. Для SHA-256 репозиториев используется полный 64-символьный commit SHA в нижнем
-регистре. Теги релиза разрешаются в полный commit при sync, а движущиеся ссылки никогда не хранятся. Манифест также
-записывает `base_fingerprint` и диагностический `base_revision`.
-
-`task --offline dev:check` пересчитывает `base_fingerprint`, состав проверок и ожидаемые файлы по проверенным
-данным. Обновления `main` применяет только `task dev:sync`. При расхождениях проверка завершается ошибкой.
-
-### Конфигурация лицензий
-
-Отдельный пакет `packs/licenses/` поставляет `license_policy.py` и `LICENSE.tmpl`.
-Core рендерит универсальные плейсхолдеры `@@CONFIG:<path>@@` из `.devbase/config.toml`.
-
-`core.license` лёгкий и только с артефактом. Он использует `[license] copyright_holder` и `copyright_year`; поле
-`spdx` не требуется и не валидируется.
-
-Существующие проекты со своим `LICENSE` могут:
-
-- сохранить его с `exclude_components = ["core.license"]` (тогда holder/year можно опустить);
-- разрешить сообщённый `CONFLICT LICENSE` через `task dev:sync -- --resolve overwrite`.
-
-Sync никогда не перезаписывает неуправляемую лицензию молча.
-
-Необязательный аудит использует Trivy `0.77.0` для инвентаризации и jq `1.8.2` для поиска пар в снимке OSADL.
-При неполных метаданных, недоступных инструментах или неподдерживаемых входах, таких как `bun.lock` и `bun.lockb`,
-аудит выдаёт предупреждение и не блокирует тесты. См. [аудит лицензий](../reference/license-policy.md).
-
-## 2. Сопоставьте гейты
-
-Для нового проекта пример ниже можно пропустить. `task dev:setup` создаёт недостающий `.devbase/gates.toml`
-по выбранным проверкам. Существующий файл проверяется и сохраняется. Добавьте в него проверки проекта и
-обновляйте при подключении компонентов. Task предоставляет псевдонимы `fast`, `pre-push` и `full`. Одноимённые
-задачи проекта имеют приоритет. Запустите `task dev:full`, чтобы выполнить все проверки из `full` напрямую.
-
-Сопоставьте проектные гейты в `.devbase/gates.toml` (принадлежит проекту).
-
-- Каждая ранее обязательная проверка должна остаться хотя бы в одном уровне.
-- `full` должен содержать полный гейт перед merge.
-- `[profile_checks]` должен сопоставить каждую обязательную проверку каждого выбранного компонента с задачей,
-  входящей в `full`.
-- Проверка политики лицензий работает только в `pre-push` и `full`, не в `fast`, и не имеет хука `pre-commit`.
-
-```toml
-required = [
-  "test",
-  "devbase-check",
-  "prek-validate",
-  "dev:check-core-license-policy",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-fast = [
-  "devbase-check",
-  "prek-validate",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-pre-push = [
-  "test",
-  "devbase-check",
-  "prek-validate",
-  "dev:check-core-license-policy",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-full = [
-  "test",
-  "devbase-check",
-  "prek-validate",
-  "dev:check-core-license-policy",
-  "dev:check-docs-ryl-check",
-  "dev:check-docs-ryl-format",
-  "dev:check-docs-tombi-lint",
-  "dev:check-docs-tombi-format",
-  "dev:check-docs-markdownlint",
-  "dev:check-docs-mdformat",
-  "dev:check-python-ruff-check",
-  "dev:check-python-ruff-format",
-  "dev:check-python-ty",
-]
-
-[profile_checks]
-"core.sync-check" = "devbase-check"
-"core.prek-validate" = "prek-validate"
-"core.license-policy" = "dev:check-core-license-policy"
-"docs.ryl-check" = "dev:check-docs-ryl-check"
-"docs.ryl-format" = "dev:check-docs-ryl-format"
-"docs.tombi-lint" = "dev:check-docs-tombi-lint"
-"docs.tombi-format" = "dev:check-docs-tombi-format"
-"docs.markdownlint" = "dev:check-docs-markdownlint"
-"docs.mdformat" = "dev:check-docs-mdformat"
-"python.ruff-check" = "dev:check-python-ruff-check"
-"python.ruff-format" = "dev:check-python-ruff-format"
-"python.ty" = "dev:check-python-ty"
-```
-
-Ключи проверок имеют вид `<profile>.<check_id>`. Валидация проверяет только проверки выбранных компонентов. Она
-отклоняет маппинг, который удаляет обязательную проверку, исключает проверку из `full`, оставляет проверку выбранного
-компонента несопоставленной или сопоставляет её с задачей, отсутствующей в `full`.
-
-## 3. Подключите удалённый Taskfile
-
-Корневой `taskfile.yml` остаётся проектным. Он подключает удалённый Taskfile DevBase с `flatten: true`. Это открывает
-`dev:setup`, `dev:sync`, `dev:check`, `dev:gates`, `dev:measure` и сгенерированные проверки под именами `dev:*`.
-
-Ref по умолчанию — `main`; теги релиза становятся обычной формой после релиза, а полный commit SHA необязателен:
+Выберите проверенный коммит DevBase с поддержкой настроек в Taskfile. Оба значения `<SHA>`
+замените полным идентификатором коммита в нижнем регистре. Проверьте `remote/taskfile.yml`
+именно из этого коммита и подставьте вместо `<SHA256>` хеш, полученный командой
+`sha256sum remote/taskfile.yml` для этого файла. Сохраните пример как `taskfile.yml` в корне проекта.
 
 ```yaml
 version: '3'
-
 vars:
-  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "<sha256-of-reviewed-remote-taskfile>"
+  DEVBASE_REPO: https://github.com/kisev/devbase.git
+  DEVBASE_COMMIT: "<SHA>"
+  DEVBASE_TASKFILE_SHA256: &digest "<SHA256>"
+  DEVBASE_COMPONENTS: [python.ruff]
+  DEVBASE_EXCLUDE_COMPONENTS: [core.gates, core.license]
 includes:
   devbase:
-    taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
+    taskfile: '{{.DEVBASE_TASKFILE | default "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml"}}'
     flatten: true
-    checksum: *devbase_include_sha256
-
-tasks:
-  test:
-    desc: Project-owned smoke test
-    cmds:
-      - python3 -c "print('fixture test ok')"
-
-  devbase-check:
-    desc: Check DevBase managed files and gates for drift
-    cmds:
-      - task --offline dev:check
-
-  prek-validate:
-    desc: Validate prek configuration
-    cmds:
-      - prek validate-config .pre-commit-config.yaml
+    checksum: *digest
 ```
 
-Проект и подключаемый Taskfile содержат исполняемый код. Проверьте их перед подтверждением доверия или
-сменой контрольной суммы. Task загружает файл до проверки движка. Запускайте Task 3.55.0 с общим кешем
-последовательно. Не добавляйте кеши в Git.
+Проект сохраняет собственную лицензию и порядок проверок. Задачи `fast`, `pre-push` и
+`full` здесь не нужны. Якорь YAML передаёт одинаковую контрольную сумму в Task и DevBase.
 
-## 4. Подготовьте хуки Git
-
-До установки [проверьте имеющиеся хуки](../how-to/update-base.md). При установке поверх другого менеджера
-скрипты могут запускаться по цепочке, а задания выполняться дважды. Согласуйте переход с владельцами
-и сохраните проверки проекта.
-
-Если в корне нет `.pre-commit-config.yaml`, sync создаст его с выбранными локальными заданиями.
-Файл принадлежит проекту. Для тега релиза замените `main` в подключении Task. Для полного SHA используйте
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` и проверенную контрольную сумму.
-
-## 5. Установите и проверьте
-
-В корне Git-проекта выполните:
+## Установите и проверьте
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 task --offline dev:check
-task --offline dev:gates
-task --offline fast
+task --offline dev:check-python-ruff-check
+task --offline dev:check-python-ruff-format
+git status --short
 ```
 
-При первом запуске setup временно получает выбранную версию, создаёт недостающие настройки и гейты,
-синхронизирует управляемые файлы. В `.devbase/` остаются только `.devbase/config.toml`, `.devbase/gates.toml`
-и `.devbase/manifest.json`. Движок, проверки и пакеты хранятся во внешнем приватном кеше.
-Перед запуском DevBase сверяет его содержимое с `runtime_sha256`.
-Только `task dev:setup` вызывает `prek install`. Проверьте и добавьте в Git `.pre-commit-config.yaml` вместе с задачами
-проекта. Выполните `prek validate-config .pre-commit-config.yaml`. Git запускает проверки подходящих файлов из
-индекса офлайн. При изменении выбранных компонентов или заданий базы обновляйте локальные записи вручную.
+Setup временно загружает закреплённый исходный код, добавляет отсутствующие настройки и устанавливает
+выбранные локальные хуки через prek. В проекте остаются `ruff.toml`, `.editorconfig` и
+`.pre-commit-config.yaml`. Проверенный код хранится во внешнем кеше. Просмотрите новые файлы перед
+добавлением в Git.
 
-После клонирования или потери кеша `task dev:setup` восстанавливает записанный коммит без правок отслеживаемых
-файлов. Перед `task dev:sync` просмотрите план через `task dev:sync -- --dry-run`. Sync обновляет файлы
-без переустановки хуков. Для старого пилотного проекта начните с [миграции](../how-to/update-base.md).
-
-`task dev:check` сообщает о расхождениях (`STALE_BASE` при изменении базы). `task dev:gates` проверяет гейты.
-`task dev:measure` выводит время выполнения в JSON. Неизвестные и невыбранные `dev:check-*` завершаются ошибкой.
-Движок сам не загружает `base_source`. Одного манифеста для проверки недостаточно.
-Манифесты с `schema_version = 1`, `schema_version = 2` или без контрольной суммы среды устарели (`outdated`).
-
-### Офлайн-проверка лицензий
-
-Task передаёт `DEVBASE_RUNTIME` дочерним процессам. Внутренние команды CLI:
-
-```text
-python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
-python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
-```
-
-Запускайте выбранную проверку из корня проекта:
-
-```bash
-task --offline dev:check-core-license-policy
-```
-
-Прочитайте текстовый отчёт даже при коде выхода `0`. Проверьте обнаруженные условия проекта, версии пакетов
-и фактическую поставку. Неполные сведения, сбой сканера или конфликт лицензий не останавливают следующие
-тесты. Отсутствие обязательных задач и нарушение целостности по-прежнему блокируют проверку.
-См. [подготовку инструментов и ограничения](../reference/license-policy.md).
-
-### Интеграция CI
-
-В CI необязательный профиль `ci` материализует `.github/actions/devbase-setup/action.yml`. Он делает checkout точного
-публичного HTTPS `base_source.commit` без токена в каталог cache/temp с ключом из URL и commit, проверяет commit и
-передаёт `--devbase <checkout>` в `dev:check`/`dev:sync`.
-
-Закреплённый CI `sync` печатает `No changes` или падает fail-closed при несовпадении commit или отпечатка либо при
-дрейфе. Иначе требуется явный проверенный процесс обновления вместо auto-sync.
-
-Управляемые workflow `devbase-*.yml` и setup action никогда не редактируются вручную. Принадлежащий проекту
-`.github/workflows/ci.yml` владеет триггерами и никогда не записывается sync.
-
-Удалённые задачи настройки получают выбранный ref явно. Команды движка работают с переданной копией и сами не
-загружают `base_source`. Хуки работают офлайн с локальной конфигурацией.
-См. [Настройку CI](../how-to/configure-ci.md) и [Справочник CI](../reference/ci.md).
-
-### Необязательный профиль security
-
-Необязательный профиль `security` — отдельный пресет с явным подключением над компонентами только с проверками
-`security.secrets` и `security.vulnerabilities`. Один `core` его никогда не выбирает.
-
-Он создаёт только две задачи в `full`:
-
-- `dev:check-security-secrets` (`gitleaks dir . --redact --no-banner --exit-code 1`);
-- `dev:check-security-vulnerabilities`
-  (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`).
-
-Обе сопоставляются в `[profile_checks]` в `full` без добавления артефактов или хуков. `core.license-policy` и
-`packs/licenses/` формируют отдельный справочный отчёт.
-
-Для сканирования уязвимостей нужен заранее заполненный офлайн-кэш Trivy. Задайте `TRIVY_CACHE_DIR` и подготовьте его
-на отдельном онлайн-шаге через `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`. Проверка падает
-fail-closed при отсутствии кэша. Интеграция с CI принадлежит `ci-pack`. См.
-[Профиль безопасности и проверки](../reference/security.md).
-
-## Следующие шаги
-
-- [Подключение компонентов](../how-to/adopt-components.md) — добавление или исключение отдельных компонентов, включая
-  `core.license` и необязательный профиль `security`.
-- [Переход на аудит лицензий](../how-to/choose-license-policy.md) — проверка старых настроек и условий выпуска.
-- [Профиль безопасности и проверки](../reference/security.md) — необязательные security-компоненты, проверки только в
-  `full` и офлайн-предусловие кэша Trivy.
-- [Обновление базового содержимого](../how-to/update-base.md) и
-  [Управление расхождениями](../how-to/manage-drift.md).
-- Скопируйте рекомендованный процесс OpenSpec verify (`openspec-verify-change` / `opsx verify`) в собственные
-  `AGENTS.md` и закрытие OpenSpec. Запускайте его перед архивом, исправляйте находки CRITICAL и записывайте результат.
-  Он рекомендательный и никогда не является обязательным гейтом или CI-шагом; `task full` и
-  `openspec validate --all` остаются обязательными. Sync не управляет `AGENTS.md`, документацией или
-  `openspec/config.yaml`; включите навык через `openspec config profile` и `openspec update`, если он отсутствует.
-  См. [Управление](../explanation/governance.md) и [Правила планирования](../explanation/planning-rules.md).
-- Справочники: [компоненты](../reference/components.md), [стековые профили](../reference/stacks.md),
-  [security](../reference/security.md), [конфигурация](../reference/config.md),
-  [политика лицензий](../reference/license-policy.md), [CLI](../reference/cli.md), [гейты](../reference/gates.md) и
-  [манифест](../reference/manifest.md).
+Замените `line-length` в `ruff.toml` со 100 на 120 и повторите команды. Setup сохранит 120.
+Ruff использует настройку проекта. Для обновления шаблонов следуйте [инструкции по проверке изменений в Git](../how-to/update-base.md).
+Чтобы сразу получить инструменты и уровни проверок, [создайте проект из шаблона](../how-to/bootstrap-project.md).

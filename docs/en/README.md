@@ -13,18 +13,15 @@ tasks, consult reference for exact contracts, and read explanation for the desig
 ## How-to guides
 
 - [Adopt components](how-to/adopt-components.md) — attach a single component, use presets and exclude components.
-- [Bootstrap a project](how-to/bootstrap-project.md) — render a Python, TypeScript, Rust or Go base starter skeleton
-  offline, run `task dev:setup` to sync managed files and run fast checks; separate changes add the optional docs-site
-  and Tauri template trees, and the DevBase skill package is covered separately.
+- [Bootstrap a project](how-to/bootstrap-project.md) — render a starter and set up tools and hooks.
 - [Configure CI](how-to/configure-ci.md) — select the optional `ci` profile, map mandatory `actionlint`/`zizmor` checks,
   write the project-owned caller, wire security/docs-site workflows and follow the manual release checklist.
 - [Bootstrap a docs site](how-to/bootstrap-docs-site.md) — render the VitePress docs-site template, sync, build and
   configure GitHub Pages.
 - [Migrate the license audit](how-to/choose-license-policy.md) — preserve existing terms and required lock paths,
   review legacy settings and check project-owned release conditions.
-- [Update the base content](how-to/update-base.md) — review and apply remote or local base changes using the content
-  fingerprint.
-- [Manage drift](how-to/manage-drift.md) — handle modified or missing managed files, local-edit and `LICENSE` conflicts.
+- [Update the base content](how-to/update-base.md) — review the source pin and reconcile explicit refreshes in Git.
+- [Manage drift](how-to/manage-drift.md) — protect local edits before a refresh.
 - [Measure gates](how-to/measure-gates.md) — measure tier and task durations with `task dev:measure`.
 - [Dogfood DevBase](how-to/dogfood-devbase.md) — DevBase's own component selection and source-vs-materialized files.
 - [Install the toolchain](how-to/install-toolchain.md) — install pinned tools and verify binary starts.
@@ -35,22 +32,18 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   components, expanded Python/Rust stacks and optional TypeScript/Go profiles.
 - [CI profile and workflows](reference/ci.md) — `ci` profile/components, mandatory checks and hooks, exact aqua pins,
   managed workflows and caller boundary, base-source setup contract, security/docs-site boundaries and release policy.
-- [Security profile and checks](reference/security.md) — optional `security.secrets`/`security.vulnerabilities`,
-  `full`-only redacted gitleaks and offline Trivy checks, gate mappings/exclusions, offline cache prerequisite,
-  unchanged `core.license-policy`/`packs/licenses/` boundary and `ci-pack`/stack boundaries.
+- [Security profile and checks](reference/security.md) — redacted Gitleaks and offline Trivy checks.
 - [Stack profiles and preferred dependencies](reference/stacks.md) — per-stack components, checks, tiers, hooks,
   pins/backends/licenses, preferred dependencies, Bun caveat and collision rules.
-- [Configuration](reference/config.md) — `.devbase/config.toml` keys, `[license]`/`[license.inventory]`, overrides and
-  validation errors.
+- [Configuration](reference/config.md) — root Taskfile variables and native tool settings.
 - [CLI](reference/cli.md) — `sync`, `check`, `measure`, `gates` and the standalone license pack `licenses` command,
   flags and exit codes.
 - [Docs-site template](reference/docs-site.md) — VitePress `1.6.4` layout, pins, locales, Pages caller, optional
   `llms` output and offline/license boundaries.
-- [Gates](reference/gates.md) — tier contract, `[profile_checks]`, audit scheduling and review rules.
+- [Gates](reference/gates.md) — optional `core.gates`, direct checks and required native tasks.
 - [License audit](reference/license-policy.md) — optional MIT template, offline inventory, compatibility evidence,
   missing inputs and coverage limits.
-- [Manifest](reference/manifest.md) — `schema_version = 3`, pinned `base_source`, components, `base_fingerprint` and
-  `base_revision`.
+- [Manifest](reference/manifest.md) — historical reference for earlier pins, including 0.3.0.
 - [Skill](reference/skill.md) — English `skills/devbase/SKILL.md` package, optional references, `npx skills` discovery
   as an operator action, foundation and optional-pack coverage, Conventional Commits 1.0.0 and safety boundaries.
 - [Toolchain](reference/toolchain.md) — canonical pins, backends, permissive licenses, Trivy Apache-2.0,

@@ -1,0 +1,228 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Remote Taskfile entrypoint is consumable from GitHub
+
+DevBase MUST publish a remote Taskfile usable through a reviewed GitHub include with flatten:
+true. A consumer MUST NOT need a prior DevBase checkout, a .devbase directory or a manifest.
+
+#### Scenario: Consumer includes remote Taskfile from main
+
+- **WHEN** a root Taskfile binds the public DevBase source, exact revision and include checksum
+- **THEN** dev:setup, dev:sync, dev:check, dev:gates and dev:measure are available to the project
+
+#### Scenario: Release tag and commit refs are usable
+
+- **WHEN** a maintainer chooses a release tag or branch
+- **THEN** adoption uses its reviewed exact commit before remote execution
+
+### Requirement: Setup task acquires the base on demand without persistent checkout
+
+dev:setup MUST use the reviewed source, provision missing defaults at standard paths and support
+offline execution without a persistent DevBase checkout. It MUST preserve existing project
+settings and invoke native prek installation for selected hooks on prepared checkouts. Setup MUST NOT infer migration
+from old project files.
+
+#### Scenario: Clone after main advances
+
+- **WHEN** a fresh clone provisions a previously reviewed commit after main advances
+- **THEN** setup uses the original revision without advancing the pin
+
+#### Scenario: Bare and existing projects run gates
+
+- **WHEN** setup finishes for a fresh or existing project using core.gates
+- **THEN** project tasks and selected defaults support all three native tiers
+
+#### Scenario: Fresh project setup works without local checkout
+
+- **WHEN** a project has only the required native Task inputs
+- **THEN** setup prepares the selected checks and hooks without private project state and removes
+  temporary sources
+
+#### Scenario: Repeat setup
+
+- **WHEN** a project has customized native settings and an empty tool cache
+- **THEN** setup restores verified inputs at the reviewed revision without replacing those settings
+
+#### Scenario: Network failure fails closed
+
+- **WHEN** the approved source cannot be obtained
+- **THEN** setup fails without substituting a different revision
+
+### Requirement: Temporary acquisition respects upstream object format
+
+Remote tasks MUST obtain SHA-1 and SHA-256 sources without configuring Git defaults or changing the consumer
+repository format. Setup MUST verify the reviewed exact commit and remove temporary sources.
+
+#### Scenario: Clean consumer resolves a named ref
+
+- **WHEN** a SHA-1 consumer requests a reviewed commit from a SHA-256 upstream
+- **THEN** setup verifies the selected revision, check passes and the consumer remains SHA-1
+
+#### Scenario: Explicit commit stays exact
+
+- **WHEN** the raw include requests an older 40- or 64-character commit
+- **THEN** acquisition verifies that exact commit before executing its engine or fails without falling back to main
+
+### Requirement: Remote task source access is independent of hook repository bindings
+
+After include resolution, remote tasks MUST isolate DevBase Git operations from inherited consumer
+repository, worktree, common directory, index and object store bindings. Staged input handling MUST
+remain with the native hook manager, and selected hooks MUST work offline.
+
+#### Scenario: Hook environment targets the consumer
+
+- **WHEN** a loaded remote task runs setup with Git bindings pointing to a different repository
+- **THEN** the reviewed Taskfile identifies the selected DevBase revision and the consumer HEAD and index stay intact
+
+#### Scenario: Project launches Task from a hook
+
+- **WHEN** a project needs to resolve a native Git include from its own hook
+- **THEN** both adoption guides MUST show how to isolate the Task invocation before include resolution
+  without clearing bindings globally or adding any shared network hook
+
+### Requirement: Optional isolated Task invocations on Linux
+
+DevBase MUST offer an optional Linux launcher that isolates Git checkout and remote Taskfile caches
+before Task reads includes. It MUST preserve Task verification, exit status and the reviewed
+source revision, and clean up private caches on success and failure.
+
+#### Scenario: Parallel discovery
+
+- **WHEN** concurrent launcher calls list tasks using the same valid Git include
+- **THEN** each lists the included tasks without modifying shared caches or leaving private caches
+
+#### Scenario: Rejected include
+
+- **WHEN** downloaded bytes differ from the pinned checksum
+- **THEN** Task fails before executing commands and the launcher returns the failure and removes its caches
+
+#### Scenario: Offline invocation
+
+- **WHEN** the launcher receives `--offline` with an empty private cache and a required remote include
+- **THEN** it fails without downloading the include or disturbing the ordinary Task cache
+
+### Requirement: Offline dispatch is revision-bound
+
+After setup, `task --offline` MUST support selected checks and any selected tiers and measurements without a
+DevBase fetch, including nested invocations. CI MUST select the verified Taskfile before Task parses
+its includes. Project-owned tier overrides MUST retain precedence.
+
+#### Scenario: Missing include cache
+
+- **WHEN** a project check invoking Task lacks the required cached include
+- **THEN** it exits non-zero without attempting any network access
+
+### Requirement: Private Task caches preserve runtime access
+
+An isolated Linux online check MUST read the same private external runtime as ordinary setup,
+verify it against the reviewed revision and digest before execution, and leave the ordinary Task
+caches untouched. Both adoption guides MUST explain the risk of mixed ordinary loads.
+
+#### Scenario: Cold check alongside a warm hook
+
+- **WHEN** an isolated online `dev:check` and an offline Task check invoked by a hook run
+  concurrently after ordinary setup with a reviewed include
+- **THEN** both succeed repeatedly and the offline check performs no remote Git operation
+
+#### Scenario: Invalid external runtime
+
+- **WHEN** the runtime is missing, unsafe or modified after setup
+- **THEN** the isolated check fails before execution without fetching or repairing the runtime
+
+### Requirement: Moving refs use an explicit exact commit for apply
+
+Remote setup and sync MUST take an exact reviewed commit from the root Taskfile. They MUST use
+that same target and include checksum throughout acquisition, preview and execution. Local
+verified source pairs remain supported.
+
+#### Scenario: Verified temporary local input still works with main
+
+- **WHEN** a local checkout supplies the verified source and matching Taskfile
+- **THEN** the exact target is used even when the upstream main branch advances
+
+#### Scenario: Raw SHA binds Task inputs independently of hooks
+
+- **WHEN** a raw SHA URL conflicts with the exact source pin despite a valid include checksum
+- **THEN** remote execution fails before any candidate code runs
+
+#### Scenario: Raw SHA requires matching Lefthook ref and checksum
+
+- **WHEN** a raw commit is selected after retiring the old Lefthook remote
+- **THEN** the native Task include checksum and exact commit suffice without a second hook binding
+
+#### Scenario: Tag or main moves between plan and apply
+
+- **WHEN** a previously reviewed tag or branch points elsewhere when apply starts
+- **THEN** only the reviewed exact commit can be used
+
+#### Scenario: Fresh preview or setup without a target refuses
+
+- **WHEN** a moving reference has no approved full target or the supplied target conflicts with the
+  pinned URL
+- **THEN** the operation refuses before candidate execution or writes
+
+### Requirement: Old loaders do not receive the new guarantee
+
+Existing pins MUST retain their original contract. Current remote writes MUST refuse an old
+unverified loader or incomplete transition. Adopting the new layout MUST require explicit
+migration of project choices and review of the new pin, checksum and entrypoints.
+
+#### Scenario: Old cached include invokes new engine
+
+- **WHEN** an old cached loader calls a new runtime without the reviewed binding
+- **THEN** the operation fails before writes with transition guidance
+
+#### Scenario: Existing manifest restore remains compatible
+
+- **WHEN** the project stays on its original pinned loader and matching runtime
+- **THEN** the old inputs remain untouched and new behavior is not claimed
+
+### Requirement: CI engine tasks require a verified local source pair
+
+When `CI` is set, DevBase Taskfile tasks that invoke the engine MUST require both `DEVBASE_SOURCE` and
+`DEVBASE_TASKFILE` as local paths resolving to `<DEVBASE_SOURCE>/remote/taskfile.yml` and to the executed include,
+and MUST fail before ref acquisition, runtime cache access, engine launch or writes when the pair is missing,
+incomplete or mismatched. Task include loading and project tasks that do not invoke the engine remain outside this
+guard.
+
+#### Scenario: Missing, incomplete or mismatched pair fails before engine access
+
+- **WHEN** a DevBase task runs with `CI=true` and either pair variable is absent or the local taskfile path does not
+  resolve to the executed include and `<DEVBASE_SOURCE>/remote/taskfile.yml`
+- **THEN** the task exits non-zero before fetching a ref, reading the runtime cache, launching the engine or writing
+  project files
+
+#### Scenario: E71 sync without a pair cannot rewrite the manifest
+
+- **WHEN** a project pins an earlier revision and upstream advances before `CI=true`
+  `dev:sync` runs without the verified pair
+- **THEN** sync fails before acquisition and the Taskfile, project settings and working tree remain byte-for-byte
+  unchanged
+
+#### Scenario: Verified self-hosted pair keeps pinned behavior
+
+- **WHEN** CI runs with an exact local checkout, `DEVBASE_TASKFILE` pointing to its `remote/taskfile.yml` and the
+  existing include checksum checks
+- **THEN** a clean `dev:sync` reports `No changes`, `dev:check` remains usable, source mismatch fails without writes,
+  and `dev:setup` remains rejected in CI
+
+#### Scenario: Project tasks remain outside the engine guard
+
+- **WHEN** `CI=true` without a verified pair runs a project-owned task that does not invoke DevBase tasks
+- **THEN** the project task executes without being blocked by the engine guard, while Task's own include loading is
+  not altered by DevBase
+
+#### Scenario: Local non-CI behavior is preserved
+
+- **WHEN** `CI` is unset and a developer runs the normal remote include setup/sync/check flow
+- **THEN** explicit setup and sync use the reviewed target and offline checks leave project files untouched
+
+## REMOVED Requirements
+
+### Requirement: Floating main ref updates do not fail checks only because upstream advanced
+
+**Reason**: Remote execution is bound to an exact reviewed target.
+
+**Migration**: Choose the next commit explicitly. Upstream advancement alone cannot affect offline checks.

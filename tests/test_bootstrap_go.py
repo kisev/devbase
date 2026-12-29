@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import shlex
 import sys
 import tempfile
 import tomllib
@@ -15,28 +12,26 @@ from scripts import devbase
 from tests.bootstrap_checks import (
     assert_commit_rule,
     assert_no_secrets,
+    assert_tiers,
     assert_yaml_structure,
     combined,
     expand_tasks,
     offline_env,
+    reviewed_source,
     run_command,
     snapshot_tree,
     task_block,
     task_calls,
 )
-from tests.remote_target import target_args
 
 ROOT = Path(__file__).resolve().parents[1]
-BOOTSTRAP = ROOT / "scripts" / "bootstrap.py"
-DEVBASE = ROOT / "scripts" / "devbase.py"
 TEMPLATE = ROOT / "templates" / "bootstrap" / "go"
 AGENT = ROOT / "templates" / "agents" / "go.md"
-BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
-FULL_COMMIT_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 ALLOWED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@DEVBASE_TASKFILE_SHA256@@",
+    "@@DEVBASE_COMMIT@@",
     "@@COPYRIGHT_HOLDER@@",
     "@@COPYRIGHT_YEAR@@",
 }
@@ -48,14 +43,11 @@ TEMPLATE_FILES = {
     "internal/app/app.go.tmpl",
     "internal/app/app_test.go.tmpl",
     "README.md.tmpl",
-    ".devbase/config.toml.tmpl",
-    ".devbase/gates.toml.tmpl",
     "taskfile.yml.tmpl",
     "mise.toml.tmpl",
 }
 RENDERED_FILES = {
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
+    ".pre-commit-config.yaml",
     ".github/workflows/ci.yml",
     "AGENTS.md",
     "CHANGELOG.md",
@@ -71,24 +63,6 @@ RENDERED_FILES = {
     "mise.toml",
     "taskfile.yml",
 }
-PROJECT_OWNED_PATHS = (
-    ".devbase/config.toml",
-    ".devbase/gates.toml",
-    ".github/workflows/ci.yml",
-    "AGENTS.md",
-    "CHANGELOG.md",
-    "README.md",
-    "changelog/en.md",
-    "changelog/ru.md",
-    "cmd/app/main.go",
-    "docs/en/README.md",
-    "docs/ru/README.md",
-    "go.mod",
-    "internal/app/app.go",
-    "internal/app/app_test.go",
-    "mise.toml",
-    "taskfile.yml",
-)
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
     "core.prek-validate": "prek-validate",
@@ -159,40 +133,6 @@ EXPECTED_TOOLS = {
     "staticcheck": "2026.2.2",
     "go:golang.org/x/vuln/cmd/govulncheck": "1.11.0",
 }
-EXPECTED_COMPONENTS = [
-    "core.sync",
-    "core.taskfile",
-    "core.prek",
-    "core.editorconfig",
-    "core.license",
-    "core.license-policy",
-    "ci.actionlint",
-    "ci.zizmor",
-    "ci.github",
-    "go.fmt",
-    "go.vet",
-    "go.staticcheck",
-    "go.govulncheck",
-]
-EXPECTED_GENERATED_TASKS = (
-    "dev:check-ci-actionlint",
-    "dev:check-ci-zizmor",
-    "dev:check-core-license-policy",
-    "dev:check-go-gofmt",
-    "dev:check-go-vet",
-    "dev:check-go-staticcheck",
-    "dev:check-go-govulncheck",
-)
-EXPECTED_MANAGED_FILES = {
-    ".editorconfig",
-    "LICENSE",
-    ".github/workflows/devbase-fast.yml",
-    ".github/workflows/devbase-pre-push.yml",
-    ".github/workflows/devbase-full.yml",
-    ".github/workflows/devbase-security.yml",
-    ".github/workflows/devbase-docs-site.yml",
-    ".github/actions/devbase-setup/action.yml",
-}
 
 
 def read(path: Path) -> str:
@@ -209,7 +149,7 @@ def render_args(
 ) -> list[str]:
     return [
         sys.executable,
-        str(BOOTSTRAP),
+        str(reviewed_source() / "scripts/bootstrap.py"),
         "render",
         "go",
         "--project",
@@ -251,11 +191,6 @@ class TestBootstrapGoTemplate:
             assert "core.vulnerabilities" not in lowered
             assert "commitlint" not in lowered
 
-        raw_config = tomllib.loads(read(TEMPLATE / ".devbase" / "config.toml.tmpl"))
-        assert raw_config["devbase"]["profiles"] == ["core", "ci", "go"]
-        assert "spdx" not in raw_config["license"]
-        raw_gates = tomllib.loads(read(TEMPLATE / ".devbase" / "gates.toml.tmpl"))
-        assert raw_gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
         raw_mise = tomllib.loads(read(TEMPLATE / "mise.toml.tmpl"))
         assert raw_mise["tools"] == EXPECTED_TOOLS
 
@@ -286,8 +221,6 @@ class TestBootstrapGoTemplate:
                 assert "core.vulnerabilities" not in lowered
 
             for config_path in (
-                first / ".devbase" / "config.toml",
-                first / ".devbase" / "gates.toml",
                 first / "mise.toml",
                 first / "taskfile.yml",
                 first / ".github" / "workflows" / "ci.yml",
@@ -337,12 +270,11 @@ class TestBootstrapGoTemplate:
                 ):
                     assert forbidden not in read(path).lower(), f"{forbidden} in {path}"
 
-            config = tomllib.loads(read(first / ".devbase" / "config.toml"))
+            config = devbase.load_config(first / "taskfile.yml")
             assert config["devbase"]["profiles"] == ["core", "ci", "go"]
             assert config["devbase"]["components"] == []
             assert config["devbase"]["exclude_components"] == []
             assert "source" not in config["devbase"]
-            assert config["devbase"]["extensions"] == []
             assert "spdx" not in config["license"]
             assert config["license"]["copyright_holder"] == "Example Organization"
             assert config["license"]["copyright_year"] == "2026"
@@ -350,38 +282,9 @@ class TestBootstrapGoTemplate:
             assert config["overrides"].get("exclude") == []
             assert config["overrides"].get("excluded_tools") == []
 
-            gates = tomllib.loads(read(first / ".devbase" / "gates.toml"))
-            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
-            assert "core.secrets" not in gates["profile_checks"]
-            assert "core.vulnerabilities" not in gates["profile_checks"]
-            for tier, expected in EXPECTED_TIERS.items():
-                assert set(gates[tier]) == expected, f"unexpected {tier} tier"
-            assert "dev:check-core-license-policy" not in gates["fast"]
-            assert "dev:check-core-license-policy" in gates["required"]
-            assert "dev:check-core-license-policy" in gates["pre-push"]
-            assert "dev:check-core-license-policy" in gates["full"]
-            for ci_task in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
-                for tier in ("required", "fast", "pre-push", "full"):
-                    assert ci_task in gates[tier]
-            for go_task in (
-                "dev:check-go-gofmt",
-                "dev:check-go-vet",
-                "dev:check-go-staticcheck",
-            ):
-                for tier in ("required", "fast", "pre-push", "full"):
-                    assert go_task in gates[tier]
-            assert "dev:check-go-govulncheck" in gates["required"]
-            assert "dev:check-go-govulncheck" in gates["full"]
-            for tier in ("fast", "pre-push"):
-                assert "dev:check-go-govulncheck" not in gates[tier]
-            for tier in ("required", "pre-push", "full"):
-                assert "test" in gates[tier]
-            assert "test" not in gates["fast"]
-            for task_name in gates["required"]:
-                assert task_name in gates["full"]
-            for task_name in EXPECTED_PROFILE_CHECKS.values():
-                assert task_name in gates["full"]
-
+            gates = assert_tiers(first, EXPECTED_PROFILE_CHECKS)
+            for tier, names in gates.items():
+                assert set(names) == EXPECTED_TIERS[tier]
             mise = tomllib.loads(read(first / "mise.toml"))
             assert mise["tools"] == EXPECTED_TOOLS
             assert "bun" not in read(first / "mise.toml").lower()
@@ -390,10 +293,6 @@ class TestBootstrapGoTemplate:
                 assert canonical["tools"][tool] == version, f"canonical pin drift: {tool}"
 
             taskfile = read(first / "taskfile.yml")
-            assert (
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
-                in taskfile
-            )
             assert "flatten: true" in taskfile
             assert ".devbase/taskfile.yml" not in taskfile
             assert "remotes:" not in taskfile
@@ -420,8 +319,6 @@ class TestBootstrapGoTemplate:
                 "dev:check-go-govulncheck",
             }
             full_expanded = expand_tasks(taskfile, "full")
-            for task_name in gates["required"]:
-                assert task_name in full_expanded
             for task_name in EXPECTED_PROFILE_CHECKS.values():
                 assert task_name in full_expanded
             fast_expanded = expand_tasks(taskfile, "fast")
@@ -478,7 +375,7 @@ class TestBootstrapGoTemplate:
                 "secrets",
                 "environment variables",
                 "permissive",
-                "[profile_checks]",
+                "taskfile.yml",
                 "cobra",
                 "pflag",
                 "urfave/cli",
@@ -565,7 +462,7 @@ class TestBootstrapGoTemplate:
             "permissive",
             "secrets",
             "environment variables",
-            "[profile_checks]",
+            "taskfile.yml",
             "ci.actionlint",
             "ci.zizmor",
             "cobra",
@@ -579,11 +476,7 @@ class TestBootstrapGoTemplate:
             project = Path(tmp) / "project"
             proc = run_command(render_args(project), ROOT)
             assert proc.returncode == 0, combined(proc)
-            for relative in (
-                ".devbase/config.toml",
-                ".devbase/gates.toml",
-                "mise.toml",
-            ):
+            for relative in ("mise.toml",):
                 with subtests.test(toml=relative):
                     tomllib.loads(read(project / relative))
             for path, root_keys in (
@@ -599,247 +492,3 @@ class TestBootstrapGoTemplate:
             ):
                 with subtests.test(yaml=path.name):
                     assert_yaml_structure(path, root_keys)
-
-
-class TestBootstrapGoFixture:
-    def _source_commit(self, env: dict[str, str]) -> str:
-        result = run_command(["git", "-C", str(ROOT), "rev-parse", "HEAD"], ROOT, env)
-        assert result.returncode == 0, combined(result)
-        commit = result.stdout.strip()
-        assert re.search(FULL_COMMIT_RE, commit) is not None
-        return commit
-
-    def test_isolated_sync_check_gates_without_go_or_network_invocation(self, subtests) -> None:
-        assert DEVBASE.is_file(), f"missing DevBase engine: {DEVBASE}"
-        with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-go-fixture-") as tmp:
-            base = Path(tmp)
-            project = base / "project"
-            env = offline_env()
-            env["XDG_CACHE_HOME"] = str(base / "cache")
-            render = run_command(
-                render_args(project, devbase_source=str(ROOT)),
-                ROOT,
-                env,
-            )
-            assert render.returncode == 0, combined(render)
-            before = {relative: read(project / relative) for relative in PROJECT_OWNED_PATHS}
-
-            sentinel_bin = base / "sentinel-bin"
-            sentinel_bin.mkdir()
-            log_path = base / "tool-invocations.log"
-            for binary in ("go", "gofmt", "staticcheck", "govulncheck", "curl", "wget"):
-                script = sentinel_bin / binary
-                script.write_text(
-                    "#!/bin/sh\n"
-                    f"printf '%s\\n' {shlex.quote(binary)} >> {shlex.quote(str(log_path))}\n"
-                    "exit 97\n",
-                    encoding="utf-8",
-                )
-                script.chmod(0o755)
-            env["PATH"] = f"{sentinel_bin}{os.pathsep}{env.get('PATH', '')}"
-
-            dry_run = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                    "--dry-run",
-                ],
-                project,
-                env,
-            )
-            assert dry_run.returncode == 0, combined(dry_run)
-            assert "CREATE LICENSE" in dry_run.stdout
-            for relative in (
-                "LICENSE",
-                ".editorconfig",
-                ".devbase/manifest.json",
-            ):
-                assert not (project / relative).exists(), f"dry-run wrote {relative}"
-            for relative in PROJECT_OWNED_PATHS:
-                assert read(project / relative) == before[relative]
-
-            sync = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                ],
-                project,
-                env,
-            )
-            assert sync.returncode == 0, combined(sync)
-            for relative in EXPECTED_MANAGED_FILES:
-                assert (project / relative).is_file(), f"missing synced file: {relative}"
-            assert not (project / "go.sum").exists()
-
-            commit = self._source_commit(env)
-            manifest = json.loads(read(project / ".devbase" / "manifest.json"))
-            assert manifest["schema_version"] == 3
-            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
-            assert {p.name for p in (project / ".devbase").iterdir()} == {
-                "config.toml",
-                "gates.toml",
-                "manifest.json",
-            }
-            assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
-            assert manifest["base_revision"] == commit
-            assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
-            assert manifest["profiles"] == ["core", "ci", "go"]
-            assert manifest["components"] == EXPECTED_COMPONENTS
-            for forbidden_component in ("core.secrets", "core.vulnerabilities"):
-                assert forbidden_component not in manifest["components"]
-            assert set(manifest["files"]) == EXPECTED_MANAGED_FILES
-            for destination, entry in manifest["files"].items():
-                for key in ("source", "profile", "tool", "sha256"):
-                    assert isinstance(entry.get(key), str), (
-                        f"bad manifest entry {destination}.{key}"
-                    )
-
-            license_text = read(project / "LICENSE")
-            assert "MIT License" in license_text
-            assert "Copyright (c) 2026 Example Organization" in license_text
-
-            config = devbase.load_config(project / ".devbase/config.toml")
-            commands = {
-                check.task_name: check.command
-                for check in devbase.load_profile_checks(ROOT, None, config)
-            }
-            for task_name in EXPECTED_GENERATED_TASKS:
-                with subtests.test(task=task_name):
-                    assert task_name in commands
-            for command in (
-                "gofmt -l .",
-                "go vet ./...",
-                "staticcheck ./...",
-                "govulncheck ./...",
-            ):
-                assert command in "\n".join(commands.values())
-            for stale in ("core.secrets", "core.vulnerabilities"):
-                assert stale not in commands
-            assert "dev:check-core-secrets" not in commands
-            assert "dev:check-core-vulnerabilities" not in commands
-
-            hooks = (project / ".pre-commit-config.yaml").read_text()
-            assert "id: gofmt" in hooks
-            assert r"\.go$" in hooks
-            assert 'gofmt -l -- "$@"' in hooks
-            assert "govulncheck" not in hooks
-            assert "staticcheck" not in hooks
-            assert "go vet" not in hooks
-
-            for relative in PROJECT_OWNED_PATHS:
-                assert read(project / relative) == before[relative], (
-                    f"project-owned file changed by sync: {relative}"
-                )
-
-            after_sync = snapshot_tree(project)
-            repeat = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                ],
-                project,
-                env,
-            )
-            assert repeat.returncode == 0, combined(repeat)
-            assert "No changes" in repeat.stdout
-            assert snapshot_tree(project) == after_sync
-
-            dry_noop = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                    "--dry-run",
-                ],
-                project,
-                env,
-            )
-            assert dry_noop.returncode == 0, combined(dry_noop)
-            assert "No changes" in dry_noop.stdout
-            assert snapshot_tree(project) == after_sync
-
-            pinned = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "sync",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                ],
-                project,
-                env,
-            )
-            assert pinned.returncode == 0, combined(pinned)
-            assert "No changes" in pinned.stdout
-            assert snapshot_tree(project) == after_sync
-
-            check = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "check",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                ],
-                project,
-                env,
-            )
-            assert check.returncode == 0, combined(check)
-            assert check.stdout.strip() == "OK"
-            assert snapshot_tree(project) == after_sync
-
-            gates = run_command(
-                [
-                    sys.executable,
-                    str(DEVBASE),
-                    "gates",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(ROOT),
-                    "--remote",
-                    *target_args(ROOT),
-                ],
-                project,
-                env,
-            )
-            assert gates.returncode == 0, combined(gates)
-            assert gates.stdout.strip() == "ok"
-
-            assert "@@" not in "".join(text for text in before.values())
-            assert not log_path.exists(), (
-                log_path.read_text(encoding="utf-8") if log_path.exists() else ""
-            )

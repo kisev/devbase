@@ -1,10 +1,10 @@
 # @@PROJECT_NAME@@
 
 Tauri 2 Rust desktop GUI starter with a minimal TypeScript + Vite frontend, bootstrapped with DevBase. The root
-Taskfile includes shared DevBase tasks remotely from GitHub (`https://github.com/kisev/devbase.git`) on the `main` ref
-by default.
+Taskfile includes shared DevBase tasks remotely from GitHub (`https://github.com/kisev/devbase.git`) at a
+reviewed commit.
 
-Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `.devbase/config.toml` and
+Copyright (c) @@COPYRIGHT_YEAR@@ @@COPYRIGHT_HOLDER@@. Project license: MIT, configured in `taskfile.yml` and
 materialized as `LICENSE` by the `core.license` component.
 
 ## Stack decision
@@ -29,21 +29,19 @@ Install the pinned tools with `mise install` and make them available on PATH bef
 No local DevBase checkout is required.
 
 ```bash
-task dev:setup -- --target-commit <full-sha>
+task dev:setup
 npm ci
 task dev:check
 npm run tauri -- dev
 ```
 
 Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
-Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+Commit the project-owned `.pre-commit-config.yaml` created by the renderer. Reconcile hook changes on upgrades.
 
-Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
-After review, omit `--dry-run` to update the `core`, `ci`, `rust` and `typescript` profiles,
-including `LICENSE`, `.editorconfig`, `rustfmt.toml`, `clippy.toml`, `deny.toml`,
-`.oxlintrc.json`, `.oxfmtrc.json`, `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml`;
-check verifies managed files and drift. Never hand-edit managed files; change DevBase or project configuration and
-re-sync.
+Edit native settings in the project and commit them before updating. Review the DevBase commit, raw include URL
+and checksum in `taskfile.yml` together. Preview with `task dev:sync -- --dry-run`, then use `task dev:sync` to
+refresh defaults. Inspect `git status` and `git diff`, restore project customizations and run `task dev:check`.
+Another explicit sync can offer the same defaults. Setup preserves existing settings.
 
 ## Tauri 2 development, build and signing
 
@@ -89,7 +87,7 @@ rotate keys outside the repository, and never print or commit private keys, toke
   `src-tauri/tauri.conf.json` and `src-tauri/capabilities/default.json` — Tauri 2 configuration and default capability.
 - `src-tauri/icons/README.md` — icon generation instructions.
 - `.config/nextest.toml`, `deny.toml` — project-owned Rust test runner profile and cargo-deny bans/sources policy.
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`, `AGENTS.md`, `docs/` and
+- `taskfile.yml`, `mise.toml`, `AGENTS.md`, `docs/` and
   `.github/workflows/ci.yml` — project-owned DevBase configuration, entry points and documentation composed with the
   common bootstrap skeleton.
 - `.github/workflows/ci.yml` — project-owned CI caller invoking only local `./.github/workflows/devbase-*.yml`
@@ -99,8 +97,8 @@ rotate keys outside the repository, and never print or commit private keys, toke
 
 ## Verification and gates
 
-The selected `core`, `ci`, `rust` and `typescript` profiles map every required component check under
-`[profile_checks]` in `.devbase/gates.toml`; all mapped tasks appear in `full`. The `ci` profile contributes the
+The selected `core`, `ci`, `rust` and `typescript` profiles map every required component check in
+`taskfile.yml`; all mapped tasks appear in `full`. The `ci` profile contributes the
 mandatory `ci.actionlint` and `ci.zizmor` checks plus `ci.github`, which materializes the managed CI workflows and
 setup action.
 

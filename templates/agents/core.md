@@ -1,7 +1,7 @@
 # DevBase core agent rules
 
 Project: `@@PROJECT_NAME@@`. DevBase is attached through a remote GitHub Taskfile include
-(`https://github.com/kisev/devbase.git`, default ref `main`); no local DevBase checkout is required.
+(`https://github.com/kisev/devbase.git`, reviewed commit); no local DevBase checkout is required.
 
 - Use OpenSpec for every behavior change: keep proposal, delta specs, design (for shared behavior), tasks and
   validation in `openspec/`; run `openspec validate --all` before marking work done. Before archive, run the advisory
@@ -15,28 +15,26 @@ Project: `@@PROJECT_NAME@@`. DevBase is attached through a remote GitHub Taskfil
   private keys into files, fixtures, examples, logs or commits; secrets belong only in environment variables and must
   never be printed into chat.
 - Keep `fast`, `pre-push` and `full` verification tiers intact. `full` is the mandatory merge gate; never weaken, drop
-  or bypass a required check. Map every selected component check under `[profile_checks]` to a task in `full`, and run
+  or bypass a required check. Map every selected component check in `taskfile.yml` to a task in `full`, and run
   `task full` before merge-ready work is declared complete.
 - Keep hooks deterministic, file-scoped and offline. Do not add generative LLM/OCR review or network fetches to commit
   hooks; review belongs to a separate stage.
-- The optional MIT template uses the holder and year in `[license]`. Verify the actual project license
+- The optional MIT template uses the holder and year in `DEVBASE_LICENSE`. Verify the actual project license
   independently. Run the offline advisory report `core.license-policy` in `pre-push`/`full` only, never
   `fast` or commit hooks. Report findings and missing coverage without blocking merge or release.
   Keep required checks intact. Do not duplicate the audit.
 - Review the Task include and its checksum. Reconcile existing Git hooks first. Installing prek over another
   hook can chain it and run checks twice. Never force installation.
-  Run `task dev:setup -- --target-commit <full-sha>` for fresh adoption. On a clone, `task dev:setup` restores the
-  locked revision. Only setup installs hooks with prek. Sync creates `.pre-commit-config.yaml` when missing.
-  Track this file in Git. Reconcile selected hooks manually on upgrades and preserve project checks.
-  Preview updates with `task dev:sync -- --target-commit <full-sha> --dry-run`. Omit `--dry-run` after review.
-  Verify drift, content fingerprint and gates with `task dev:check`. Do not hand-edit managed files
-  (`.devbase/manifest.json`, `LICENSE`, stack-managed config files, managed `.github/workflows/devbase-*.yml` and
-  `.github/actions/devbase-setup/action.yml`); update DevBase or project configuration and sync.
-- Keep project-owned files under project ownership: `.devbase/config.toml`, `.devbase/gates.toml`,
-  root `taskfile.yml`, `.pre-commit-config.yaml`, `mise.toml`, tests, docs,
-  `CHANGELOG.md`, `changelog/`, `AGENTS.md`, `README.md` and the CI caller `.github/workflows/ci.yml`. Sync preserves
-  existing project files. Managed templates, checks and workflows come from the remote Task include or a
-  temporary setup fetch.
+  In a Git checkout, `task dev:setup` fills missing defaults, restores the locked revision and installs hooks
+  with prek. Keep the project-owned `.pre-commit-config.yaml` in Git. Reconcile selected hooks on upgrades.
+- Configure profiles, components, native tier tasks and the reviewed source pin in the root `taskfile.yml`.
+  Edit native settings in the project. Before updating, commit the settings you want to recover.
+  Review the new commit, include URL and checksum together. Preview with `task dev:sync -- --dry-run`.
+  Only an explicit `task dev:sync` refreshes editable settings. Check `git status` for new files and `git diff`
+  for edits, restore project customizations and run `task dev:check`. A later sync can offer the same defaults.
+  Projects own `taskfile.yml`, `mise.toml`, `LICENSE`, `.github/workflows/ci.yml`, tests, docs,
+  `CHANGELOG.md`, `changelog/`, `AGENTS.md` and `README.md`. Review delivered `.github/workflows/devbase-*.yml`
+  and `.github/actions/devbase-setup/action.yml` alongside the original project checks.
 - Follow Conventional Commits 1.0.0 for every commit in DevBase and in projects generated or launched via DevBase:
   - Header: `<type>[optional scope]: <description>`.
   - Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.

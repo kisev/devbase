@@ -73,44 +73,22 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 
 `templates/bootstrap/_common/` содержит общий проектный скелет, который рендерится в каждый шаблон.
 
-### `.devbase/config.toml`
-
-- Выбирает профили `["core", "ci"]` плюс стековый профиль.
-- Опускает `source` для удалённого подключения. Локальная копия DevBase не требуется.
-- Записывает `[license] copyright_holder` и `copyright_year` без поля `spdx`. Поле `spdx` не требуется и не
-  валидируется.
-- Не добавляет устаревшие списки или исключения политики.
-- Оставляет `[overrides]` универсальными.
-
-### `.devbase/gates.toml`
-
-Сопоставления:
-
-- `core.sync-check` с `devbase-check`;
-- `core.prek-validate` с `prek-validate`;
-- `core.license-policy` с `dev:check-core-license-policy`;
-- `ci.actionlint` с `dev:check-ci-actionlint`;
-- `ci.zizmor` с `dev:check-ci-zizmor`.
-
-Уровни:
-
-- `test` остаётся в `required`/`pre-push`/`full`.
-- Задача политики лицензий остаётся только в `required`/`pre-push`/`full` и никогда не появляется в `fast`.
-- Обе CI-проверки остаются в `required`/`fast`/`pre-push`/`full`.
-- Каждое сопоставление есть в `full`.
-
 ### `taskfile.yml`
 
-- Подключает `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`.
-- Задаёт согласованные обёртки `fast`, `pre-push` и `full`.
-- Оставляет `full` обязательным гейтом перед слиянием.
+Создавайте проект из чистой, проверенной копии Git. Генератор берёт `@@DEVBASE_COMMIT@@` из HEAD
+и сверяет `@@DEVBASE_TASKFILE_SHA256@@` с зафиксированной версией `remote/taskfile.yml`.
+Полученный Taskfile подключает include с `flatten: true` по точному raw-адресу GitHub и допускает
+локальную подстановку для CI. В нём заданы `DEVBASE_PROFILES`, дополнения, исключения, настройки
+и данные правообладателя и года в `DEVBASE_LICENSE`. См. [конфигурацию](config.md).
 
-Запускайте `task dev:setup` в новом проекте. Ref по умолчанию — `main`. Теги релиза становятся обычной формой после
-релиза. Полный commit SHA необязателен.
+Базовый шаблон выбирает core и CI. Все выбранные проверки входят в `full`. Задача `fast`
+включает оба линтера CI. Информационный отчёт запускается только в `pre-push` и `full`.
+Инициализируйте Git, подготовьте инструменты и выполните `task dev:setup`. Setup сохраняет
+настройки. Для обновлений используйте [явный sync](cli.md) и Git.
 
 ### `.pre-commit-config.yaml`
 
-- При первой синхронизации проект получает этот файл с выбранными офлайн-заданиями prek.
+- Генератор сразу создаёт этот файл с выбранными офлайн-заданиями prek.
 - Только `task dev:setup` устанавливает хуки. До установки проверьте действующие скрипты.
 - CI задаёт `DEVBASE_TASKFILE` для локального подключения и не устанавливает хуки.
 - Хуки коммита детерминированы, ограничены файлами и не содержат генеративного ревью.
@@ -161,7 +139,7 @@ Sync материализует управляемые workflows и состав
 
 ### Переопределения стековых шаблонов
 
-Стековые шаблоны переопределяют `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml` и `mise.toml`.
+Стековые шаблоны переопределяют `taskfile.yml` и `mise.toml`.
 
 Они выбирают свои профили и добавляют проверки стека в их заявленные уровни. Они сохраняют сопоставления выбранного
 core и, где выбран, ci. Они также сохраняют обязательные CI-проверки, размещение политики лицензий и обязательный гейт
@@ -261,7 +239,7 @@ Conventional Commits 1.0.0. Записи журнала никогда не ге
 
 ### Python
 
-Шаблон Python выбирает `profiles = ["core", "ci", "python"]`, включая `python.pytest`.
+Шаблон Python выбирает `DEVBASE_PROFILES: ["core", "ci", "python"]`, включая `python.pytest`.
 Для CLI на `argparse` в `src/app/` достаточно стандартной библиотеки.
 Файлы `pyproject.toml` и `uv.lock` принадлежат проекту. В группу зависимостей для разработки входят pytest 9.2.0
 и pytest-xdist 3.9.0. Mise закрепляет `ruff = "0.17.8"`, `ty = "1.5.0"` и `uv = "0.14.0"`.
@@ -270,11 +248,11 @@ Conventional Commits 1.0.0. Записи журнала никогда не ге
 `python.ruff-format`, `python.ty` и `python.uv-lock`. Уровни `pre-push` и `full` также запускают тесты по одному
 разу. Команда `task test` вызывает `dev:check-python-pytest`, чтобы параллельно запустить два теста приветствия из
 `tests/` без сети. Для отладки используйте `uv run --locked --offline pytest -n 0`.
-В существующих проектах по-прежнему можно исключить pytest через `exclude_components`.
+В существующих проектах по-прежнему можно исключить pytest через `DEVBASE_EXCLUDE_COMPONENTS`.
 
 ### TypeScript
 
-`typescript` выбирает `profiles = ["core", "ci", "typescript"]`.
+`typescript` выбирает `DEVBASE_PROFILES: ["core", "ci", "typescript"]`.
 
 Node LTS `26.15.1` с `npm` — закреплённый runtime и пакетный менеджер по умолчанию. `package.json` заявляет:
 
@@ -301,7 +279,7 @@ Bun необязателен и устанавливается только по
 
 ### Rust
 
-`rust` выбирает `profiles = ["core", "ci", "rust"]`.
+`rust` выбирает `DEVBASE_PROFILES: ["core", "ci", "rust"]`.
 
 Шаблон предоставляет:
 
@@ -325,7 +303,7 @@ Mise закрепляет `rust = "1.100.1"`, `cargo-nextest = "0.9.154"` и `ca
 
 ### Go
 
-`go` выбирает `profiles = ["core", "ci", "go"]`.
+`go` выбирает `DEVBASE_PROFILES: ["core", "ci", "go"]`.
 
 Шаблон предоставляет:
 
@@ -365,8 +343,8 @@ Rune — только будущий стек, который стоит пер�
 
 #### Конфигурация и CI
 
-`tauri-rust-gui` выбирает `profiles = ["core", "ci", "rust", "typescript"]` без нового профиля, компонента, записи
-каталога, проверки или хука. Он переопределяет `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml` и
+`tauri-rust-gui` выбирает `DEVBASE_PROFILES: ["core", "ci", "rust", "typescript"]` без нового профиля, компонента, записи
+каталога, проверки или хука. Он переопределяет `taskfile.yml` и
 `mise.toml`.
 
 Выбранный профиль `ci` приходит из `ci-pack`. Он добавляет:
@@ -381,7 +359,7 @@ Rune — только будущий стек, который стоит пер�
 Отрендеренный `mise.toml` зеркалирует канонические пины core, ci, Rust и TypeScript, а также
 `"npm:@tauri-apps/cli" = "2.13.1"`.
 
-`[license]` содержит только `copyright_holder` и `copyright_year`. Поле `spdx` не требуется и не валидируется.
+`DEVBASE_LICENSE.map` содержит только `copyright_holder` и `copyright_year`. Поле `spdx` не требуется и не валидируется.
 Переопределения настраивают пути `oxlint`/`oxfmt`. Прежние настройки политики отсутствуют.
 
 #### Frontend
@@ -465,7 +443,7 @@ capabilities Tauri 2 с идентификатором `default`, окнами `
 
 #### Гейты
 
-`.devbase/gates.toml` сопоставляет каждую проверку выбранного компонента в `[profile_checks]` с задачей в `full`:
+Корневой Taskfile включает в `full` следующие проверки.
 
 - `core.sync-check`;
 - `core.prek-validate`;

@@ -20,7 +20,7 @@ The documentation site is a thin static artifact built from Markdown by VitePres
 
 Task includes DevBase from GitHub. `task dev:setup` uses prek to install offline hooks from the project's
 `.pre-commit-config.yaml` and restores the locked revision on clones.
-Use `task dev:sync -- --target-commit <full-sha>` for updates. Managed-file verification stays
+Preview with `task dev:sync -- --dry-run` and reconcile updates in Git. Verification stays
 deterministic, and building after `npm ci` uses only local dependencies and content: no network is needed during
 `docs:build`. `npm ci` itself installs from the npm registry in CI or local development. The optional
 `npm run docs:llms` script derives `llms.txt` and `llms-full.txt` only from local `docs/en` and `docs/ru` Markdown
@@ -36,6 +36,6 @@ Electron are excluded. VitePress is the static Markdown framework. The static si
 ## License and gates
 
 The advisory `core.license-policy` report runs offline in `pre-push`/`full` only, never in `fast`.
-Findings do not block deployment. `full` remains the mandatory merge gate with each selected check mapped under
-`[profile_checks]`. Commits follow Conventional Commits 1.0.0 from the composed core agent rules and are created only
-on an explicit operator command.
+Findings do not block deployment. `full` remains the mandatory merge gate with each selected check mapped in
+`taskfile.yml`. Commits follow Conventional Commits 1.0.0 from the composed core agent rules and are created
+only on an explicit operator command.

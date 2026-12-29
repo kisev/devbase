@@ -115,7 +115,7 @@ def project_pins():
 class TestToolchain:
     def test_selected_pins_match_canonical_table_with_explicit_backends(self, subtests) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
-        config_data = tomllib.loads((REPO / ".devbase" / "config.toml").read_text(encoding="utf-8"))
+        config_data = DEVBASE.load_config(REPO / "taskfile.yml")
 
         mise_tools = project_pins()
         canonical_tools = canonical_data["tools"]
@@ -328,7 +328,7 @@ class TestToolchain:
 
     def test_selected_toolchain_binaries_start(self) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
-        config_data = tomllib.loads((REPO / ".devbase" / "config.toml").read_text(encoding="utf-8"))
+        config_data = DEVBASE.load_config(REPO / "taskfile.yml")
         profiles = set(config_data["devbase"]["profiles"])
         profiles.add("core")
         for component in config_data["devbase"].get("components", []):

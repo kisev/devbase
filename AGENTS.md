@@ -5,28 +5,25 @@ Instructions for agents working in the DevBase repository.
 - Write OpenSpec artifacts, code, comments and commit messages in **English**. Talk to the operator in Russian.
 - **No secrets** in files, fixtures, examples, logs or commits. Secrets belong only in environment variables and must
   never be printed into chat.
-- Consumers adopt DevBase through the remote Task include in root `taskfile.yml`.
-  Use `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
-  The default ref is `main`. Use release tags or a full commit SHA with the reviewed checksum.
-  For SHA pins use `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
-  No local DevBase checkout, symlink or `source` path is required. Self-hosted DevBase uses `source = "."`.
-  Before Task loads, CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its absolute
-  `remote/taskfile.yml`. Treat the project and Task include as executable inputs. Review checksums separately.
-  `task dev:setup` initializes missing config and gates on adoption and restores the exact manifest commit
-  on clones. Only `task dev:sync` follows updates. Sync creates a missing project-owned `.pre-commit-config.yaml`
-  with selected local jobs. Reconcile changes manually. Excluding `core.prek` keeps independent hooks.
-  Use `"aqua:j178/prek" = "0.6.2"` (MIT) and `prek validate-config .pre-commit-config.yaml` for `core.prek-validate`.
-  Resolve existing hook ownership before setup. Native installation can chain scripts. Never force it.
-  Preserve project checks and verify each event runs once through Git in disposable repositories only.
-  Keep only config, gates and manifest under `.devbase/`. Verify the external private runtime before execution.
-  `dev:check-*` resolves selected checks only. Project tasks override `fast`, `pre-push` and `full`. Nested tasks
-  and staged checks run offline. Leave staging to prek and use separate worktrees for concurrent edits.
+- Use the named `devbase` include with `flatten: true` in root `taskfile.yml`. Pin `DEVBASE_REPO`
+  to `https://github.com/kisev/devbase.git`, `DEVBASE_COMMIT` to an exact reviewed revision and
+  `DEVBASE_TASKFILE_SHA256` to the native include checksum. Prefer the raw GitHub URL at that SHA.
+  The self-hosted project uses its own checkout. CI verifies the checkout and sets `DEVBASE_SOURCE` and
+  `DEVBASE_TASKFILE` before loading the project. CI sync only validates and never writes project files.
+- Keep project settings in Git. Setup fills missing defaults and only setup installs native
+  `prek` hooks. Run `task dev:sync -- --dry-run` before an explicit refresh. It can replace committed
+  customizations. Review `git status --short` and `git diff`, reconcile edits and verify again. Never
+  automatically stage, prune or refresh a different license, existing hook configuration or the Taskfile.
+  Do not overwrite work that Git cannot recover. Verify each migrated hook runs once in a disposable clone.
+- When runtime inputs change, recompute the reviewed fingerprint in `remote/taskfile.yml` with
+  `python3 -c 'from scripts.devbase import runtime_fingerprint, Path; print(runtime_fingerprint(Path.cwd()))'`.
+  Review the inputs before changing the digest. The include itself is checked independently by Task.
 - Remote task bodies clear inherited Git bindings. Project hooks invoking Task must isolate that invocation before
   Git include resolution while retaining the original staged index for shared hooks. Serialize Task 3.55.0 loads on
   a shared cache and review changed `remote/taskfile.yml` bytes before updating a pinned checksum. Independent
   online Linux calls can optionally use `python3 scripts/task_isolated.py --list-all` with private cold caches.
   Isolated checks use `DEVBASE_ORIGINAL_CACHE_HOME` for the verified runtime. Keep ordinary setup and
-  offline hooks on their usual caches. Keep manifest identifier arrays inline for lines up to 100 columns.
+  offline hooks on their usual caches.
   Zizmor 1.33.1
   reports a full SHA-256 external `uses:` as unpinned. Keep the full revision and the finding visible.
 - The license audit is advisory on this revision. Preserve its selected task and the user's existing license.
@@ -66,21 +63,15 @@ Instructions for agents working in the DevBase repository.
   acceptance tests, serialization points and verification. Tasks are vertical, independently mergeable slices; parallel
   tasks must have disjoint write sets; shared/generated files have one owner or are sequenced. Small local fixes may use
   the minimal record.
-- Components are the first-class attachable units and profiles are presets over them; `.devbase/config.toml` supports
-  `profiles`, `components` and non-mandatory `exclude_components`. Profiles are additive (`core`, `docs`, `shell`,
-  `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`) and `core` always applies; the catalog is centralized
-  in the foundation engine. `core.sync` and `core.taskfile` are mandatory.
-  Docs source templates/checks live only under `stacks/<profile>/`; active root config files are materialized managed
-  files recorded in the manifest. DevBase dogfoods its component selection in `.devbase/config.toml`
-  (`profiles = ["core", "ci"]` plus explicit `docs.ryl`, `docs.tombi`, `docs.markdownlint`, `docs.mdformat`,
-  `python.ruff` and `python.ty` components, no shell components because it has no shell scripts; the explicit docs and
-  python set is unchanged).
-- `overrides.project_owned_configs = ["tombi.toml"]` requires selected `docs.tombi` and an existing regular
-  root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
-  the file, including on forced sync. Omit empty overrides to preserve fingerprints.
+- The centralized catalog in `scripts/devbase.py` expands Taskfile lists `DEVBASE_PROFILES`,
+  `DEVBASE_COMPONENTS` and `DEVBASE_EXCLUDE_COMPONENTS`. Core is implicit. Preserve mandatory
+  `core.sync` and `core.taskfile`. DevBase selects CI and explicit docs and Python components.
+  Changes to root settings and source templates under `stacks/<profile>/` are distinct.
+- `DEVBASE_OVERRIDES.map.project_owned_configs: [tombi.toml]` requires selected `docs.tombi`
+  and a regular root file. Keep both checks and offline jobs while excluding the file from refresh.
   Use Tombi's native `[[overrides]]` for separate lint and format exclusions on root and nested paths.
   Staged jobs run only ordinary Tombi lint and format through prek. Tree checks read working copies.
-- `overrides.tombi_uv` opts exact `pyproject.toml` paths into one extra offline batch after successful
+- `DEVBASE_OVERRIDES.map.tombi_uv` opts exact `pyproject.toml` paths into one extra offline batch after successful
   `docs.tombi` lint in `fast` and `full`. Keep native exclusions and default invocation counts. Review the
   original schema, internal references, MIT notices and runtime hashes with each uv pin change.
 - `shell.shfmt` uses `check-shfmt` for tracked working copies. Keep explicit paths subject to global and
@@ -103,52 +94,14 @@ Instructions for agents working in the DevBase repository.
   `docs/ru/reference/stacks.md`.
 - GitHub.com consumers can exclude `ci.github` and call the published workflows directly. GitHub supports
   `main` and tags, while `ci.zizmor` requires a full commit SHA for external `uses:`. Only DevBase sets top-level
-  `publish_ci = true` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup` at the called revision.
-  Keep `.github/actionlint.yaml` scoped to the five published workflows and the exact unsupported syntax.
-  Consumers retain local `./` setup by default. In CI, `DEVBASE_SOURCE` binds check and sync to the verified
-  manifest checkout. Provision the Trivy cache in each job that needs it and check effective security components.
-- Optional `ci` profile: `ci` is an additive preset over `ci.actionlint`, `ci.zizmor` and `ci.github` registered in the
-  centralized catalog in `scripts/devbase.py` (no declarative `profile.toml`/component fragments); components are
-  individually selectable/excludable and unselected ones materialize nothing. `stacks/ci/checks.toml` declares mandatory
-  selected-component checks `actionlint` (`actionlint -no-color -shellcheck= -pyflakes=`) and `zizmor`
-  (`zizmor --offline --format plain --no-progress --color never .github/workflows`) with tiers `fast` and `full`,
-  generated as `dev:check-ci-actionlint` and `dev:check-ci-zizmor`; both must map under `[profile_checks]` and the mapped
-  tasks must appear in `full` with no bypass (generic gate validation enforces mapping and `full`; generated bootstrap
-  gates and DevBase dogfooding place both in `fast` and `full`) and their tools are required/non-excludable. Hooks
-  `templates/hooks/ci.actionlint.yml`
-  and `templates/hooks/ci.zizmor.yml` are deterministic, staged-file-scoped and offline with no network or generative
-  review. `ghalint` is optional guidance only: no pin, component, check, task, hook or workflow job, and it never
-  replaces `actionlint`/`zizmor`. Canonical CI pins are `"aqua:rhysd/actionlint" = "1.7.12"` and
-  `"aqua:zizmorcore/zizmor" = "1.33.1"` (both MIT, explicit aqua mise backends, `[profile_tools] ci`); no Bun, VitePress
-  or ghalint core pin exists. `ci.github` materializes exactly `.github/workflows/devbase-fast.yml`,
-  `devbase-pre-push.yml`, `devbase-full.yml`, `devbase-security.yml`, `devbase-docs-site.yml` and
-  `.github/actions/devbase-setup/action.yml` through `task dev:sync`, recording them in the manifest; project-owned
-  `.github/workflows/ci.yml` and its triggers are never a template or managed destination and are never written by
-  sync. Managed workflows are reusable `workflow_call` contracts only (no direct push/pull_request/schedule/release/tag
-  triggers) with least-privilege permissions, concurrency, timeouts, checkout `persist-credentials: false`, third-party
-  actions pinned to immutable full 40-character commit SHAs with exact version comments, and local `./` references with
-  the `# zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support` comment. Mapping: `devbase-fast.yml` ->
-  `task fast`, `devbase-pre-push.yml` -> `task pre-push`, `devbase-full.yml` -> complete `task full` plus
-  `task dev:check` and tier measurement upload; managed devbase-\*.yml/action outputs are never hand-edited. The
-  `devbase-setup` composite action validates manifest `schema_version = 3` `base_source` as canonical public HTTPS
-  `https://github.com/kisev/devbase.git` without token/credentials and a full 40/64-character lowercase commit, checks
-  out exactly that commit into a cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes
-  `--devbase <checkout>` to `dev:check`/`dev:sync`; missing/legacy/malformed provenance fails closed, pinned CI sync
-  prints exactly `No changes` or fails closed before writes on commit/fingerprint mismatch or drift, setup never
-  auto-syncs, remote setup tasks acquire the selected ref explicitly, and hooks run offline with local
-  configuration. `devbase-security.yml` consumes the separate optional security profile's
-  generated tasks `dev:check-security-secrets` (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy
-  `0.77.0`), fails closed when they/the profile are absent, provisions `.cache/trivy`/`TRIVY_CACHE_DIR` online in a
-  separate step then scans offline, prints no secret values, and never replaces/duplicates `core.license-policy`.
-  `devbase-docs-site.yml` builds/deploys static GitHub Pages output with Node LTS `26.15.1` + npm (`npm ci`,
-  `npm run docs:build` with `VITEPRESS_BASE`, `docs/.vitepress/dist`, split build/deploy permissions, `page_url`) and
-  has no Bun dependency/pin, no VitePress core pin and no server runtime; VitePress template/pin and project-owned
-  triggers stay in the separate docs-site change/caller. Release policy: immutable full `major.minor.patch` tags only
-  after a green `full` gate, move `major.minor` on each patch release, `main` latest, no `v` prefix, consumer SHA
-  pinning allowed without weakening gates, and a manual checklist with no automatic tag/release/publishing workflow.
-  CI docs live in `docs/en/reference/ci.md`, `docs/ru/reference/ci.md`, `docs/en/how-to/configure-ci.md`,
-  `docs/ru/how-to/configure-ci.md` and `stacks/ci/README.md`; dogfooding maps both CI checks in
-  `.devbase/gates.toml` `required`/`fast`/`pre-push`/`full`.
+  `DEVBASE_PUBLISH_CI: 'true'` to render `@@CI_SETUP@@` as `$/.github/actions/devbase-setup`.
+  Preserve scoped actionlint and zizmor exceptions, local consumer `./` references, SHA-pinned actions,
+  read-only checkout and locked test preparation. See `stacks/ci/README.md`.
+  The `ci` profile includes `ci.actionlint`, `ci.zizmor` and `ci.github`. Keep both linters in fast and full
+  for DevBase and bootstrap projects. No ghalint substitution. Only `ci.github` supplies the five reusable
+  workflows and setup action. Never overwrite the caller. Preserve the project's workflow obligations.
+  Release only after a green full gate and explicit approval. Keep immutable `major.minor.patch` tags,
+  moving `major.minor` and latest `main`, without a v prefix or automated publication.
 - Optional `security` profile: `security` is an additive, opt-in preset over the check-only `security.secrets` and
   `security.vulnerabilities` components in the centralized catalog (`scripts/devbase.py`, `stacks/security/checks.toml`,
   no declarative profile/component manifests); `core` alone never selects it and DevBase dogfooding keeps no security
@@ -158,9 +111,8 @@ Instructions for agents working in the DevBase repository.
   `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`,
   tool `trivy`, tier `full` only). Both checks are absent from `fast`/`pre-push`, have no `pre-commit` hook or hook
   snippet and materialize no artifacts or duplicate secret hook (the staged `secret-scan` hook in `core.prek`
-  stays the only secret hook). Selected components map `"security.secrets" = "dev:check-security-secrets"` and
-  `"security.vulnerabilities" = "dev:check-security-vulnerabilities"` under `[profile_checks]` and MUST appear in `full`;
-  excluding a security component removes only its own task and gate requirement. Gitleaks redaction is mandatory and no
+  stays the only secret hook). Both selected checks must run in an adopted `full` tier.
+  Excluding a security component removes only its own task and gate requirement. Gitleaks redaction is mandatory and no
   secret values or secret material may appear in output, logs, fixtures, docs or commits. `security.vulnerabilities`
   needs a pre-populated offline Trivy cache (`TRIVY_CACHE_DIR`; provision in a separate online setup step with
   `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .`) and fails closed non-zero on a missing/unavailable
@@ -173,37 +125,24 @@ Instructions for agents working in the DevBase repository.
   or the security profile, and stack-specific security checks belong to `stack-expansion`. Security docs live in
   `docs/en/reference/security.md` and `docs/ru/reference/security.md`.
 - The optional pack in `packs/licenses/` keeps the standalone `license_policy.py` adapter and `LICENSE.tmpl`.
-  Core renders generic `@@CONFIG:<path>@@` placeholders from `.devbase/config.toml`. `core.license` uses
-  `[license] copyright_holder` and `copyright_year` for the optional MIT template. No spdx setting is required.
+  Core renders generic `@@CONFIG:<path>@@` placeholders from Taskfile inputs. `core.license` uses
+  `DEVBASE_LICENSE.map.copyright_holder` and `copyright_year` for the optional MIT template. No spdx setting is required.
   The selected `core.license-policy` task runs only in `pre-push` and `full` as `dev:check-core-license-policy`
   with `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`.
   Trivy 0.77.0 supplies the offline inventory. Pin `"aqua:jqlang/jq" = "1.8.2"` for lookups in the
   bundled OSADL snapshot. Look up only exact single identifiers, project first. Treat AND, OR, WITH
   and ambiguous inputs as unknown. Do not fetch data in a gate. Review the data and checksum together.
-  Preserve `[license.inventory].required_locks` as coverage expectations. Ignore retired policy and MIT settings
+  Preserve `DEVBASE_LICENSE.map.inventory.required_locks` as coverage expectations. Ignore retired policy and MIT settings
   with a diagnostic. Report missing tools, unsupported expressions or manifests and possible conflicts without
   blocking. Require offline fixtures and bilingual evidence for coverage and failure handling.
 - Node LTS `26.15.1` with npm and `package-lock.json` remains the TypeScript default. Bun stays optional
   and user-installed. Report `bun.lock`, `bun.lockb` and lockfile-less `package.json` as incomplete coverage.
   Pin admission remains a separate permissive-license review.
 - Do not weaken required gates. `full` remains the merge gate; no LLM/OCR review in `pre-commit` or `pre-push`.
-  Compact `[tier_end]` gates expand inclusive prefixes of `required` and infer exact selected mappings only.
-  Keep explicit arrays independent and run each task in a separate offline process.
-  Every required check declared by a selected component in `stacks/<profile>/checks.toml` must map under
-  `[profile_checks]` to a task that appears in `full`; validation checks only selected components' checks, and sync
-  generates `dev:check-<profile>-<id>` tasks and per-component hook jobs only for selected components. The license
-  report is scheduled in `pre-push`/`full` and has no staged `pre-commit` hook.
-- Provenance is content-based: manifest `schema_version = 3` records the selected `components`, pinned `base_source`
-  (`url = "https://github.com/kisev/devbase.git"` and exact full commit SHA; moving refs are never stored), plus
-  `runtime_sha256` over the revision-bound runtime inventory, `check_keys`, `config_fingerprint` and
-  `base_fingerprint` over the selected base inputs (template/script sources, selected hook snippets, selected
-  `stacks/<profile>/checks.toml`, selected license pack inputs, `core/tools.toml`) and diagnostic
-  `base_revision` git HEAD only. Legacy `schema_version = 1` and `schema_version = 2` manifests without
-  `base_source` and schema 3 without runtime evidence require explicit local sync to upgrade.
-  Unknown versions fail closed naming the manifest path and version.
-  `dev:check` reports `STALE_BASE`/outdated provenance fail-closed without writes only when `base_fingerprint` or
-  provenance differs, never solely because HEAD advanced; local explicit `dev:sync` is the reviewed update flow, while
-  pinned CI sync (`--devbase`) fails closed unless commit, fingerprint and tree/manifest form a clean no-op.
+  Projects may explicitly exclude `core.gates` and use direct `dev:check-<profile>-<id>` calls.
+  Tier adopters must map every selected check to a native Task call in full. Keep project tasks,
+  including test and OpenSpec validation here. Preserve advisory scheduling only in pre-push and full.
+  Measure with `task --offline dev:measure`. Reused results never substitute for required public gates.
 - Pin selected tools with explicit mise backend identifiers (for example `"aqua:owenlamont/ryl" = "0.30.1"`,
   `"npm:markdownlint-cli2"`, `"pipx:mdformat"`, `ty = "1.5.0"`, node `26.15.1`, trivy `0.77.0`, `uv = "0.14.0"`,
   `"pipx:pytest" = "9.2.0"`, `"npm:typescript" = "7.1.2"`, `"npm:vitest" = "5.1.2"`, `cargo-nextest = "0.9.154"`,

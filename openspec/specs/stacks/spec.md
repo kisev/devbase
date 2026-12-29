@@ -19,9 +19,9 @@ for other projects.
 
 #### Scenario: Python preset generates uv and pytest checks
 
-- **WHEN** a project selects the `python` profile and runs `dev:sync`
+- **WHEN** a tiered project selects the `python` profile and runs `dev:sync`
 - **THEN** generated tasks include `dev:check-python-uv-lock` (`uv lock --check`, `fast`/`full`) and
-  `dev:check-python-pytest` (`uv run pytest`, `pre-push`/`full`), each selected check maps under `[profile_checks]` to a
+  `dev:check-python-pytest` (`uv run pytest`, `pre-push`/`full`), each selected check maps in the root Taskfile to a
   task in `full`, and the `python.uv` hook job is present
 - **AND** the Python starter uses one test execution per longer tier even with both task names available
 
@@ -53,7 +53,7 @@ hook.
 
 #### Scenario: TypeScript preset generates checks, templates and hook
 
-- **WHEN** a project selects the `typescript` profile and runs `dev:sync`
+- **WHEN** a tiered project selects the `typescript` profile and runs `dev:sync`
 - **THEN** tasks for `oxlint .`, `oxfmt --check .`, `tsc --noEmit` (`fast`/`full`) and `vitest run`
   (`pre-push`/`full`) are generated, `.oxlintrc.json` and `.oxfmtrc.json` are rendered without leftover placeholders,
   the `typescript.oxlint` hook job is present, and every selected check maps in `full`
@@ -159,7 +159,7 @@ without `[licenses]` or `[advisories]`, while `core.license-policy` reports sepa
 
 #### Scenario: Rust preset generates nextest and deny checks
 
-- **WHEN** a project selects the `rust` profile and runs `dev:sync`
+- **WHEN** a tiered project selects the `rust` profile and runs `dev:sync`
 - **THEN** generated tasks include `dev:check-rust-nextest` (`cargo nextest run`, `pre-push`/`full`) and
   `dev:check-rust-deny` (`cargo deny --offline check bans sources`, `pre-push`/`full`), both map in `full`, and
   `deny.toml` is rendered
@@ -173,25 +173,27 @@ without `[licenses]` or `[advisories]`, while `core.license-policy` reports sepa
 #### Scenario: Rust license policy remains authoritative
 
 - **WHEN** `cargo-deny` reports a finding or passes and `core.license-policy` is selected
-- **THEN** `core.license-policy` remains required and mapped in `full` and reports separately from cargo-deny
+- **THEN** `core.license-policy` reports separately from cargo-deny and remains mapped in `full` for tier adopters
 - **AND** excluding `rust.deny` removes only its bans/sources check and artifact
 
 ### Requirement: Go profile provides gofmt, go vet, staticcheck and govulncheck
 
 The new optional `go` profile MUST include `go.fmt`, `go.vet`, `go.staticcheck` and `go.govulncheck`. It MUST pin
 `go = "1.27.5"`, `staticcheck = "2026.2.2"` and `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"`. Checks MUST be
-`gofmt -l` (`fast`/`full`, with a `go.fmt` hook), `go vet ./...` (`fast`/`full`), `staticcheck ./...` (`fast`/`full`) and
+`gofmt -l` (`fast`/`full`, with a `go.fmt` hook), `go vet ./...` (`fast`/`full`), `staticcheck ./...`
+(`fast`/`full`) and
 `govulncheck ./...` (`full` only, no hook or `pre-push`).
 
 #### Scenario: Go preset generates checks and the gofmt hook
 
-- **WHEN** a project selects the `go` profile and runs `dev:sync`
+- **WHEN** a tiered project selects the `go` profile and runs `dev:sync`
 - **THEN** tasks for `gofmt`, `go vet`, `staticcheck` and `govulncheck` are generated with their declared tiers and
   mapped in `full`, and `go.fmt` runs `gofmt -l` on staged `*.go` files
 
 #### Scenario: Missing Go check mapping is rejected
 
-- **WHEN** a selected Go component check is omitted from `[profile_checks]` or its mapped task is missing from `full`
+- **WHEN** a tier adopter’s selected Go component check is omitted from the Taskfile or its mapped task is
+  missing from `full`
 - **THEN** gate validation fails non-zero and names the missing Go check key
 
 #### Scenario: govulncheck is full-only with a documented database caveat
@@ -259,10 +261,11 @@ durations for clean install/binary starts of new tools, stack checks, sync/check
 
 ### Requirement: Shell format checks share tracked file selection
 
-With `shell.shfmt` selected, `dev:check-shell-shfmt` in `fast` and `full` MUST check existing
+With `shell.shfmt` selected, `dev:check-shell-shfmt` directly and in any adopted `fast` and `full` tiers MUST
+check existing
 regular tracked `.sh` working copies once each. Tree checks MUST exclude
-`.git`, `.agents` and `.devbase` directories and honor `overrides.exclude` plus
-`overrides.paths.shfmt`. Explicit paths MUST only narrow the selection. Empty selections
+`.git` and `.agents` directories and honor the project exclusion rules
+from Taskfile inputs and native hook filters. Explicit paths MUST only narrow the selection. Empty selections
 MUST pass without invoking shfmt. Git, configuration and tool failures MUST block the check.
 
 #### Scenario: Installation and explicit paths
@@ -302,7 +305,8 @@ Python file reader or alternate index manager is required. Tree checks retain th
 
 ### Requirement: Tombi respects native per-check overrides
 
-Selected `docs.tombi` MUST retain both offline lint and format checks in fast and full. Tree and staged
+Selected `docs.tombi` MUST retain direct offline lint and format checks and include both in adopted fast and
+full tiers. Tree and staged
 checks MUST honor native `[[overrides]]` and `[files]` exclusions in project-owned `tombi.toml`.
 The native manager MUST pass matching root and nested files to each selected check.
 
@@ -410,3 +414,15 @@ check.
 - **WHEN** staged Go files include a path with spaces
 - **THEN** the configured hook passes each matching path as one argument to `gofmt -l`
 - **AND** both tool errors and listed formatting violations block the commit
+
+### Requirement: Stack checks are independent of tier adoption
+
+On the supporting revision after 0.3.0, all stack tier placements and mappings MUST apply
+only to consumers using core.gates. Each selected stack check MUST remain directly callable
+without tiers, with its documented tool, options, inputs and failure behavior.
+
+#### Scenario: Standalone stack
+
+- **WHEN** a project selects Python, Tombi and CI linters without core.gates
+- **THEN** check validation needs no full task and direct checks run without tier definitions
+- **AND** a bad source file or missing required executable still fails its check

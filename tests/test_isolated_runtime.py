@@ -1,6 +1,5 @@
 """Pair a cold native Git include with a warm, offline push task on Linux."""
 
-import json
 import os
 import re
 import shutil
@@ -28,16 +27,9 @@ class TestIsolatedRuntime(fixtures.GitConsumerFixture):
     def prepare(self, git_consumer):
         assert self.include() == self.main
         self.helper = self.base / "scripts/task_isolated.py"
-        self.manifest = self.project / ".devbase/manifest.json"
-        cache = Path(self.env["XDG_CACHE_HOME"])
-        runtime_digest = json.loads(self.manifest.read_bytes())["runtime_sha256"]
-        self.runtime = cache / "devbase" / self.main / runtime_digest
-        self.manifest_data = json.loads(self.manifest.read_bytes())
-        self.config = devbase.load_config(self.project / ".devbase/config.toml")
-        self.desired = devbase.build_desired(self.project, self.base, self.config, None)
-        self.inputs = devbase.runtime_inputs(
-            self.base, self.desired, devbase.effective_components(self.config), self.config
-        )
+        self.runtime = self.runtime_path()
+        self.inputs = devbase.runtime_inputs(self.base)
+        self.fingerprint = devbase.runtime_fingerprint(self.base)
 
     def publish_runtime(self, *, restore=True):
         with mock.patch.dict(os.environ, self.env, clear=True):
@@ -45,14 +37,13 @@ class TestIsolatedRuntime(fixtures.GitConsumerFixture):
                 self.project,
                 self.base,
                 self.inputs,
-                self.manifest_data,
+                self.main,
+                self.fingerprint,
                 restore=restore,
             )
 
     def cache_matches(self):
-        return devbase._cache_matches(
-            self.runtime, self.inputs, self.manifest_data["base_fingerprint"]
-        )
+        return devbase._cache_matches(self.runtime, self.inputs, self.fingerprint)
 
     def snapshot_runtime(self):
         def capture(path):
@@ -73,21 +64,15 @@ class TestIsolatedRuntime(fixtures.GitConsumerFixture):
 
     def run_child_publish(self, mode, *, timeout=10):
         script = """
-import json
 import os
 import sys
 from pathlib import Path
 from scripts import devbase
 
-mode, project_name, source_name, manifest_name = sys.argv[1:]
+mode, project_name, source_name, commit, fingerprint = sys.argv[1:]
 project = Path(project_name)
 source = Path(source_name)
-manifest = json.loads(Path(manifest_name).read_bytes())
-config = devbase.load_config(project / ".devbase/config.toml")
-desired = devbase.build_desired(project, source, config, None)
-inputs = devbase.runtime_inputs(
-    source, desired, devbase.effective_components(config), config
-)
+inputs = devbase.runtime_inputs(source)
 if mode in ("die-before-exchange", "die-after-exchange"):
     exchange = devbase._exchange_runtime_paths
     def injected(left, right):
@@ -96,7 +81,7 @@ if mode in ("die-before-exchange", "die-after-exchange"):
             os._exit(81)
         os._exit(80)
     devbase._exchange_runtime_paths = injected
-devbase._publish_runtime(project, source, inputs, manifest, restore=True)
+devbase._publish_runtime(project, source, inputs, commit, fingerprint, restore=True)
 """
         environment = dict(self.env)
         environment["OWNER14_MARKER"] = str(self.project.parent / "corrupt-runtime-launched")
@@ -108,7 +93,8 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
                 mode,
                 str(self.project),
                 str(self.base),
-                str(self.manifest),
+                self.main,
+                self.fingerprint,
             ],
             cwd=fixtures.ROOT,
             env=environment,
@@ -132,14 +118,15 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         )
 
     def test_isolated_check_with_offline_push_task(self):
-        before = self.manifest.read_bytes()
         trace = self.project.parent / "offline.trace"
-        with (self.project / "taskfile.yml").open("a") as tasks:
+        with self.taskfile.open("a") as tasks:
             tasks.write(
                 "tasks:\n  pre-push:\n    cmds:\n"
                 "      - git rev-parse --show-toplevel\n"
-                "      - task --offline dev:pre-push\n"
+                "      - task --offline dev:check\n"
             )
+
+        before = self.snapshot()
 
         def push_task():
             return self.run_tool(
@@ -158,7 +145,7 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
                 check.result()
         assert "git rev-parse --show-toplevel" in trace.read_text()
         assert re.search(r"git (clone|fetch|ls-remote|remote-https)\b", trace.read_text()) is None
-        assert self.manifest.read_bytes() == before
+        assert self.snapshot() == before
         assert not list(self.project.parent.glob("devbase-task-*"))
 
     def test_runtime_checks_still_apply(self):
@@ -319,7 +306,8 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
                     self.project,
                     self.base,
                     self.inputs,
-                    self.manifest_data,
+                    self.main,
+                    self.fingerprint,
                     restore=True,
                 )
             except BaseException as exc:  # captured so cleanup always releases the peer
@@ -521,14 +509,14 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         assert len(target_checks) == 2
         assert len(exchanges) == 1
-        assert original_matches(self.runtime, self.inputs, self.manifest_data["base_fingerprint"])
+        assert original_matches(self.runtime, self.inputs, self.fingerprint)
         assert not marker.exists()
         guarded = self.run_guarded_task()
         assert guarded.returncode == 0, guarded.stdout + guarded.stderr
         assert not marker.exists()
 
     def test_missing_known_runtime_file_is_repaired(self):
-        missing = self.runtime / "remote/taskfile.yml"
+        missing = self.runtime / "stacks/core/checks.toml"
         missing.unlink()
         assert not self.cache_matches()
         self.publish_runtime(restore=True)
