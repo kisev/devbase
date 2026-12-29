@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-30
+
 ### Added
 
 - `task dev:setup` can install [private Git hooks](../docs/en/how-to/update-base.md) in a

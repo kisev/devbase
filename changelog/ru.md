@@ -11,6 +11,8 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-30
+
 ### Added
 
 - `task dev:setup` устанавливает [отдельные Git-хуки](../docs/ru/how-to/update-base.md)
