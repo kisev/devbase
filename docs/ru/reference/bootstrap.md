@@ -261,19 +261,16 @@ Conventional Commits 1.0.0. Записи журнала никогда не ге
 
 ### Python
 
-`python` выбирает `profiles = ["core", "ci", "python"]` с `exclude_components = ["python.pytest"]`.
+Шаблон Python выбирает `profiles = ["core", "ci", "python"]`, включая `python.pytest`.
+Для CLI на `argparse` в `src/app/` достаточно стандартной библиотеки.
+Файлы `pyproject.toml` и `uv.lock` принадлежат проекту. В группу зависимостей для разработки входят pytest 9.2.0
+и pytest-xdist 3.9.0. Mise закрепляет `ruff = "0.17.8"`, `ty = "1.5.0"` и `uv = "0.14.0"`.
 
-Шаблон предоставляет:
-
-- метаданные uv: `pyproject.toml`, минимальный `uv.lock` и `[tool.uv] package = false`;
-- CLI на стандартной библиотеке `argparse` в `src/app/`;
-- тесты на `unittest` в `tests/`;
-- отсутствие сторонних runtime-зависимостей и требования `pytest`/`typer`/`pydantic`.
-
-Гейты сопоставляют `python.ruff-check`, `python.ruff-format`, `python.ty` и `python.uv-lock` в
-`fast`/`pre-push`/`full`. `task test` запускает `python3 -m unittest discover -s tests -v`.
-
-Mise закрепляет `ruff = "0.17.8"`, `ty = "1.5.0"` и `uv = "0.14.0"`. Пина pytest нет, пока `python.pytest` исключён.
+Перед первой проверкой выполните `uv sync --locked`. Во все три уровня входят `python.ruff-check`,
+`python.ruff-format`, `python.ty` и `python.uv-lock`. Уровни `pre-push` и `full` также запускают тесты по одному
+разу. Команда `task test` вызывает `dev:check-python-pytest`, чтобы параллельно запустить два теста приветствия из
+`tests/` без сети. Для отладки используйте `uv run --locked --offline pytest -n 0`.
+В существующих проектах по-прежнему можно исключить pytest через `exclude_components`.
 
 ### TypeScript
 

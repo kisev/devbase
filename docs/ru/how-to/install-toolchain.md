@@ -2,14 +2,17 @@
 
 **Язык:** [English](../../en/how-to/install-toolchain.md) | Русский
 
-Каждый выбранный инструмент должен разрешаться в проектном `mise.toml` с явным backend-идентификатором там, где реестр
-не подразумевается. Канонические пины DevBase лежат в `core/tools.toml`; `dev:check` сообщает drift относительно них как
-некритичное предупреждение и никогда не перезаписывает `mise.toml`.
+Укажите инструменты в `mise.toml` проекта с явными backend-идентификаторами там, где выбор реестра неоднозначен.
+`dev:check` сверяет версии с `core/tools.toml` и предупреждает о расхождениях без перезаписи `mise.toml`.
+
+В DevBase и шаблоне Python mise поставляет Python и uv. Активируйте mise, выполните `mise install`, затем
+`uv sync --locked`. Команда установит pytest и pytest-xdist в общее окружение проекта, чтобы `ty` мог проверить
+импорты в тестах. Для проверки установки выполните `uv run --locked --offline pytest --version`.
 
 ## Закрепление инструментов
 
 Выбирающий проект повторяет канонические версии для выбранных компонентов, включая `ty = "1.5.0"` для `python.ty`,
-`uv = "0.14.0"` для `python.uv`, `"pipx:pytest" = "9.2.0"` для `python.pytest`, `trivy = "0.77.0"` для
+`uv = "0.14.0"` для `python.uv`, `"pipx:pytest" = "9.2.0"` для отдельной установки pytest, `trivy = "0.77.0"` для
 офлайн-инвентаря license pack, пины `npm:*` (`npm:oxlint`, `npm:oxfmt`, `npm:typescript`, `npm:vitest`) для `node` и
 `typescript`, `cargo-nextest = "0.9.154"`/`cargo-deny = "0.22.3"` для `rust` и `go = "1.27.5"`,
 `staticcheck = "2026.2.2"` и `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` для `go`, а также
@@ -38,7 +41,6 @@ mise install
 mise exec -- ty --version
 mise exec -- ruff --version
 mise exec -- uv --version
-mise exec -- pytest --version
 mise exec -- node --version
 mise exec -- tsc --version
 mise exec -- vitest --version

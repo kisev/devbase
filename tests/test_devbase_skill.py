@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import tomllib
-import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -67,61 +66,59 @@ def parse_frontmatter(text: str) -> dict[str, str]:
     return fields
 
 
-class SkillPackageTests(unittest.TestCase):
+class TestSkillPackage:
     def test_skill_file_path_frontmatter_and_english(self) -> None:
-        self.assertEqual(SKILL_DIR.name, "devbase")
-        self.assertTrue(SKILL_PATH.is_file(), f"missing {SKILL_PATH}")
+        assert SKILL_DIR.name == "devbase"
+        assert SKILL_PATH.is_file(), f"missing {SKILL_PATH}"
         text = SKILL_PATH.read_text(encoding="utf-8")
         fields = parse_frontmatter(text)
-        self.assertEqual(set(fields), {"name", "description"})
-        self.assertEqual(fields["name"], "devbase")
-        self.assertTrue(fields["description"].strip())
-        self.assertNotIn("\n", fields["description"])
+        assert set(fields) == {"name", "description"}
+        assert fields["name"] == "devbase"
+        assert fields["description"].strip()
+        assert "\n" not in fields["description"]
         body = text.split("---", 2)[2].lstrip("\n")
-        self.assertTrue(body.startswith("# "), "SKILL.md body must start with an H1 heading")
-        self.assertIsNone(CYRILLIC_RE.search(text), "skill must be written in English")
-        self.assertIn("When to use", body)
-        self.assertIn("Workflow", body)
-        self.assertIn("Safety and operator boundaries", body)
+        assert body.startswith("# "), "SKILL.md body must start with an H1 heading"
+        assert CYRILLIC_RE.search(text) is None, "skill must be written in English"
+        assert "When to use" in body
+        assert "Workflow" in body
+        assert "Safety and operator boundaries" in body
 
-    def test_optional_references_are_present_english_and_linked(self) -> None:
+    def test_optional_references_are_present_english_and_linked(self, subtests) -> None:
         skill_text = SKILL_PATH.read_text(encoding="utf-8")
         for path, link in (
             (FOUNDATION_PATH, "references/foundation.md"),
             (OPTIONAL_PACKS_PATH, "references/optional-packs.md"),
         ):
-            with self.subTest(path=path.name):
-                self.assertTrue(path.is_file(), f"missing reference {path}")
+            with subtests.test(path=path.name):
+                assert path.is_file(), f"missing reference {path}"
                 text = path.read_text(encoding="utf-8")
-                self.assertTrue(text.strip())
-                self.assertTrue(text.startswith("# "), f"{path.name} must start with an H1 heading")
-                self.assertIsNone(CYRILLIC_RE.search(text), f"{path.name} must be English")
-                self.assertIn(link, skill_text)
+                assert text.strip()
+                assert text.startswith("# "), f"{path.name} must start with an H1 heading"
+                assert CYRILLIC_RE.search(text) is None, f"{path.name} must be English"
+                assert link in skill_text
 
-    def test_skill_package_has_no_secrets_placeholders_or_todos(self) -> None:
+    def test_skill_package_has_no_secrets_placeholders_or_todos(self, subtests) -> None:
         for path in SKILL_FILES:
             text = path.read_text(encoding="utf-8")
             scan_text = text
             for token in ALLOWED_PLACEHOLDERS:
                 scan_text = scan_text.replace(token, "")
-            with self.subTest(path=path.relative_to(REPO).as_posix()):
-                self.assertIsNone(PLACEHOLDER_RE.search(scan_text), f"placeholder token in {path}")
-                self.assertNotIn("@@", scan_text)
-                self.assertIsNone(TODO_RE.search(text), f"unresolved TODO marker in {path}")
+            with subtests.test(path=path.relative_to(REPO).as_posix()):
+                assert PLACEHOLDER_RE.search(scan_text) is None, f"placeholder token in {path}"
+                assert "@@" not in scan_text
+                assert TODO_RE.search(text) is None, f"unresolved TODO marker in {path}"
                 for pattern in SECRET_PATTERNS:
-                    self.assertIsNone(pattern.search(text), f"secret-like value in {path}")
+                    assert pattern.search(text) is None, f"secret-like value in {path}"
                 urls = set(URL_RE.findall(text))
-                self.assertLessEqual(
-                    urls,
+                assert urls <= (
                     {
                         "https://github.com/kisev/devbase.git",
                         "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
                         "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
                         "https://github.com/kisev/devbase/blob/main/docs/en/how-to/update-base.md",
                         "https://github.com/kisev/devbase/blob/main/docs/en/reference/stacks.md",
-                    },
-                    f"unexpected network URL in {path}: {urls}",
-                )
+                    }
+                ), f"unexpected network URL in {path}: {urls}"
 
     def test_existing_consumer_update(self) -> None:
         text = SKILL_PATH.read_text(encoding="utf-8")
@@ -157,9 +154,9 @@ class SkillPackageTests(unittest.TestCase):
             "line counts",
         ]
         positions = [workflow.index(step) for step in steps]
-        self.assertEqual(positions, sorted(positions))
+        assert positions == sorted(positions)
 
-    def test_foundation_content_needles(self) -> None:
+    def test_foundation_content_needles(self, subtests) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
         )
@@ -235,20 +232,23 @@ class SkillPackageTests(unittest.TestCase):
             "unit tests alone",
         )
         for needle in needles:
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+            with subtests.test(needle=needle):
+                assert needle in text
 
-    def test_license_migration_keeps_legacy_rules_out_of_new_examples(self) -> None:
+    def test_license_migration_keeps_legacy_rules_out_of_new_examples(self, subtests) -> None:
         text = FOUNDATION_PATH.read_text(encoding="utf-8")
         examples = re.findall(r"```toml\n(.*?)\n```", text, re.DOTALL)
-        self.assertTrue(examples)
+        assert examples
         for example in examples:
-            self.assertNotIn("policy", tomllib.loads(example).get("license", {}))
+            assert "policy" not in tomllib.loads(example).get("license", {})
         for path in SKILL_FILES:
-            with self.subTest(path=path):
-                self.assertNotRegex(
-                    path.read_text(encoding="utf-8"),
-                    r"license-policy\.toml|licenses --prepare|deny-strong|deny-weak",
+            with subtests.test(path=path):
+                assert (
+                    re.search(
+                        r"license-policy\.toml|licenses --prepare|deny-strong|deny-weak",
+                        path.read_text(encoding="utf-8"),
+                    )
+                    is None
                 )
 
     def test_thin_consumer_entrypoints_and_recovery(self) -> None:
@@ -261,7 +261,7 @@ class SkillPackageTests(unittest.TestCase):
         expected = expected.replace(
             "@@DEVBASE_TASKFILE_SHA256@@", "<sha256-of-reviewed-remote-taskfile>"
         )
-        self.assertIn(expected.strip(), blocks)
+        assert expected.strip() in blocks
         text = " ".join(foundation.split())
         for needle in (
             "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
@@ -281,17 +281,17 @@ class SkillPackageTests(unittest.TestCase):
             "even with `--resolve overwrite`",
             "`config.toml`, `gates.toml` and `manifest.json`",
         ):
-            self.assertIn(needle, text)
+            assert needle in text
         for path in SKILL_FILES:
             content = path.read_text(encoding="utf-8")
-            self.assertIn("DEVBASE_SOURCE", content)
-            self.assertIn("DEVBASE_TASKFILE", content)
-            self.assertIn(".pre-commit-config.yaml", content)
-            self.assertIn("prek install", content)
+            assert "DEVBASE_SOURCE" in content
+            assert "DEVBASE_TASKFILE" in content
+            assert ".pre-commit-config.yaml" in content
+            assert "prek install" in content
 
-    def test_coverage_is_local_and_requires_a_complete_run(self) -> None:
+    def test_coverage_is_local_and_requires_a_complete_run(self, subtests) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
-        self.assertIn("references/foundation.md#closeout", skill)
+        assert "references/foundation.md#closeout" in skill
         closeout = FOUNDATION_PATH.read_text(encoding="utf-8").split("### Closeout", 1)[1]
         closeout = " ".join(closeout.split())
         for rule in (
@@ -302,10 +302,10 @@ class SkillPackageTests(unittest.TestCase):
             "without a separate exit code or time",
             "Git hooks and hosted CI jobs intact",
         ):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, closeout)
+            with subtests.test(rule=rule):
+                assert rule in closeout
 
-    def test_gates_planning_and_safety_needles(self) -> None:
+    def test_gates_planning_and_safety_needles(self, subtests) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
         )
@@ -364,10 +364,10 @@ class SkillPackageTests(unittest.TestCase):
             "do not weaken",
         )
         for needle in needles:
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+            with subtests.test(needle=needle):
+                assert needle in text
 
-    def test_optional_pack_content_needles(self) -> None:
+    def test_optional_pack_content_needles(self, subtests) -> None:
         text = " ".join(OPTIONAL_PACKS_PATH.read_text(encoding="utf-8").lower().split())
         skill_text = " ".join(SKILL_PATH.read_text(encoding="utf-8").lower().split())
         needles = (
@@ -488,8 +488,8 @@ class SkillPackageTests(unittest.TestCase):
             "frontmatter",
         )
         for needle in needles:
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+            with subtests.test(needle=needle):
+                assert needle in text
         for needle in (
             "node lts `26.15.1`",
             "package-lock.json",
@@ -510,15 +510,15 @@ class SkillPackageTests(unittest.TestCase):
             "skills/devbase/skill.md",
             "npx skills",
         ):
-            with self.subTest(skill_needle=needle):
-                self.assertIn(needle, skill_text)
+            with subtests.test(skill_needle=needle):
+                assert needle in skill_text
 
-    def test_foundation_commit_rule_placeholder_and_reference_cross_links(self) -> None:
+    def test_foundation_commit_rule_placeholder_and_reference_cross_links(self, subtests) -> None:
         foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
         optional_packs = OPTIONAL_PACKS_PATH.read_text(encoding="utf-8")
-        self.assertIn("@@CONFIG:<path>@@", foundation)
-        self.assertIn("[Optional packs reference](optional-packs.md)", foundation)
-        self.assertIn("[Foundation reference](foundation.md)", optional_packs)
+        assert "@@CONFIG:<path>@@" in foundation
+        assert "[Optional packs reference](optional-packs.md)" in foundation
+        assert "[Foundation reference](foundation.md)" in optional_packs
         foundation_lower = " ".join(foundation.lower().split())
         for needle in (
             "conventional commits 1.0.0",
@@ -529,8 +529,8 @@ class SkillPackageTests(unittest.TestCase):
             "templates/planning-rules/commits.md",
             "no commit-msg hook, validator, ci gate or tool",
         ):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, foundation_lower)
+            with subtests.test(needle=needle):
+                assert needle in foundation_lower
         for commit_type in (
             "feat",
             "fix",
@@ -544,10 +544,10 @@ class SkillPackageTests(unittest.TestCase):
             "chore",
             "revert",
         ):
-            with self.subTest(commit_type=commit_type):
-                self.assertIn(f"`{commit_type}`", foundation)
+            with subtests.test(commit_type=commit_type):
+                assert f"`{commit_type}`" in foundation
 
-    def test_conventional_commits_1_0_0_needles(self) -> None:
+    def test_conventional_commits_1_0_0_needles(self, subtests) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
         )
@@ -582,10 +582,10 @@ class SkillPackageTests(unittest.TestCase):
             "never rewritten",
         )
         for needle in needles:
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+            with subtests.test(needle=needle):
+                assert needle in text
 
-    def test_multilingual_changelog_rule_needles_and_references(self) -> None:
+    def test_multilingual_changelog_rule_needles_and_references(self, subtests) -> None:
         text = " ".join(
             "\n".join(path.read_text(encoding="utf-8") for path in SKILL_FILES).lower().split()
         )
@@ -616,22 +616,19 @@ class SkillPackageTests(unittest.TestCase):
             "does not rewrite",
         )
         for needle in needles:
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+            with subtests.test(needle=needle):
+                assert needle in text
         foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
-        self.assertIn(
-            "[changelog.md](../../../templates/planning-rules/changelog.md)",
-            foundation,
-        )
+        assert "[changelog.md](../../../templates/planning-rules/changelog.md)" in foundation
         optional_packs = OPTIONAL_PACKS_PATH.read_text(encoding="utf-8")
         for needle in ("CHANGELOG.md", "changelog/en.md", "changelog/ru.md"):
-            self.assertIn(needle, optional_packs)
+            assert needle in optional_packs
 
-    def test_no_stale_or_conflicting_claims(self) -> None:
+    def test_no_stale_or_conflicting_claims(self, subtests) -> None:
         for path in SKILL_FILES:
             text = path.read_text(encoding="utf-8")
             lowered = text.lower()
-            with self.subTest(path=path.relative_to(REPO).as_posix()):
+            with subtests.test(path=path.relative_to(REPO).as_posix()):
                 for forbidden in (
                     "lefthook install",
                     "remote/lefthook.yml",
@@ -663,40 +660,34 @@ class SkillPackageTests(unittest.TestCase):
                     "hooks never fetch",
                     "engine and hooks never fetch",
                 ):
-                    self.assertNotIn(forbidden, lowered, f"stale token {forbidden!r} in {path}")
-                self.assertIsNone(
-                    re.search(r"(?i)\bspdx\s*=", text),
-                    f"spdx field assignment in {path}",
+                    assert forbidden not in lowered, f"stale token {forbidden!r} in {path}"
+                assert re.search(r"(?i)\bspdx\s*=", text) is None, (
+                    f"spdx field assignment in {path}"
                 )
                 for line in text.splitlines():
                     line_lower = line.lower()
                     if "declarative" in line_lower:
-                        self.assertTrue(
-                            any(word in line_lower for word in NEGATION_WORDS),
-                            f"unqualified declarative manifest claim in {path}: {line}",
+                        assert any(word in line_lower for word in NEGATION_WORDS), (
+                            f"unqualified declarative manifest claim in {path}: {line}"
                         )
                     if "electron" in line_lower:
-                        self.assertTrue(
-                            any(word in line_lower for word in NEGATION_WORDS),
-                            f"unqualified Electron claim in {path}: {line}",
+                        assert any(word in line_lower for word in NEGATION_WORDS), (
+                            f"unqualified Electron claim in {path}: {line}"
                         )
                     if "bun" in line_lower and any(
                         word in line_lower for word in ("default", "pin")
                     ):
-                        self.assertTrue(
-                            any(
-                                word in line_lower
-                                for word in (
-                                    "never",
-                                    "not ",
-                                    "no ",
-                                    "do not pin",
-                                    "does not pin",
-                                    "outside",
-                                )
-                            ),
-                            f"unqualified Bun default/pin claim in {path}: {line}",
-                        )
+                        assert any(
+                            word in line_lower
+                            for word in (
+                                "never",
+                                "not ",
+                                "no ",
+                                "do not pin",
+                                "does not pin",
+                                "outside",
+                            )
+                        ), f"unqualified Bun default/pin claim in {path}: {line}"
                     if (
                         "license-policy" in line_lower
                         or "license policy" in line_lower
@@ -705,16 +696,20 @@ class SkillPackageTests(unittest.TestCase):
                         claims_pre_commit_hook = (
                             "pre-commit" in line_lower and "no " not in line_lower
                         )
-                        self.assertFalse(
-                            claims_pre_commit_hook,
-                            f"unqualified license hook claim in {path}: {line}",
+                        assert not claims_pre_commit_hook, (
+                            f"unqualified license hook claim in {path}: {line}"
                         )
-                        self.assertNotRegex(
-                            line_lower,
-                            r"(license[- ]policy|dev:check-core-license-policy).{0,40}\bfast\b",
+                        assert (
+                            re.search(
+                                r"(license[- ]policy|dev:check-core-license-policy).{0,40}\bfast\b",
+                                line_lower,
+                            )
+                            is None
                         )
 
-    def test_skill_reference_docs_state_release_policy_and_node_template_scope(self) -> None:
+    def test_skill_reference_docs_state_release_policy_and_node_template_scope(
+        self, subtests
+    ) -> None:
         en = " ".join(
             (REPO / "docs" / "en" / "reference" / "skill.md")
             .read_text(encoding="utf-8")
@@ -739,8 +734,8 @@ class SkillPackageTests(unittest.TestCase):
             "not for `python`, `rust` or `go`",
             "the final tauri template selects `core`, `ci`, `rust` and `typescript`",
         ):
-            with self.subTest(locale="en", needle=needle):
-                self.assertIn(needle, en)
+            with subtests.test(locale="en", needle=needle):
+                assert needle in en
         for needle in (
             "неизменяемые полные теги `major.minor.patch` только после зелёного гейта `full`",
             "перемещаемый `major.minor` при каждом патч-релизе",
@@ -753,8 +748,8 @@ class SkillPackageTests(unittest.TestCase):
             "не для `python`, `rust` или `go`",
             "итоговый шаблон tauri выбирает `core`, `ci`, `rust` и `typescript`",
         ):
-            with self.subTest(locale="ru", needle=needle):
-                self.assertIn(needle, ru)
+            with subtests.test(locale="ru", needle=needle):
+                assert needle in ru
 
     def test_docs_mdformat_excludes_skills_without_weakening_markdownlint(self) -> None:
         checks = tomllib.loads(
@@ -762,26 +757,22 @@ class SkillPackageTests(unittest.TestCase):
         )["checks"]
         by_id = {check["id"]: check for check in checks}
         mdformat = by_id["mdformat"]
-        self.assertEqual(mdformat["component"], "docs.mdformat")
-        self.assertEqual(mdformat["tiers"], ["fast", "full"])
-        self.assertIn("--exclude 'skills/**'", mdformat["command"])
-        self.assertIn("mdformat --check", mdformat["command"])
+        assert mdformat["component"] == "docs.mdformat"
+        assert mdformat["tiers"] == ["fast", "full"]
+        assert "--exclude 'skills/**'" in mdformat["command"]
+        assert "mdformat --check" in mdformat["command"]
 
         markdownlint = by_id["markdownlint"]
-        self.assertEqual(markdownlint["tiers"], ["fast", "full"])
-        self.assertNotIn("skills/**", markdownlint["command"])
+        assert markdownlint["tiers"] == ["fast", "full"]
+        assert "skills/**" not in markdownlint["command"]
 
         hook = (REPO / "templates" / "hooks" / "docs.mdformat.yml").read_text(encoding="utf-8")
-        self.assertIn("mdformat --check", hook)
-        self.assertIn("exclude: '^skills/'", hook)
-        self.assertIn("files:", hook)
-        self.assertNotIn("@@", hook)
+        assert "mdformat --check" in hook
+        assert "exclude: '^skills/'" in hook
+        assert "files:" in hook
+        assert "@@" not in hook
 
         readme = (REPO / "stacks" / "docs" / "README.md").read_text(encoding="utf-8")
-        self.assertIn("--exclude 'skills/**'", readme)
-        self.assertIn("mdformat 1.0.0 on Python 3.12", readme)
-        self.assertIn("markdownlint", readme)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert "--exclude 'skills/**'" in readme
+        assert "mdformat 1.0.0 on Python 3.12" in readme
+        assert "markdownlint" in readme

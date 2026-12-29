@@ -3,16 +3,28 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 
+import pytest
+
 from scripts import devbase
+from tests.bootstrap_checks import (
+    assert_commit_rule,
+    assert_no_secrets,
+    assert_yaml_structure,
+    combined,
+    expand_tasks,
+    offline_env,
+    run_command,
+    snapshot_tree,
+    task_block,
+    task_calls,
+)
 from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
@@ -143,19 +155,6 @@ EXPECTED_MANAGED_FILES = {
     ".oxlintrc.json",
     ".oxfmtrc.json",
 }
-CONVENTIONAL_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-)
 SUPPORTED_PLACEHOLDERS = {
     "@@PROJECT_NAME@@",
     "@@DEVBASE_TASKFILE_SHA256@@",
@@ -163,66 +162,6 @@ SUPPORTED_PLACEHOLDERS = {
     "@@COPYRIGHT_YEAR@@",
 }
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
-SECRET_PATTERNS = [
-    ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
-    ("github_token", re.compile("gh" + "[pousr]_" + r"[A-Za-z0-9]{20,}")),
-    ("gitlab_token", re.compile("glpat" + "-" + r"[A-Za-z0-9_-]{20,}")),
-    ("openai_style_key", re.compile("sk" + "-" + r"[A-Za-z0-9]{20,}")),
-    ("slack_token", re.compile("xox" + "[baprs]" + "-" + r"[A-Za-z0-9-]{10,}")),
-    ("npm_token", re.compile("npm" + "_" + r"[A-Za-z0-9]{20,}")),
-    ("private_key", re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY-----")),
-]
-
-
-def offline_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    unreachable = "http://127.0.0.1:9"
-    for key in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        env[key] = unreachable
-    env["NO_PROXY"] = ""
-    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        env.pop(key, None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return env
-
-
-def run_command(
-    command: list[str],
-    cwd: Path,
-    env: dict[str, str] | None = None,
-    timeout: int = 120,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or offline_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-
-
-def combined(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stdout or "") + (proc.stderr or "")
-
-
-def snapshot_tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
 
 
 def render_args(
@@ -258,105 +197,6 @@ def render_typescript(output: Path) -> Path:
     return output
 
 
-def task_block(taskfile_text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(taskfile_text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = taskfile_text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
-
-
-def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
-    visited = set() if seen is None else seen
-    if task_name in visited:
-        return visited
-    visited.add(task_name)
-    try:
-        block = task_block(taskfile_text, task_name)
-    except AssertionError:
-        return visited
-    for called in task_calls(block):
-        if re.search(rf"(?m)^  {re.escape(called)}:\s*$", taskfile_text):
-            expand_tasks(taskfile_text, called, visited)
-        else:
-            visited.add(called)
-    return visited
-
-
-def assert_commit_rule(test: unittest.TestCase, text: str, path: Path) -> None:
-    flat = re.sub(r"\s+", " ", text).lower()
-    test.assertIn("conventional commits 1.0.0", flat, f"missing rule in {path}")
-    test.assertIn("<type>[optional scope]: <description>", text, f"missing header in {path}")
-    for commit_type in CONVENTIONAL_TYPES:
-        test.assertIn(f"`{commit_type}`", text, f"missing commit type {commit_type!r} in {path}")
-    for needle in (
-        "optional scope",
-        "imperative",
-        "english",
-        "optional body",
-        "footer",
-        "breaking change",
-        "secrets",
-        "history rewriting",
-        "documented convention",
-    ):
-        test.assertIn(needle, flat, f"missing {needle!r} in {path}")
-    test.assertIn("`!`", text, f"missing ! breaking marker in {path}")
-    test.assertIn("`BREAKING CHANGE:`", text, f"missing BREAKING CHANGE footer in {path}")
-    test.assertTrue(
-        "operator" in flat or "оператор" in flat,
-        f"missing operator-command rule in {path}",
-    )
-
-
-def assert_yaml_structure(
-    test: unittest.TestCase, path: Path, root_keys: tuple[str, ...] = ()
-) -> None:
-    """Assert standard-library structural validity of the YAML subset used by templates."""
-    text = path.read_text(encoding="utf-8")
-    test.assertTrue(text.strip(), f"empty YAML file: {path}")
-    test.assertTrue(text.endswith("\n"), f"YAML file must end with a newline: {path}")
-    root_seen: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.lstrip(" ")
-        test.assertNotIn(
-            "\t",
-            line[: len(line) - len(stripped)],
-            f"tab indentation in {path}:{number}",
-        )
-        test.assertEqual(line, line.rstrip(), f"trailing whitespace in {path}:{number}")
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(stripped)
-        test.assertEqual(indent % 2, 0, f"invalid YAML indentation in {path}:{number}")
-        if indent == 0:
-            match = re.match(r"^([A-Za-z0-9_.-]+):(?:\s|$)", stripped)
-            test.assertIsNotNone(match, f"invalid top-level YAML key in {path}:{number}")
-            assert match is not None
-            root_seen.append(match.group(1))
-        else:
-            test.assertTrue(
-                stripped.startswith("- ")
-                or re.match(r"^[A-Za-z0-9_.-]+:(?:\s|$)", stripped) is not None,
-                f"invalid indented YAML entry in {path}:{number}: {line!r}",
-            )
-    for key in root_keys:
-        test.assertIn(key, root_seen, f"missing top-level YAML key {key!r} in {path}")
-    test.assertEqual(len(root_seen), len(set(root_seen)), f"duplicate top-level YAML key in {path}")
-
-
-def assert_no_secrets(test: unittest.TestCase, path: Path, text: str) -> None:
-    for name, pattern in SECRET_PATTERNS:
-        test.assertIsNone(pattern.search(text), f"secret pattern {name} matched in {path}")
-
-
 def expected_mise_tools() -> dict[str, str]:
     expected: dict[str, str] = {}
     for profile in ("core", "ci", "typescript"):
@@ -365,21 +205,21 @@ def expected_mise_tools() -> dict[str, str]:
     return expected
 
 
-class TypeScriptTemplateSourceTests(unittest.TestCase):
+class TestTypeScriptTemplateSource:
     def test_template_and_agent_files_exist_and_are_nonempty(self) -> None:
         actual = {
             path.relative_to(TEMPLATE_ROOT).as_posix()
             for path in TEMPLATE_ROOT.rglob("*")
             if path.is_file()
         }
-        self.assertEqual(actual, TEMPLATE_FILES)
+        assert actual == TEMPLATE_FILES
         for relative in sorted(TEMPLATE_FILES):
             path = TEMPLATE_ROOT / relative
             text = path.read_text(encoding="utf-8")
-            self.assertTrue(text.strip(), f"empty template file: {path}")
-        self.assertTrue(TYPESCRIPT_AGENT.is_file(), "missing TypeScript agent file")
-        self.assertTrue(TYPESCRIPT_AGENT.read_text(encoding="utf-8").strip())
-        self.assertTrue(CORE_AGENT.is_file(), "missing core agent file")
+            assert text.strip(), f"empty template file: {path}"
+        assert TYPESCRIPT_AGENT.is_file(), "missing TypeScript agent file"
+        assert TYPESCRIPT_AGENT.read_text(encoding="utf-8").strip()
+        assert CORE_AGENT.is_file(), "missing core agent file"
 
     def test_supported_placeholders_only_and_no_secrets(self) -> None:
         paths = sorted(path for path in TEMPLATE_ROOT.rglob("*") if path.is_file())
@@ -387,21 +227,21 @@ class TypeScriptTemplateSourceTests(unittest.TestCase):
         for path in paths:
             text = path.read_text(encoding="utf-8")
             for token in PLACEHOLDER_RE.findall(text):
-                self.assertIn(
-                    token, SUPPORTED_PLACEHOLDERS, f"unknown placeholder {token} in {path}"
-                )
-            assert_no_secrets(self, path, text)
+                assert token in SUPPORTED_PLACEHOLDERS, f"unknown placeholder {token} in {path}"
+            assert_no_secrets(path, text)
 
-    def test_template_tree_ships_no_bun_lockfiles_package_lock_or_node_modules(self) -> None:
+    def test_template_tree_ships_no_bun_lockfiles_package_lock_or_node_modules(
+        self, subtests
+    ) -> None:
         for name in FORBIDDEN_TEMPLATE_ARTIFACTS:
-            with self.subTest(name=name):
-                self.assertFalse((TEMPLATE_ROOT / name).exists(), f"forbidden template file {name}")
+            with subtests.test(name=name):
+                assert not (TEMPLATE_ROOT / name).exists(), f"forbidden template file {name}"
         for path in sorted(TEMPLATE_ROOT.rglob("*")):
-            with self.subTest(path=path.relative_to(TEMPLATE_ROOT).as_posix()):
-                self.assertNotIn(path.name, ("bun.lock", "bun.lockb", "package-lock.json"))
-                self.assertNotIn("node_modules", path.parts)
+            with subtests.test(path=path.relative_to(TEMPLATE_ROOT).as_posix()):
+                assert path.name not in (("bun.lock", "bun.lockb", "package-lock.json"))
+                assert "node_modules" not in path.parts
 
-    def test_json_and_toml_templates_parse_before_rendering(self) -> None:
+    def test_json_and_toml_templates_parse_before_rendering(self, subtests) -> None:
         json.loads((TEMPLATE_ROOT / "package.json.tmpl").read_text(encoding="utf-8"))
         json.loads((TEMPLATE_ROOT / "tsconfig.json.tmpl").read_text(encoding="utf-8"))
         for relative in (
@@ -409,34 +249,33 @@ class TypeScriptTemplateSourceTests(unittest.TestCase):
             ".devbase/gates.toml.tmpl",
             "mise.toml.tmpl",
         ):
-            with self.subTest(toml=relative):
+            with subtests.test(toml=relative):
                 tomllib.loads((TEMPLATE_ROOT / relative).read_text(encoding="utf-8"))
 
-    def test_yaml_templates_have_stdlib_structure(self) -> None:
+    def test_yaml_templates_have_stdlib_structure(self, subtests) -> None:
         for relative in ("taskfile.yml.tmpl",):
             path = TEMPLATE_ROOT / relative
-            with self.subTest(yaml=relative):
-                assert_yaml_structure(self, path, ("version", "includes", "tasks"))
+            with subtests.test(yaml=relative):
+                assert_yaml_structure(path, ("version", "includes", "tasks"))
 
 
-class TypeScriptRenderTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-bootstrap-ts-")
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
+class TestTypeScriptRender:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.root = tmp_path
 
     def test_render_is_deterministic_offline_and_matches_expected_layout(self) -> None:
         first = self.root / "first"
         second = self.root / "second"
         proc_one = run_command(render_args(first), REPO, offline_env())
         proc_two = run_command(render_args(second), REPO, offline_env())
-        self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-        self.assertEqual(proc_two.returncode, 0, combined(proc_two))
-        self.assertEqual(snapshot_tree(first), snapshot_tree(second))
+        assert proc_one.returncode == 0, combined(proc_one)
+        assert proc_two.returncode == 0, combined(proc_two)
+        assert snapshot_tree(first) == snapshot_tree(second)
 
         rendered = snapshot_tree(first)
-        self.assertEqual(set(rendered), EXPECTED_RENDERED_FILES)
-        self.assertFalse(any(path.endswith(".tmpl") for path in rendered))
+        assert set(rendered) == EXPECTED_RENDERED_FILES
+        assert not any(path.endswith(".tmpl") for path in rendered)
         for forbidden in (
             "bun.lock",
             "bun.lockb",
@@ -444,61 +283,59 @@ class TypeScriptRenderTests(unittest.TestCase):
             "node_modules",
             "AGENTS.md.tmpl",
         ):
-            self.assertFalse(
-                any(path == forbidden or path.startswith(f"{forbidden}/") for path in rendered)
+            assert not any(
+                path == forbidden or path.startswith(f"{forbidden}/") for path in rendered
             )
-        self.assertNotIn("node_modules", {part for path in rendered for part in path.split("/")})
+        assert "node_modules" not in {part for path in rendered for part in path.split("/")}
 
         for relative in sorted(rendered):
             path = first / relative
             text = path.read_text(encoding="utf-8")
-            self.assertNotIn("@@", text, f"unresolved placeholder in {path}")
-            assert_no_secrets(self, path, text)
+            assert "@@" not in text, f"unresolved placeholder in {path}"
+            assert_no_secrets(path, text)
 
         agents = (first / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(
-            [line for line in agents.splitlines() if line.startswith("# ")],
-            ["# DevBase core agent rules"],
+        assert [line for line in agents.splitlines() if line.startswith("# ")] == [
+            "# DevBase core agent rules"
+        ]
+        assert "# DevBase core agent rules" in agents
+        assert "## TypeScript agent rules" in agents
+        assert "\n# TypeScript agent rules" not in agents
+        assert agents.index("# DevBase core agent rules") < agents.index(
+            "## TypeScript agent rules"
         )
-        self.assertIn("# DevBase core agent rules", agents)
-        self.assertIn("## TypeScript agent rules", agents)
-        self.assertNotIn("\n# TypeScript agent rules", agents)
-        self.assertLess(
-            agents.index("# DevBase core agent rules"),
-            agents.index("## TypeScript agent rules"),
-        )
-        self.assertIn("Project: `sample-project`.", agents)
+        assert "Project: `sample-project`." in agents
         core_part, stack_part = agents.split("## TypeScript agent rules", 1)
-        self.assertTrue(core_part.endswith("\n\n"), "agent sections need one blank line")
-        self.assertTrue(stack_part.strip())
-        assert_commit_rule(self, agents, first / "AGENTS.md")
+        assert core_part.endswith("\n\n"), "agent sections need one blank line"
+        assert stack_part.strip()
+        assert_commit_rule(agents, first / "AGENTS.md")
 
     def test_package_json_contract_matches_canonical_pins(self) -> None:
         project = render_typescript(self.root / "project")
         raw = (project / "package.json").read_text(encoding="utf-8")
         data = json.loads(raw)
-        self.assertEqual(data["name"], "sample-project")
-        self.assertIs(data["private"], True)
-        self.assertEqual(data["type"], "module")
-        self.assertEqual(data["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
-        self.assertEqual(data["scripts"], EXPECTED_SCRIPTS)
-        self.assertNotIn("dependencies", data)
+        assert data["name"] == "sample-project"
+        assert data["private"] is True
+        assert data["type"] == "module"
+        assert data["engines"] == {"node": "26.15.1", "npm": ">=10.0.0 <12"}
+        assert data["scripts"] == EXPECTED_SCRIPTS
+        assert "dependencies" not in data
         expected_dev = {
             "oxfmt": "0.84.0",
             "oxlint": "1.99.0",
             "typescript": "7.1.2",
             "vitest": "5.1.2",
         }
-        self.assertEqual(data["devDependencies"], expected_dev)
-        self.assertEqual(data["devDependencies"]["oxfmt"], TOOL_VERSIONS["npm:oxfmt"])
-        self.assertEqual(data["devDependencies"]["oxlint"], TOOL_VERSIONS["npm:oxlint"])
-        self.assertEqual(data["devDependencies"]["typescript"], TOOL_VERSIONS["npm:typescript"])
-        self.assertEqual(data["devDependencies"]["vitest"], TOOL_VERSIONS["npm:vitest"])
-        self.assertEqual(data["engines"]["node"], EXPECTED_DEPENDENCY_VERSIONS["node"])
-        self.assertNotIn("bun", raw.lower())
-        self.assertNotIn("bun", (TEMPLATE_ROOT / "package.json.tmpl").read_text().lower())
+        assert data["devDependencies"] == expected_dev
+        assert data["devDependencies"]["oxfmt"] == TOOL_VERSIONS["npm:oxfmt"]
+        assert data["devDependencies"]["oxlint"] == TOOL_VERSIONS["npm:oxlint"]
+        assert data["devDependencies"]["typescript"] == TOOL_VERSIONS["npm:typescript"]
+        assert data["devDependencies"]["vitest"] == TOOL_VERSIONS["npm:vitest"]
+        assert data["engines"]["node"] == EXPECTED_DEPENDENCY_VERSIONS["node"]
+        assert "bun" not in raw.lower()
+        assert "bun" not in (TEMPLATE_ROOT / "package.json.tmpl").read_text().lower()
 
-    def test_tsconfig_is_strict_with_es2024_bundler_settings(self) -> None:
+    def test_tsconfig_is_strict_with_es2024_bundler_settings(self, subtests) -> None:
         project = render_typescript(self.root / "project")
         raw = (project / "tsconfig.json").read_text(encoding="utf-8")
         data = json.loads(raw)
@@ -514,16 +351,16 @@ class TypeScriptRenderTests(unittest.TestCase):
             "verbatimModuleSyntax",
             "isolatedModules",
         ):
-            with self.subTest(flag=flag):
-                self.assertIs(options.get(flag), True)
-        self.assertEqual(options["target"], "ES2024")
-        self.assertEqual(options["module"], "ESNext")
-        self.assertEqual(options["moduleResolution"], "Bundler")
-        self.assertEqual(options["lib"], ["ES2024"])
-        self.assertEqual(options["rootDir"], ".")
-        self.assertEqual(options["outDir"], "dist")
-        self.assertEqual(set(data["include"]), {"src/**/*.ts", "tests/**/*.ts"})
-        self.assertNotRegex(raw.lower(), r"\bbun\b")
+            with subtests.test(flag=flag):
+                assert options.get(flag) is True
+        assert options["target"] == "ES2024"
+        assert options["module"] == "ESNext"
+        assert options["moduleResolution"] == "Bundler"
+        assert options["lib"] == ["ES2024"]
+        assert options["rootDir"] == "."
+        assert options["outDir"] == "dist"
+        assert set(data["include"]) == {"src/**/*.ts", "tests/**/*.ts"}
+        assert re.search(r"\bbun\b", raw.lower()) is None
 
     def test_source_and_vitest_tests_contain_contract_markers(self) -> None:
         project = render_typescript(self.root / "project")
@@ -535,8 +372,8 @@ class TypeScriptRenderTests(unittest.TestCase):
             "export function run(args: readonly string[]): CliResult",
             'args[0] ?? "world"',
         ):
-            self.assertIn(needle, source)
-        self.assertNotIn("bun", source.lower())
+            assert needle in source
+        assert "bun" not in source.lower()
         tests = (project / "tests/index.test.ts").read_text(encoding="utf-8")
         for needle in (
             'import { describe, expect, it } from "vitest";',
@@ -546,136 +383,135 @@ class TypeScriptRenderTests(unittest.TestCase):
             'expect(run([])).toEqual({ message: "Hello, world!" });',
             'expect(greet("  Team  ")).toBe("Hello, Team!");',
         ):
-            self.assertIn(needle, tests)
-        self.assertNotIn("bun", tests.lower())
+            assert needle in tests
+        assert "bun" not in tests.lower()
 
     def test_config_gates_and_tiers_match_contract(self) -> None:
         project = render_typescript(self.root / "project")
         config_raw = (project / ".devbase/config.toml").read_text(encoding="utf-8")
         config = tomllib.loads(config_raw)
-        self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "typescript"])
-        self.assertEqual(config["devbase"]["components"], [])
-        self.assertEqual(config["devbase"]["exclude_components"], [])
-        self.assertNotIn("source", config["devbase"])
-        self.assertEqual(config["devbase"]["extensions"], [])
-        self.assertNotIn("spdx", config["license"])
-        self.assertNotIn("spdx", config_raw.lower())
-        self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
-        self.assertEqual(config["license"]["copyright_year"], "2026")
-        self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
-        self.assertEqual(config["overrides"]["exclude"], [])
-        self.assertEqual(config["overrides"]["excluded_tools"], [])
-        self.assertEqual(config["overrides"]["paths"], {"oxfmt": [], "oxlint": []})
+        assert config["devbase"]["profiles"] == ["core", "ci", "typescript"]
+        assert config["devbase"]["components"] == []
+        assert config["devbase"]["exclude_components"] == []
+        assert "source" not in config["devbase"]
+        assert config["devbase"]["extensions"] == []
+        assert "spdx" not in config["license"]
+        assert "spdx" not in config_raw.lower()
+        assert config["license"]["copyright_holder"] == "Sample Holder"
+        assert config["license"]["copyright_year"] == "2026"
+        assert set(config["license"]) == {"copyright_holder", "copyright_year"}
+        assert config["overrides"]["exclude"] == []
+        assert config["overrides"]["excluded_tools"] == []
+        assert config["overrides"]["paths"] == {"oxfmt": [], "oxlint": []}
 
         gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-        self.assertEqual(gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
-        self.assertEqual(set(gates["required"]), EXPECTED_REQUIRED)
-        self.assertEqual(set(gates["fast"]), EXPECTED_FAST)
-        self.assertEqual(set(gates["pre-push"]), EXPECTED_PRE_PUSH)
-        self.assertEqual(set(gates["full"]), EXPECTED_FULL)
-        self.assertNotIn("core.secrets", gates["profile_checks"])
-        self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
-        self.assertNotIn("dev:check-core-license-policy", gates["fast"])
+        assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
+        assert set(gates["required"]) == EXPECTED_REQUIRED
+        assert set(gates["fast"]) == EXPECTED_FAST
+        assert set(gates["pre-push"]) == EXPECTED_PRE_PUSH
+        assert set(gates["full"]) == EXPECTED_FULL
+        assert "core.secrets" not in gates["profile_checks"]
+        assert "core.vulnerabilities" not in gates["profile_checks"]
+        assert "dev:check-core-license-policy" not in gates["fast"]
         for tier in ("required", "pre-push", "full"):
-            self.assertIn("dev:check-core-license-policy", gates[tier])
+            assert "dev:check-core-license-policy" in gates[tier]
         for task_name in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
             for tier in ("required", "fast", "pre-push", "full"):
-                self.assertIn(task_name, gates[tier])
+                assert task_name in gates[tier]
         for check_id in ("oxlint", "oxfmt-format", "tsc"):
             task_name = f"dev:check-typescript-{check_id}"
             for tier in ("required", "fast", "pre-push", "full"):
-                self.assertIn(task_name, gates[tier])
+                assert task_name in gates[tier]
         for tier in ("required", "pre-push", "full"):
-            self.assertIn("dev:check-typescript-vitest", gates[tier])
-        self.assertNotIn("dev:check-typescript-vitest", gates["fast"])
-        self.assertIn("test", gates["required"])
-        self.assertNotIn("test", gates["fast"])
-        self.assertIn("test", gates["pre-push"])
-        self.assertIn("test", gates["full"])
+            assert "dev:check-typescript-vitest" in gates[tier]
+        assert "dev:check-typescript-vitest" not in gates["fast"]
+        assert "test" in gates["required"]
+        assert "test" not in gates["fast"]
+        assert "test" in gates["pre-push"]
+        assert "test" in gates["full"]
         for task_name in gates["required"]:
-            self.assertIn(task_name, gates["full"])
+            assert task_name in gates["full"]
         for task_name in EXPECTED_PROFILE_CHECKS.values():
-            self.assertIn(task_name, gates["full"])
+            assert task_name in gates["full"]
 
         for relative in (".devbase/gates.toml", ".devbase/config.toml"):
             text = (project / relative).read_text(encoding="utf-8").lower()
-            self.assertNotIn("core.secrets", text)
-            self.assertNotIn("core.vulnerabilities", text)
+            assert "core.secrets" not in text
+            assert "core.vulnerabilities" not in text
 
     def test_taskfile_wrappers_preserve_tiers_without_stale_checks(self) -> None:
         project = render_typescript(self.root / "project")
         taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn(
-            "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
-            taskfile,
+        assert (
+            "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
+            in taskfile
         )
-        self.assertIn("flatten: true", taskfile)
-        self.assertNotIn(".devbase/taskfile.yml", taskfile)
-        self.assertNotIn("remotes:", taskfile)
-        self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-        self.assertIn(
-            "prek validate-config .pre-commit-config.yaml", task_block(taskfile, "prek-validate")
+        assert "flatten: true" in taskfile
+        assert ".devbase/taskfile.yml" not in taskfile
+        assert "remotes:" not in taskfile
+        assert "task --offline dev:check" in task_block(taskfile, "devbase-check")
+        assert "prek validate-config .pre-commit-config.yaml" in task_block(
+            taskfile, "prek-validate"
         )
-        self.assertIn("npm test", task_block(taskfile, "test"))
+        assert "npm test" in task_block(taskfile, "test")
 
         fast_calls = task_calls(task_block(taskfile, "fast"))
-        self.assertIn("devbase-check", fast_calls)
-        self.assertIn("prek-validate", fast_calls)
-        self.assertIn("dev:check-ci-actionlint", fast_calls)
-        self.assertIn("dev:check-ci-zizmor", fast_calls)
-        self.assertIn("dev:check-typescript-oxlint", fast_calls)
-        self.assertIn("dev:check-typescript-oxfmt-format", fast_calls)
-        self.assertIn("dev:check-typescript-tsc", fast_calls)
-        self.assertNotIn("dev:check-core-license-policy", fast_calls)
-        self.assertNotIn("dev:check-typescript-vitest", fast_calls)
-        self.assertNotIn("test", fast_calls)
+        assert "devbase-check" in fast_calls
+        assert "prek-validate" in fast_calls
+        assert "dev:check-ci-actionlint" in fast_calls
+        assert "dev:check-ci-zizmor" in fast_calls
+        assert "dev:check-typescript-oxlint" in fast_calls
+        assert "dev:check-typescript-oxfmt-format" in fast_calls
+        assert "dev:check-typescript-tsc" in fast_calls
+        assert "dev:check-core-license-policy" not in fast_calls
+        assert "dev:check-typescript-vitest" not in fast_calls
+        assert "test" not in fast_calls
 
         pre_push_calls = task_calls(task_block(taskfile, "pre-push"))
-        self.assertIn("fast", pre_push_calls)
-        self.assertIn("test", pre_push_calls)
-        self.assertIn("dev:check-core-license-policy", pre_push_calls)
-        self.assertIn("dev:check-typescript-vitest", pre_push_calls)
+        assert "fast" in pre_push_calls
+        assert "test" in pre_push_calls
+        assert "dev:check-core-license-policy" in pre_push_calls
+        assert "dev:check-typescript-vitest" in pre_push_calls
 
         full_calls = task_calls(task_block(taskfile, "full"))
-        self.assertIn("fast", full_calls)
-        self.assertIn("test", full_calls)
-        self.assertIn("dev:check-core-license-policy", full_calls)
-        self.assertIn("dev:check-typescript-vitest", full_calls)
+        assert "fast" in full_calls
+        assert "test" in full_calls
+        assert "dev:check-core-license-policy" in full_calls
+        assert "dev:check-typescript-vitest" in full_calls
 
         fast_expanded = expand_tasks(taskfile, "fast")
-        self.assertIn("dev:check-ci-actionlint", fast_expanded)
-        self.assertIn("dev:check-ci-zizmor", fast_expanded)
-        self.assertIn("dev:check-typescript-oxlint", fast_expanded)
-        self.assertIn("dev:check-typescript-oxfmt-format", fast_expanded)
-        self.assertIn("dev:check-typescript-tsc", fast_expanded)
-        self.assertNotIn("dev:check-core-license-policy", fast_expanded)
-        self.assertNotIn("dev:check-typescript-vitest", fast_expanded)
+        assert "dev:check-ci-actionlint" in fast_expanded
+        assert "dev:check-ci-zizmor" in fast_expanded
+        assert "dev:check-typescript-oxlint" in fast_expanded
+        assert "dev:check-typescript-oxfmt-format" in fast_expanded
+        assert "dev:check-typescript-tsc" in fast_expanded
+        assert "dev:check-core-license-policy" not in fast_expanded
+        assert "dev:check-typescript-vitest" not in fast_expanded
 
         pre_push_expanded = expand_tasks(taskfile, "pre-push")
-        self.assertIn("dev:check-core-license-policy", pre_push_expanded)
-        self.assertIn("dev:check-typescript-vitest", pre_push_expanded)
-        self.assertIn("test", pre_push_expanded)
+        assert "dev:check-core-license-policy" in pre_push_expanded
+        assert "dev:check-typescript-vitest" in pre_push_expanded
+        assert "test" in pre_push_expanded
 
         full_expanded = expand_tasks(taskfile, "full")
         gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
         for task_name in gates["required"]:
-            self.assertIn(task_name, full_expanded)
+            assert task_name in full_expanded
         for task_name in EXPECTED_PROFILE_CHECKS.values():
-            self.assertIn(task_name, full_expanded)
-        self.assertIn("dev:check-core-license-policy", full_expanded)
-        self.assertIn("dev:check-typescript-vitest", full_expanded)
+            assert task_name in full_expanded
+        assert "dev:check-core-license-policy" in full_expanded
+        assert "dev:check-typescript-vitest" in full_expanded
 
         lowered = taskfile.lower()
-        self.assertNotIn("core.secrets", lowered)
-        self.assertNotIn("core.vulnerabilities", lowered)
-        self.assertNotIn("commitlint", lowered)
-        self.assertNotIn("commit-msg", lowered)
+        assert "core.secrets" not in lowered
+        assert "core.vulnerabilities" not in lowered
+        assert "commitlint" not in lowered
+        assert "commit-msg" not in lowered
 
     def test_mise_pins_match_canonical_and_have_no_bun(self) -> None:
         project = render_typescript(self.root / "project")
         expected = expected_mise_tools()
-        self.assertEqual(
-            expected,
+        assert expected == (
             {
                 "task": "3.55.0",
                 "aqua:j178/prek": "0.6.2",
@@ -690,28 +526,28 @@ class TypeScriptRenderTests(unittest.TestCase):
                 "npm:oxfmt": "0.84.0",
                 "npm:typescript": "7.1.2",
                 "npm:vitest": "5.1.2",
-            },
+            }
         )
         for profile in ("core", "ci", "typescript"):
-            self.assertNotIn("bun", PROFILE_TOOLS[profile])
+            assert "bun" not in PROFILE_TOOLS[profile]
         for tool, version in EXPECTED_DEPENDENCY_VERSIONS.items():
-            self.assertEqual(TOOL_VERSIONS[tool], version)
-            self.assertEqual(expected[tool], version)
-        self.assertNotIn("bun", TOOL_VERSIONS)
-        self.assertFalse(any(str(tool).startswith("bun") for tool in TOOL_VERSIONS))
+            assert TOOL_VERSIONS[tool] == version
+            assert expected[tool] == version
+        assert "bun" not in TOOL_VERSIONS
+        assert not any(str(tool).startswith("bun") for tool in TOOL_VERSIONS)
 
         mise = tomllib.loads((project / "mise.toml").read_text(encoding="utf-8"))
-        self.assertEqual(mise["tools"], expected)
-        self.assertNotIn("bun", mise["tools"])
-        self.assertFalse(any(str(tool).startswith("bun") for tool in mise["tools"]))
+        assert mise["tools"] == expected
+        assert "bun" not in mise["tools"]
+        assert not any(str(tool).startswith("bun") for tool in mise["tools"])
         raw_mise_text = (TEMPLATE_ROOT / "mise.toml.tmpl").read_text(encoding="utf-8")
         raw_mise = tomllib.loads(raw_mise_text)
-        self.assertEqual(raw_mise["tools"], expected)
-        self.assertNotIn("bun", raw_mise["tools"])
-        self.assertNotIn("bun", raw_mise_text.lower())
-        self.assertNotIn("bun", (project / "mise.toml").read_text(encoding="utf-8").lower())
+        assert raw_mise["tools"] == expected
+        assert "bun" not in raw_mise["tools"]
+        assert "bun" not in raw_mise_text.lower()
+        assert "bun" not in (project / "mise.toml").read_text(encoding="utf-8").lower()
 
-    def test_readme_agent_and_docs_surface_guidance_and_commit_rule(self) -> None:
+    def test_readme_agent_and_docs_surface_guidance_and_commit_rule(self, subtests) -> None:
         project = render_typescript(self.root / "project")
         readme_path = project / "README.md"
         agent_path = project / "AGENTS.md"
@@ -721,19 +557,19 @@ class TypeScriptRenderTests(unittest.TestCase):
         agents = agent_path.read_text(encoding="utf-8")
         en = en_path.read_text(encoding="utf-8")
         ru = ru_path.read_text(encoding="utf-8")
-        self.assertIn("# sample-project", readme)
+        assert "# sample-project" in readme
         for path, text in (
             (readme_path, readme),
             (agent_path, agents),
             (en_path, en),
             (ru_path, ru),
         ):
-            assert_commit_rule(self, text, path)
-            assert_no_secrets(self, path, text)
+            assert_commit_rule(text, path)
+            assert_no_secrets(path, text)
         for line in readme.splitlines():
-            self.assertLessEqual(len(line), 120, f"long README line: {line}")
+            assert len(line) <= 120, f"long README line: {line}"
         for line in agents.splitlines():
-            self.assertLessEqual(len(line), 120, f"long AGENTS line: {line}")
+            assert len(line) <= 120, f"long AGENTS line: {line}"
 
         for needle in (
             "Node LTS `26.15.1`",
@@ -766,9 +602,9 @@ class TypeScriptRenderTests(unittest.TestCase):
             "https://github.com/kisev/devbase.git",
             "Conventional Commits 1.0.0",
         ):
-            with self.subTest(readme_needle=needle):
-                self.assertIn(needle, readme)
-        self.assertNotIn("bun as the default", readme.lower())
+            with subtests.test(readme_needle=needle):
+                assert needle in readme
+        assert "bun as the default" not in readme.lower()
 
         for needle in (
             "Node LTS `26.15.1` with `npm` as the default runtime and package manager",
@@ -806,41 +642,41 @@ class TypeScriptRenderTests(unittest.TestCase):
             "full",
             "Conventional Commits 1.0.0",
         ):
-            with self.subTest(agent_needle=needle):
-                self.assertIn(needle, agents)
+            with subtests.test(agent_needle=needle):
+                assert needle in agents
 
         chooser = (project / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("(changelog/en.md)", chooser)
-        self.assertIn("(changelog/ru.md)", chooser)
+        assert "(changelog/en.md)" in chooser
+        assert "(changelog/ru.md)" in chooser
         en_changelog = (project / "changelog/en.md").read_text(encoding="utf-8")
         ru_changelog = (project / "changelog/ru.md").read_text(encoding="utf-8")
-        self.assertIn("(ru.md)", en_changelog)
-        self.assertIn("(en.md)", ru_changelog)
+        assert "(ru.md)" in en_changelog
+        assert "(en.md)" in ru_changelog
         for changelog_text in (en_changelog, ru_changelog):
-            self.assertIn("## [Unreleased]", changelog_text)
-            self.assertIn("### Added", changelog_text)
-        self.assertIn("multilingual changelog", agents)
-        self.assertIn("changelog/en.md", agents)
-        self.assertIn("changelog/ru.md", agents)
-        self.assertIn("new required gate", agents)
+            assert "## [Unreleased]" in changelog_text
+            assert "### Added" in changelog_text
+        assert "multilingual changelog" in agents
+        assert "changelog/en.md" in agents
+        assert "changelog/ru.md" in agents
+        assert "new required gate" in agents
 
         for relative in ("taskfile.yml", "mise.toml", ".github/workflows/ci.yml"):
             lowered = (project / relative).read_text(encoding="utf-8").lower()
-            self.assertNotIn("commitlint", lowered, f"commitlint added in {relative}")
-            self.assertNotIn("commit-msg", lowered, f"commit-msg hook added in {relative}")
+            assert "commitlint" not in lowered, f"commitlint added in {relative}"
+            assert "commit-msg" not in lowered, f"commit-msg hook added in {relative}"
 
-    def test_rendered_yaml_files_have_stdlib_structure(self) -> None:
+    def test_rendered_yaml_files_have_stdlib_structure(self, subtests) -> None:
         project = render_typescript(self.root / "project")
         for relative, root_keys in {
             "taskfile.yml": ("version", "includes", "tasks"),
             ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
         }.items():
             path = project / relative
-            with self.subTest(yaml=relative):
-                assert_yaml_structure(self, path, root_keys)
+            with subtests.test(yaml=relative):
+                assert_yaml_structure(path, root_keys)
 
 
-class TypeScriptSyncFixtureTests(unittest.TestCase):
+class TestTypeScriptSyncFixture:
     def run_devbase(
         self,
         project: Path,
@@ -864,75 +700,73 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
                 REPO,
                 offline_env(),
             )
-            self.assertEqual(rendered.returncode, 0, combined(rendered))
+            assert rendered.returncode == 0, combined(rendered)
             project_owned = snapshot_tree(project)
-            self.assertEqual(set(project_owned), EXPECTED_RENDERED_FILES)
+            assert set(project_owned) == EXPECTED_RENDERED_FILES
 
             commit_proc = run_command(
                 ["git", "-C", str(REPO), "rev-parse", "HEAD"], REPO, offline_env()
             )
-            self.assertEqual(commit_proc.returncode, 0, combined(commit_proc))
+            assert commit_proc.returncode == 0, combined(commit_proc)
             expected_commit = commit_proc.stdout.strip()
-            self.assertRegex(expected_commit, r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+            assert re.search(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$", expected_commit) is not None
 
             sync = self.run_devbase(project, "sync")
-            self.assertEqual(sync.returncode, 0, combined(sync))
-            self.assertNotIn("CONFLICT", combined(sync))
+            assert sync.returncode == 0, combined(sync)
+            assert "CONFLICT" not in combined(sync)
 
             for relative, content in project_owned.items():
-                self.assertEqual(
-                    (project / relative).read_bytes(),
-                    content,
-                    f"project-owned file changed by sync: {relative}",
+                assert (project / relative).read_bytes() == content, (
+                    f"project-owned file changed by sync: {relative}"
                 )
 
             for relative in expected_managed_files():
-                self.assertTrue((project / relative).is_file(), f"missing managed file {relative}")
+                assert (project / relative).is_file(), f"missing managed file {relative}"
             for forbidden in ("bun.lock", "bun.lockb", "package-lock.json", "node_modules"):
-                self.assertFalse((project / forbidden).exists(), f"unexpected {forbidden}")
+                assert not (project / forbidden).exists(), f"unexpected {forbidden}"
 
             for config_name in (".oxlintrc.json", ".oxfmtrc.json"):
                 text = (project / config_name).read_text(encoding="utf-8")
-                self.assertNotIn("@@", text, f"unresolved token in {config_name}")
+                assert "@@" not in text, f"unresolved token in {config_name}"
                 json.loads(text)
             license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            self.assertIn("MIT License", license_text)
-            self.assertIn("Copyright (c) 2026 Sample Holder", license_text)
+            assert "MIT License" in license_text
+            assert "Copyright (c) 2026 Sample Holder" in license_text
 
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"config.toml", "gates.toml", "manifest.json"},
-            )
-            self.assertEqual(
-                manifest["base_source"],
+            assert manifest["schema_version"] == 3
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "config.toml",
+                "gates.toml",
+                "manifest.json",
+            }
+            assert manifest["base_source"] == (
                 {
                     "url": "https://github.com/kisev/devbase.git",
                     "commit": expected_commit,
-                },
+                }
             )
             fingerprint = manifest["base_fingerprint"]
-            self.assertIsInstance(fingerprint, str)
-            self.assertRegex(fingerprint, r"^[0-9a-f]{64}$")
-            self.assertNotEqual(fingerprint, expected_commit)
-            self.assertEqual(manifest["profiles"], ["core", "ci", "typescript"])
-            self.assertEqual(manifest["components"], EXPECTED_COMPONENTS)
-            self.assertNotIn("core.secrets", manifest["components"])
-            self.assertNotIn("core.vulnerabilities", manifest["components"])
-            self.assertNotIn("node.oxlint", manifest["components"])
-            self.assertNotIn("node.oxfmt", manifest["components"])
-            self.assertEqual(set(manifest["files"]), EXPECTED_MANAGED_FILES)
-            self.assertEqual(
-                manifest["files"][".oxlintrc.json"]["source"],
-                "stacks/typescript/files/.oxlintrc.json.tmpl",
+            assert isinstance(fingerprint, str)
+            assert re.search(r"^[0-9a-f]{64}$", fingerprint) is not None
+            assert fingerprint != expected_commit
+            assert manifest["profiles"] == ["core", "ci", "typescript"]
+            assert manifest["components"] == EXPECTED_COMPONENTS
+            assert "core.secrets" not in manifest["components"]
+            assert "core.vulnerabilities" not in manifest["components"]
+            assert "node.oxlint" not in manifest["components"]
+            assert "node.oxfmt" not in manifest["components"]
+            assert set(manifest["files"]) == EXPECTED_MANAGED_FILES
+            assert (
+                manifest["files"][".oxlintrc.json"]["source"]
+                == "stacks/typescript/files/.oxlintrc.json.tmpl"
             )
-            self.assertEqual(
-                manifest["files"][".oxfmtrc.json"]["source"],
-                "stacks/typescript/files/.oxfmtrc.json.tmpl",
+            assert (
+                manifest["files"][".oxfmtrc.json"]["source"]
+                == "stacks/typescript/files/.oxfmtrc.json.tmpl"
             )
-            self.assertEqual(manifest["files"]["LICENSE"]["source"], "packs/licenses/LICENSE.tmpl")
+            assert manifest["files"]["LICENSE"]["source"] == "packs/licenses/LICENSE.tmpl"
 
             config = devbase.load_config(project / ".devbase/config.toml")
             commands = {
@@ -948,12 +782,12 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
                 "dev:check-ci-zizmor",
                 "dev:check-core-license-policy",
             ):
-                self.assertIn(task_name, commands)
+                assert task_name in commands
             hooks = (project / ".pre-commit-config.yaml").read_text()
-            self.assertIn("id: oxlint", hooks)
-            self.assertIn("entry: oxlint", hooks)
+            assert "id: oxlint" in hooks
+            assert "entry: oxlint" in hooks
             for absent_hook in ("id: vitest", "id: tsc", "id: oxfmt"):
-                self.assertNotIn(absent_hook, hooks)
+                assert absent_hook not in hooks
 
             for relative in (
                 ".devbase/config.toml",
@@ -965,45 +799,41 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
                 "AGENTS.md",
             ):
                 lowered = (project / relative).read_text(encoding="utf-8").lower()
-                self.assertNotIn("core.secrets", lowered, relative)
-                self.assertNotIn("core.vulnerabilities", lowered, relative)
+                assert "core.secrets" not in lowered, relative
+                assert "core.vulnerabilities" not in lowered, relative
 
             after_sync = snapshot_tree(project)
             repeat_sync = self.run_devbase(project, "sync")
-            self.assertEqual(repeat_sync.returncode, 0, combined(repeat_sync))
-            self.assertEqual(repeat_sync.stdout.strip(), "No changes")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert repeat_sync.returncode == 0, combined(repeat_sync)
+            assert repeat_sync.stdout.strip() == "No changes"
+            assert snapshot_tree(project) == after_sync
 
             check = self.run_devbase(project, "check")
-            self.assertEqual(check.returncode, 0, combined(check))
-            self.assertIn("OK", check.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert check.returncode == 0, combined(check)
+            assert "OK" in check.stdout
+            assert snapshot_tree(project) == after_sync
 
             dry_run = self.run_devbase(project, "sync", "--dry-run")
-            self.assertEqual(dry_run.returncode, 0, combined(dry_run))
-            self.assertEqual(dry_run.stdout.strip(), "No changes")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert dry_run.returncode == 0, combined(dry_run)
+            assert dry_run.stdout.strip() == "No changes"
+            assert snapshot_tree(project) == after_sync
 
             pinned = self.run_devbase(project, "sync", "--devbase", str(REPO))
-            self.assertEqual(pinned.returncode, 0, combined(pinned))
-            self.assertEqual(pinned.stdout.strip(), "No changes")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert pinned.returncode == 0, combined(pinned)
+            assert pinned.stdout.strip() == "No changes"
+            assert snapshot_tree(project) == after_sync
 
             gates = self.run_devbase(project, "gates")
-            self.assertEqual(gates.returncode, 0, combined(gates))
-            self.assertEqual(gates.stdout.strip(), "ok")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert gates.returncode == 0, combined(gates)
+            assert gates.stdout.strip() == "ok"
+            assert snapshot_tree(project) == after_sync
 
             for path in sorted(project.rglob("*")):
                 if not path.is_file():
                     continue
                 text = path.read_text(encoding="utf-8", errors="ignore")
-                assert_no_secrets(self, path, text)
+                assert_no_secrets(path, text)
 
 
 def expected_managed_files() -> set[str]:
     return set(EXPECTED_MANAGED_FILES) | {".devbase/manifest.json"}
-
-
-if __name__ == "__main__":
-    unittest.main()

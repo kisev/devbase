@@ -230,7 +230,7 @@ docs tests.
 
 ### Requirement: Offline tests and baseline evidence prove the docs-site template
 
-`tests/test_bootstrap_docs_site.py` MUST use only the Python standard library to render the template offline and assert
+`tests/test_bootstrap_docs_site.py` MUST use pytest to check offline standard-library rendering and assert
 contracts without `npm install`/`npm ci`, network requests, Pages deployment or secrets. Tests MUST enforce the
 120-character non-JSON template line limit, double-quoted copyright rendering with an apostrophe holder, the fresh-render
 quick-start source-sync/check/gates flow, and no hard-coded exact `npm audit` counts. Both baselines MUST record executed
@@ -238,7 +238,7 @@ evidence.
 
 #### Scenario: Offline test suite covers every template contract
 
-- **WHEN** `python3 -m unittest tests.test_bootstrap_docs_site -v` runs with network blocked
+- **WHEN** `uv run --locked --offline pytest tests/test_bootstrap_docs_site.py` runs with network blocked
 - **THEN** all tests pass without `npm install`, third-party downloads or secrets, covering pins, bilingual pages,
   config including `O'Reilly` double-quoted copyright, 120-character non-JSON template lines, caller/guidance and
   softened advisory wording, README fresh-render quick-start source-sync/check/gates flow, optional `llms` fixture

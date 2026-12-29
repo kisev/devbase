@@ -12,9 +12,9 @@ tasks:
       - task: dev:setup
 
   test:
-    desc: Run DevBase unit tests
+    desc: Run the DevBase pytest suite
     cmds:
-      - python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - uv run --locked --offline pytest
 
   openspec-validate:
     desc: Validate OpenSpec specs and changes

@@ -166,19 +166,20 @@ sync может удалить ранее управляемый `.editorconfig`
 | `python.uv` | `uv-lock` | `uv lock --check` | `fast`, `full` | `python.uv` на `pyproject.toml`/`uv.lock` |
 | `python.pytest` | `pytest` | `uv run pytest` | `pre-push`, `full` | нет |
 
-Предпочтительный стек: используйте `uv` для окружений, lockfile и запуска команд (`uv sync`, `uv lock --check`,
-`uv run`), `ruff` для lint и форматирования, `ty` для проверки типов и `pytest`, когда проект добавляет тесты.
-Стартовые проекты остаются только на стандартной библиотеке (`argparse`/`unittest`) без сторонних runtime-зависимостей;
-подключайте `python.pytest`, только когда тестам нужен pytest. `python.uv` закрепляет `uv = "0.14.0"` (backend mise
-registry, Apache-2.0 OR MIT), а `python.pytest` — `"pipx:pytest" = "9.2.0"` (backend pipx, MIT). `pytest` не входит в
-`fast` и commit-хуки.
+Используйте `uv` для окружений, фиксации версий и запуска команд (`uv sync`, `uv lock --check`, `uv run`),
+`ruff` для линтинга и форматирования, `ty` для проверки типов и `pytest` для тестов. Шаблон Python включает
+`python.pytest`. В DevBase и шаблоне команда `uv sync --locked` устанавливает pytest 9.2.0 и pytest-xdist 3.9.0
+из `uv.lock` только для разработки. CLI на `argparse` использует стандартную библиотеку. Для параллельного запуска
+выполните `task test`, для последовательной отладки — `uv run --locked --offline pytest -n 0`.
+В `fast` и хуках коммита тесты не запускаются.
+
+Mise поставляет `uv = "0.14.0"` (Apache-2.0 OR MIT). Отдельная версия `"pipx:pytest" = "9.2.0"` (MIT)
+остаётся доступна другим проектам. Выбор компонента `python.pytest` сохраняет настройки pytest проекта.
 
 Отклонённые альтернативы с большим разрастанием инструментов: не добавляйте второй менеджер окружений или lockfile
 (`Poetry`, Conda или `pip-tools`) вдобавок к `uv`, второй набор lint/format (`Black`, `isort`, `Flake8` или `Pylint`)
-вдобавок к `ruff`, другую проверку типов (например `mypy` или `pyright`) вдобавок к `ty` либо второй test runner или
-параллельный тестовый стек вдобавок к `pytest`. Держите один инструмент на роль: предпочитайте
-`uv`/`ruff`/`ty`/`pytest`, когда они выбраны, и избегайте сторонних runtime-зависимостей для стартовых проектов на
-стандартной библиотеке (`argparse`/`unittest`).
+вдобавок к `ruff`, другую проверку типов (например `mypy` или `pyright`) вдобавок к `ty` либо второй test runner
+вдобавок к `pytest`. Предпочитайте `uv`/`ruff`/`ty`/`pytest` и избегайте сторонних runtime-зависимостей для CLI.
 
 ## TypeScript: один стек Oxc, tsc и Vitest на Node LTS/npm
 
@@ -267,8 +268,8 @@ Toolchain Go закреплён как `go = "1.27.5"` (mise registry, BSD-3-Cla
 
 ## Пины, лицензии, чистая установка и офлайн-проверка
 
-Каждый новый или сохранённый пин инструмента явно задан в `core/tools.toml` и зеркалирован в `mise.toml` с backend и
-permissive/allow-tier лицензией: `uv` (mise registry, Apache-2.0 OR MIT), `pipx:pytest` (pipx, MIT), `node` (mise
+Каталог `core/tools.toml` содержит инструменты для `mise.toml`. Проверяйте способ установки и
+лицензию permissive/allow-tier: `uv` (mise registry, Apache-2.0 OR MIT), `pipx:pytest` (pipx, MIT), `node` (mise
 registry, MIT), `npm:oxlint` (npm, MIT), `npm:oxfmt` (npm, MIT), `npm:typescript` (npm, Apache-2.0), `npm:vitest` (npm,
 MIT), `cargo-nextest` (mise registry, MIT OR Apache-2.0), `cargo-deny` (mise registry, MIT OR Apache-2.0), `go` (mise
 registry, BSD-3-Clause), `staticcheck` (mise registry, MIT) и `go:golang.org/x/vuln/cmd/govulncheck` (backend go,

@@ -1,8 +1,8 @@
 {
-  "base_fingerprint": "25f64a77a4111be2bb39b3729a92aff860018b393922db930a96c958800ed60d",
-  "base_revision": "d3f3c86ab33151b354a9196b059d936d89efc7a9f466799ca05d175b7ff45e85",
+  "base_fingerprint": "224eafc58f6f6c16cbaadfa0ca59e110412311778edfd44dc7853b2bd1079dba",
+  "base_revision": "373ac184c282c064805de3d98731db5a39f8f74b12b1c0a7c6b6d90d5f07b457",
   "base_source": {
-    "commit": "d3f3c86ab33151b354a9196b059d936d89efc7a9f466799ca05d175b7ff45e85",
+    "commit": "373ac184c282c064805de3d98731db5a39f8f74b12b1c0a7c6b6d90d5f07b457",
     "url": "https://github.com/kisev/devbase.git"
   },
   "check_keys": [
@@ -48,7 +48,7 @@
     },
     ".github/actions/devbase-setup/action.yml": {
       "profile": "ci",
-      "sha256": "c7721a01e01afcd1e413213f6049c68727d2edd003a919d40aee28f61df7e834",
+      "sha256": "c1a8ad87376a55e88a739f826e57f695fc5a41ef852085f951590dc4c6a434d5",
       "source": "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl",
       "tool": "github-actions"
     },
@@ -60,19 +60,19 @@
     },
     ".github/workflows/devbase-fast.yml": {
       "profile": "ci",
-      "sha256": "b290108dc8c2b531cfbf69f5b0d95a5a5f96f2a61be05c6131252901252af4d4",
+      "sha256": "585c0c327f33687b726b5de4b022053eb1ba9867d3cd875e0e1b28246d821442",
       "source": "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-full.yml": {
       "profile": "ci",
-      "sha256": "9ed4e530efdb0b7355234308f7bfcdf785b09147b4476cffb15b8cf90e2ae86a",
+      "sha256": "ea5b53a4a3c9dca67b9c8b1a538fb91a3db4d42b6cb4e5f601bab738b3974450",
       "source": "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl",
       "tool": "github-actions"
     },
     ".github/workflows/devbase-pre-push.yml": {
       "profile": "ci",
-      "sha256": "96f273242e85f36a8bb7f633c8891f83c61b041017a7d2b98be2a330d7ddc259",
+      "sha256": "60b93aac5d3c60bf078ef4c5ae1027316422396e6f14123b08e7be4b8afd2210",
       "source": "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl",
       "tool": "github-actions"
     },
@@ -126,6 +126,6 @@
     }
   },
   "profiles": ["core", "ci"],
-  "runtime_sha256": "9ee718ce4b0b2cecbdebbca809aed8f68d69611a0d85fe38962c46c3ce54eb9f",
+  "runtime_sha256": "f6328aa26029ab420f50367bda4717a501fb40bbb971531bf116979f228c37da",
   "schema_version": 3
 }

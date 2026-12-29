@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Setup DevBase
         uses: $/.github/actions/devbase-setup
+        with:
+          prepare-tests: "true"
       - name: Run pre-push gate
         shell: bash
         run: |

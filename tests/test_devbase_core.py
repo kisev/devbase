@@ -9,14 +9,16 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 from typing import TypedDict
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "devbase.py"
@@ -404,11 +406,10 @@ CHECK_FIXTURES = {
 }
 
 
-class DevbaseCoreTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-core-test-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name)
+class TestDevbaseCore:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.base = tmp_path
 
     # -- fixture helpers -------------------------------------------------
 
@@ -437,7 +438,7 @@ class DevbaseCoreTests(unittest.TestCase):
         source = DEVBASE.resolve_source(project, config, None)
         checks = DEVBASE.load_profile_checks(source, None, config)
         manifest = json.loads((project / DEVBASE.MANIFEST_REL).read_bytes())
-        self.assertEqual(manifest["check_keys"], [check.key for check in checks])
+        assert manifest["check_keys"] == [check.key for check in checks]
         return {check.task_name: check.command for check in checks}
 
     def hooks(self, project: Path) -> str:
@@ -575,7 +576,7 @@ class DevbaseCoreTests(unittest.TestCase):
         project = self.make_project(self.make_config(source, profiles=["docs", "python"]))
 
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         for expected in (
             ".editorconfig",
@@ -586,7 +587,7 @@ class DevbaseCoreTests(unittest.TestCase):
             "ruff.toml",
             "ty.toml",
         ):
-            self.assertTrue((project / expected).is_file(), expected)
+            assert (project / expected).is_file(), expected
         for absent in (
             ".shellcheckrc",
             "rustfmt.toml",
@@ -595,31 +596,29 @@ class DevbaseCoreTests(unittest.TestCase):
             ".oxfmtrc.json",
             "mypy.ini",
         ):
-            self.assertFalse((project / absent).exists(), absent)
+            assert not (project / absent).exists(), absent
 
         ty_config = tomllib.loads((project / "ty.toml").read_text(encoding="utf-8"))
-        self.assertEqual(ty_config["python-version"], "3.12")
-        self.assertEqual(ty_config["exclude"], [".devbase"])
+        assert ty_config["python-version"] == "3.12"
+        assert ty_config["exclude"] == [".devbase"]
         commands = self.selected_commands(project)
-        self.assertIn("dev:check-python-ty", commands)
-        self.assertNotIn("dev:check-python-mypy", commands)
+        assert "dev:check-python-ty" in commands
+        assert "dev:check-python-mypy" not in commands
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["profiles"], ["core", "docs", "python"])
-        self.assertIn("python.ty", manifest["components"])
-        self.assertNotIn("python.mypy", manifest["components"])
-        self.assertNotIn(".shellcheckrc", manifest["files"])
-        self.assertNotIn("rustfmt.toml", manifest["files"])
-        self.assertNotIn(".oxlintrc.json", manifest["files"])
-        self.assertFalse((project / ".devbase/devbase.py").exists())
+        assert manifest["profiles"] == ["core", "docs", "python"]
+        assert "python.ty" in manifest["components"]
+        assert "python.mypy" not in manifest["components"]
+        assert ".shellcheckrc" not in manifest["files"]
+        assert "rustfmt.toml" not in manifest["files"]
+        assert ".oxlintrc.json" not in manifest["files"]
+        assert not (project / ".devbase/devbase.py").exists()
         hook_text = self.hooks(project)
-        self.assertIn("- id: ryl-check", hook_text)
-        self.assertIn("- id: ruff-check", hook_text)
-        self.assertNotIn("shellcheck", hook_text)
-        self.assertEqual(
-            commands["dev:check-docs-mdformat"], "mdformat --check --exclude 'skills/**' ."
-        )
-        self.assertIn("exclude: '^skills/'", hook_text)
+        assert "- id: ryl-check" in hook_text
+        assert "- id: ruff-check" in hook_text
+        assert "shellcheck" not in hook_text
+        assert commands["dev:check-docs-mdformat"] == "mdformat --check --exclude 'skills/**' ."
+        assert "exclude: '^skills/'" in hook_text
 
     def test_security_profile_is_opt_in_and_core_only_is_free_of_security(self) -> None:
         source = self.make_source()
@@ -627,49 +626,49 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core"]), name="core-only"
         )
         proc = self.run_cli("sync", project=core_project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         manifest = json.loads((core_project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["profiles"], ["core"])
+        assert manifest["profiles"] == ["core"]
         for component in ("security.secrets", "security.vulnerabilities"):
-            self.assertNotIn(component, manifest["components"])
+            assert component not in manifest["components"]
         commands = self.selected_commands(core_project)
-        self.assertFalse(any(name.startswith("dev:check-security-") for name in commands))
+        assert not any(name.startswith("dev:check-security-") for name in commands)
         mapping = self.check_mapping(source, ["core"])
         for key in ("security.secrets", "security.vulnerabilities"):
-            self.assertNotIn(key, mapping)
+            assert key not in mapping
 
         security_project = self.make_project(
             self.make_config(source, profiles=["core", "security"]), name="security-preset"
         )
         proc = self.run_cli("sync", project=security_project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         manifest = json.loads(
             (security_project / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(manifest["profiles"], ["core", "security"])
-        self.assertIn("security.secrets", manifest["components"])
-        self.assertIn("security.vulnerabilities", manifest["components"])
+        assert manifest["profiles"] == ["core", "security"]
+        assert "security.secrets" in manifest["components"]
+        assert "security.vulnerabilities" in manifest["components"]
         commands = self.selected_commands(security_project)
-        self.assertIn("dev:check-security-secrets", commands)
-        self.assertIn("dev:check-security-vulnerabilities", commands)
+        assert "dev:check-security-secrets" in commands
+        assert "dev:check-security-vulnerabilities" in commands
         mapping = self.check_mapping(source, ["core", "security"])
-        self.assertEqual(mapping["security.secrets"], "dev:check-security-secrets")
-        self.assertEqual(mapping["security.vulnerabilities"], "dev:check-security-vulnerabilities")
-        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
+        assert mapping["security.secrets"] == "dev:check-security-secrets"
+        assert mapping["security.vulnerabilities"] == "dev:check-security-vulnerabilities"
+        assert mapping["core.license-policy"] == "dev:check-core-license-policy"
 
-    def test_centralized_catalog_and_pack_artifacts(self) -> None:
+    def test_centralized_catalog_and_pack_artifacts(self, subtests) -> None:
         expected_profiles = FIXTURE_PROFILES
         expected_components = tuple(
             component
             for profile in expected_profiles
             for component in FIXTURE_PROFILE_COMPONENTS[profile]
         )
-        self.assertEqual(DEVBASE.PROFILES, expected_profiles)
-        self.assertEqual(DEVBASE.OPTIONAL_PROFILES, expected_profiles[1:])
-        self.assertEqual(DEVBASE.COMPONENTS, expected_components)
+        assert expected_profiles == DEVBASE.PROFILES
+        assert expected_profiles[1:] == DEVBASE.OPTIONAL_PROFILES
+        assert expected_components == DEVBASE.COMPONENTS
         for component in expected_components:
-            self.assertEqual(DEVBASE.COMPONENT_PROFILE[component], component.split(".", 1)[0])
-            self.assertIn(component, DEVBASE.COMPONENT_TOOLS)
+            assert DEVBASE.COMPONENT_PROFILE[component] == component.split(".", 1)[0]
+            assert component in DEVBASE.COMPONENT_TOOLS
         expected_component_tools = {
             "python.uv": ("uv",),
             "python.pytest": ("pytest",),
@@ -690,25 +689,23 @@ class DevbaseCoreTests(unittest.TestCase):
             "security.vulnerabilities": ("trivy",),
         }
         for component, tools in expected_component_tools.items():
-            with self.subTest(component=component):
-                self.assertEqual(DEVBASE.COMPONENT_TOOLS[component], tools)
-        self.assertFalse(hasattr(DEVBASE, "load_catalog"))
-        self.assertNotIn("core.secrets", DEVBASE.COMPONENTS)
-        self.assertNotIn("core.vulnerabilities", DEVBASE.COMPONENTS)
-        self.assertIn("security.secrets", DEVBASE.COMPONENTS)
-        self.assertIn("security.vulnerabilities", DEVBASE.COMPONENTS)
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["security.secrets"], ("gitleaks",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"], ("trivy",))
-        self.assertIn("gitleaks", DEVBASE.ALL_TOOLS)
-        self.assertIn("gitleaks", DEVBASE.REQUIRED_TOOLS)
+            with subtests.test(component=component):
+                assert DEVBASE.COMPONENT_TOOLS[component] == tools
+        assert not hasattr(DEVBASE, "load_catalog")
+        assert "core.secrets" not in DEVBASE.COMPONENTS
+        assert "core.vulnerabilities" not in DEVBASE.COMPONENTS
+        assert "security.secrets" in DEVBASE.COMPONENTS
+        assert "security.vulnerabilities" in DEVBASE.COMPONENTS
+        assert DEVBASE.COMPONENT_TOOLS["security.secrets"] == (("gitleaks",))
+        assert DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"] == (("trivy",))
+        assert "gitleaks" in DEVBASE.ALL_TOOLS
+        assert "gitleaks" in DEVBASE.REQUIRED_TOOLS
         security_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component.startswith("security.")
         ]
-        self.assertEqual(security_artifacts, [])
-        self.assertFalse((REPO_ROOT / "templates" / "hooks" / "security.secrets.yml").exists())
-        self.assertFalse(
-            (REPO_ROOT / "templates" / "hooks" / "security.vulnerabilities.yml").exists()
-        )
+        assert security_artifacts == []
+        assert not (REPO_ROOT / "templates" / "hooks" / "security.secrets.yml").exists()
+        assert not (REPO_ROOT / "templates" / "hooks" / "security.vulnerabilities.yml").exists()
         new_artifact_components = {
             "typescript.oxlint": (
                 "stacks/typescript/files/.oxlintrc.json.tmpl",
@@ -730,12 +727,12 @@ class DevbaseCoreTests(unittest.TestCase):
             artifacts = [
                 artifact for artifact in DEVBASE.CATALOG if artifact.component == component
             ]
-            self.assertEqual(len(artifacts), 1, component)
-            self.assertEqual(artifacts[0].profile, component.split(".", 1)[0])
-            self.assertEqual(artifacts[0].source, source)
-            self.assertEqual(artifacts[0].destination, destination)
-            self.assertEqual(artifacts[0].tool, tool)
-            self.assertFalse(artifacts[0].raw)
+            assert len(artifacts) == 1, component
+            assert artifacts[0].profile == component.split(".", 1)[0]
+            assert artifacts[0].source == source
+            assert artifacts[0].destination == destination
+            assert artifacts[0].tool == tool
+            assert not artifacts[0].raw
         artifact_components = {artifact.component for artifact in DEVBASE.CATALOG}
         for component in (
             "python.uv",
@@ -748,14 +745,13 @@ class DevbaseCoreTests(unittest.TestCase):
             "go.staticcheck",
             "go.govulncheck",
         ):
-            self.assertNotIn(component, artifact_components)
+            assert component not in artifact_components
         ci_github_artifacts = {
             (artifact.source, artifact.destination, artifact.tool, artifact.raw)
             for artifact in DEVBASE.CATALOG
             if artifact.component == "ci.github"
         }
-        self.assertEqual(
-            ci_github_artifacts,
+        assert ci_github_artifacts == (
             {
                 (
                     "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl",
@@ -793,46 +789,45 @@ class DevbaseCoreTests(unittest.TestCase):
                     "github-actions",
                     False,
                 ),
-            },
+            }
         )
         license_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "core.license"
         ]
-        self.assertEqual(len(license_artifacts), 1)
-        self.assertEqual(license_artifacts[0].source, "packs/licenses/LICENSE.tmpl")
-        self.assertEqual(license_artifacts[0].destination, "LICENSE")
-        self.assertFalse(license_artifacts[0].raw)
+        assert len(license_artifacts) == 1
+        assert license_artifacts[0].source == "packs/licenses/LICENSE.tmpl"
+        assert license_artifacts[0].destination == "LICENSE"
+        assert not license_artifacts[0].raw
         policy_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "core.license-policy"
         ]
-        self.assertEqual(policy_artifacts, [])
-        self.assertEqual(
-            DEVBASE.LICENSE_INPUTS,
-            ("packs/licenses/license_policy.py", "packs/licenses/matrixseqexpl.json.gz"),
+        assert policy_artifacts == []
+        assert DEVBASE.LICENSE_INPUTS == (
+            ("packs/licenses/license_policy.py", "packs/licenses/matrixseqexpl.json.gz")
         )
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
-        self.assertIn("trivy", DEVBASE.ALL_TOOLS)
-        self.assertTrue(DEVBASE.REQUIRED_TOOLS)
-        self.assertEqual(DEVBASE.OPTIONAL_TOOLS, frozenset())
-        self.assertFalse((REPO_ROOT / "core" / "license-policy.toml").exists())
-        self.assertFalse((REPO_ROOT / "stacks" / "core" / "files" / "LICENSE.tmpl").exists())
-        self.assertFalse((REPO_ROOT / "templates" / "hooks" / "core.license-policy.yml").exists())
+        assert DEVBASE.COMPONENT_TOOLS["core.license-policy"] == (("devbase-script",))
+        assert "trivy" in DEVBASE.ALL_TOOLS
+        assert DEVBASE.REQUIRED_TOOLS
+        assert frozenset() == DEVBASE.OPTIONAL_TOOLS
+        assert not (REPO_ROOT / "core" / "license-policy.toml").exists()
+        assert not (REPO_ROOT / "stacks" / "core" / "files" / "LICENSE.tmpl").exists()
+        assert not (REPO_ROOT / "templates" / "hooks" / "core.license-policy.yml").exists()
 
     def test_unknown_profile_is_rejected_before_any_write(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "bogus"]))
 
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("bogus", self.combined(proc))
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertFalse((project / ".devbase/devbase.py").exists())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
-        self.assertFalse((project / ".devbase/taskfile.yml").exists())
+        assert proc.returncode != 0
+        assert "bogus" in self.combined(proc)
+        assert not (project / ".editorconfig").exists()
+        assert not (project / ".devbase/devbase.py").exists()
+        assert not (project / ".devbase/manifest.json").exists()
+        assert not (project / ".devbase/taskfile.yml").exists()
 
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("bogus", self.combined(check))
+        assert check.returncode != 0
+        assert "bogus" in self.combined(check)
 
     def test_config_round_trip_and_path_exclusions_rendered(self) -> None:
         source = self.make_source()
@@ -852,33 +847,33 @@ class DevbaseCoreTests(unittest.TestCase):
             exclude_components=["shell.shfmt"],
         )
         text = DEVBASE.dump_config(cfg)
-        self.assertEqual(text, DEVBASE.dump_config(cfg))
-        self.assertIn('components = ["node.oxfmt"]', text)
-        self.assertIn('exclude_components = ["shell.shfmt"]', text)
+        assert text == DEVBASE.dump_config(cfg)
+        assert 'components = ["node.oxfmt"]' in text
+        assert 'exclude_components = ["shell.shfmt"]' in text
         config_path = self.base / "roundtrip-config.toml"
         config_path.write_text(text, encoding="utf-8")
         loaded = DEVBASE.load_config(config_path)
-        self.assertEqual(loaded, cfg)
-        self.assertEqual(DEVBASE.dump_config(loaded), text)
+        assert loaded == cfg
+        assert DEVBASE.dump_config(loaded) == text
         DEVBASE.validate_config(loaded)
 
         project = self.make_project(cfg)
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         ryl = tomllib.loads((project / ".ryl.toml").read_text(encoding="utf-8"))
-        self.assertEqual(ryl["exclude"], ["global/", "vendor/"])
+        assert ryl["exclude"] == ["global/", "vendor/"]
         markdownlint = json.loads(
             (project / ".markdownlint-cli2.jsonc").read_text(encoding="utf-8")
         )
-        self.assertEqual(markdownlint["ignore"], ["global/", "dist/"])
+        assert markdownlint["ignore"] == ["global/", "dist/"]
         tombi = tomllib.loads((project / "tombi.toml").read_text(encoding="utf-8"))
-        self.assertEqual(tombi["exclude"], ["global/", "build/"])
+        assert tombi["exclude"] == ["global/", "build/"]
         ruff = tomllib.loads((project / "ruff.toml").read_text(encoding="utf-8"))
-        self.assertEqual(ruff["exclude"], ["global/", "vendor/"])
+        assert ruff["exclude"] == ["global/", "vendor/"]
         ty = tomllib.loads((project / "ty.toml").read_text(encoding="utf-8"))
-        self.assertEqual(ty["exclude"], [".devbase", "global/", "vendor/"])
-        self.assertTrue((project / ".oxfmtrc.json").is_file())
+        assert ty["exclude"] == [".devbase", "global/", "vendor/"]
+        assert (project / ".oxfmtrc.json").is_file()
 
     def test_required_tool_exclusion_is_rejected(self) -> None:
         source = self.make_source()
@@ -886,15 +881,15 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core", "python"], excluded_tools=["ruff"])
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("ruff", self.combined(proc))
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
-        self.assertFalse((project / "ty.toml").exists())
+        assert proc.returncode != 0
+        assert "ruff" in self.combined(proc)
+        assert not (project / ".editorconfig").exists()
+        assert not (project / ".devbase/manifest.json").exists()
+        assert not (project / "ty.toml").exists()
 
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("ruff", self.combined(check))
+        assert check.returncode != 0
+        assert "ruff" in self.combined(check)
 
     def test_required_oxfmt_exclusion_is_rejected(self) -> None:
         source = self.make_source()
@@ -902,20 +897,20 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core", "node"], excluded_tools=["oxfmt"])
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("oxfmt", self.combined(proc))
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertFalse((project / ".oxlintrc.json").exists())
-        self.assertFalse((project / ".oxfmtrc.json").exists())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
+        assert proc.returncode != 0
+        assert "oxfmt" in self.combined(proc)
+        assert not (project / ".editorconfig").exists()
+        assert not (project / ".oxlintrc.json").exists()
+        assert not (project / ".oxfmtrc.json").exists()
+        assert not (project / ".devbase/manifest.json").exists()
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("oxfmt", self.combined(check))
+        assert check.returncode != 0
+        assert "oxfmt" in self.combined(check)
 
     # -- license component tests ----------------------------------------
 
     def test_new_config_omits_retired_license_settings(self) -> None:
-        self.assertNotIn("[license.policy]", DEVBASE._default_config_text(self.base))
+        assert "[license.policy]" not in DEVBASE._default_config_text(self.base)
 
     def test_generic_config_round_trip_and_config_placeholders(self) -> None:
         source = self.make_source()
@@ -941,51 +936,50 @@ class DevbaseCoreTests(unittest.TestCase):
             "items": [{"name": "one", "count": 1}, {"name": "two", "count": 2}],
         }
         text = DEVBASE.dump_config(cfg)
-        self.assertIn('copyright_holder = "Example Corp"', text)
-        self.assertIn("[[license.policy.exceptions]]", text)
-        self.assertIn("[[custom.items]]", text)
+        assert 'copyright_holder = "Example Corp"' in text
+        assert "[[license.policy.exceptions]]" in text
+        assert "[[custom.items]]" in text
         config_path = self.base / "generic-roundtrip.toml"
         config_path.write_text(text, encoding="utf-8")
         loaded = DEVBASE.load_config(config_path)
-        self.assertEqual(loaded, cfg)
-        self.assertEqual(DEVBASE.dump_config(loaded), text)
+        assert loaded == cfg
+        assert DEVBASE.dump_config(loaded) == text
         DEVBASE.validate_config(loaded)
 
         project = self.make_project(cfg, name="generic-config")
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         license_text = (project / "LICENSE").read_text(encoding="utf-8")
-        self.assertIn("MIT License", license_text)
-        self.assertIn("Copyright (c) 2026 Example Corp", license_text)
+        assert "MIT License" in license_text
+        assert "Copyright (c) 2026 Example Corp" in license_text
 
         missing_holder = self.make_config(source, profiles=["core"])
         del missing_holder["license"]["copyright_holder"]
         buggy_project = self.make_project(missing_holder, name="missing-holder")
         missing = self.run_cli("sync", project=buggy_project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("license.copyright_holder", self.combined(missing))
-        self.assertFalse((buggy_project / "LICENSE").exists())
-        self.assertFalse((buggy_project / ".editorconfig").exists())
-        self.assertFalse((buggy_project / ".devbase/manifest.json").exists())
+        assert missing.returncode != 0
+        assert "license.copyright_holder" in self.combined(missing)
+        assert not (buggy_project / "LICENSE").exists()
+        assert not (buggy_project / ".editorconfig").exists()
+        assert not (buggy_project / ".devbase/manifest.json").exists()
 
         excluded_cfg = self.make_config(source, profiles=["core"])
         del excluded_cfg["license"]
         excluded_cfg["devbase"]["exclude_components"] = ["core.license"]
         excluded = self.make_project(excluded_cfg, name="license-excluded-config")
         excluded_sync = self.run_cli("sync", project=excluded, source=source)
-        self.assertEqual(excluded_sync.returncode, 0, self.combined(excluded_sync))
-        self.assertFalse((excluded / "LICENSE").exists())
+        assert excluded_sync.returncode == 0, self.combined(excluded_sync)
+        assert not (excluded / "LICENSE").exists()
         manifest = json.loads((excluded / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertNotIn("core.license", manifest["components"])
-        self.assertIn("core.license-policy", manifest["components"])
+        assert "core.license" not in manifest["components"]
+        assert "core.license-policy" in manifest["components"]
 
         bad_year = self.make_config(source, profiles=["core"], copyright_year="26")
         bad_year_project = self.make_project(bad_year, name="generic-year")
         year_sync = self.run_cli("sync", project=bad_year_project, source=source)
-        self.assertEqual(year_sync.returncode, 0, self.combined(year_sync))
-        self.assertIn(
-            "Copyright (c) 26 DevBase Test",
-            (bad_year_project / "LICENSE").read_text(encoding="utf-8"),
+        assert year_sync.returncode == 0, self.combined(year_sync)
+        assert "Copyright (c) 26 DevBase Test" in (bad_year_project / "LICENSE").read_text(
+            encoding="utf-8"
         )
 
     def test_core_license_renders_updates_conflicts_and_can_be_excluded(self) -> None:
@@ -999,13 +993,13 @@ class DevbaseCoreTests(unittest.TestCase):
             )
         )
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         license_text = (project / "LICENSE").read_text(encoding="utf-8")
-        self.assertIn("MIT License", license_text)
-        self.assertIn("Copyright (c) 2025 Acme Inc", license_text)
+        assert "MIT License" in license_text
+        assert "Copyright (c) 2025 Acme Inc" in license_text
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertIn("LICENSE", manifest["files"])
-        self.assertEqual(manifest["files"]["LICENSE"]["tool"], "devbase-script")
+        assert "LICENSE" in manifest["files"]
+        assert manifest["files"]["LICENSE"]["tool"] == "devbase-script"
 
         self.write_config(
             project,
@@ -1017,12 +1011,9 @@ class DevbaseCoreTests(unittest.TestCase):
             ),
         )
         updated = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(updated.returncode, 0, self.combined(updated))
-        self.assertIn("UPDATE LICENSE", updated.stdout)
-        self.assertIn(
-            "Copyright (c) 2026 Acme Two",
-            (project / "LICENSE").read_text(encoding="utf-8"),
-        )
+        assert updated.returncode == 0, self.combined(updated)
+        assert "UPDATE LICENSE" in updated.stdout
+        assert "Copyright (c) 2026 Acme Two" in (project / "LICENSE").read_text(encoding="utf-8")
 
         (project / "LICENSE").write_text("LOCAL LICENSE EDIT\n", encoding="utf-8")
         self.write_config(
@@ -1035,62 +1026,53 @@ class DevbaseCoreTests(unittest.TestCase):
             ),
         )
         refused = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("CONFLICT LICENSE", self.combined(refused))
-        self.assertEqual((project / "LICENSE").read_text(encoding="utf-8"), "LOCAL LICENSE EDIT\n")
+        assert refused.returncode != 0
+        assert "CONFLICT LICENSE" in self.combined(refused)
+        assert (project / "LICENSE").read_text(encoding="utf-8") == "LOCAL LICENSE EDIT\n"
         resolved = self.run_cli("sync", "--resolve", "overwrite", project=project, source=source)
-        self.assertEqual(resolved.returncode, 0, self.combined(resolved))
-        self.assertIn(
-            "Copyright (c) 2026 Acme Three",
-            (project / "LICENSE").read_text(encoding="utf-8"),
-        )
+        assert resolved.returncode == 0, self.combined(resolved)
+        assert "Copyright (c) 2026 Acme Three" in (project / "LICENSE").read_text(encoding="utf-8")
 
         existing = self.make_project(self.make_config(source), name="existing-license")
         (existing / "LICENSE").write_text("CUSTOM PROJECT LICENSE\n", encoding="utf-8")
         conflict = self.run_cli("sync", project=existing, source=source)
-        self.assertNotEqual(conflict.returncode, 0)
-        self.assertIn("CONFLICT LICENSE", self.combined(conflict))
-        self.assertEqual(
-            (existing / "LICENSE").read_text(encoding="utf-8"),
-            "CUSTOM PROJECT LICENSE\n",
-        )
+        assert conflict.returncode != 0
+        assert "CONFLICT LICENSE" in self.combined(conflict)
+        assert (existing / "LICENSE").read_text(encoding="utf-8") == "CUSTOM PROJECT LICENSE\n"
         self.write_config(
             existing,
             self.make_config(source, profiles=["core"], exclude_components=["core.license"]),
         )
         kept = self.run_cli("sync", project=existing, source=source)
-        self.assertEqual(kept.returncode, 0, self.combined(kept))
-        self.assertEqual(
-            (existing / "LICENSE").read_text(encoding="utf-8"),
-            "CUSTOM PROJECT LICENSE\n",
-        )
+        assert kept.returncode == 0, self.combined(kept)
+        assert (existing / "LICENSE").read_text(encoding="utf-8") == "CUSTOM PROJECT LICENSE\n"
 
     def test_core_license_policy_task_gates_fingerprint_and_exclusion(self) -> None:
         source = self.make_source()
         config = self.make_config(source, profiles=["core"])
         project = self.make_project(config)
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         commands = self.selected_commands(project)
-        self.assertEqual(
-            commands["dev:check-core-license-policy"],
-            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+        assert (
+            commands["dev:check-core-license-policy"]
+            == 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
         )
         hook_text = self.hooks(project)
-        self.assertNotIn("license-policy", hook_text)
+        assert "license-policy" not in hook_text
         checks = {
             check.check_id: check for check in DEVBASE.load_profile_checks(source, ["core"], config)
         }
-        self.assertEqual(checks["license-policy"].tiers, ("pre-push", "full"))
-        self.assertEqual(checks["license-policy"].tool, "devbase-script")
+        assert checks["license-policy"].tiers == (("pre-push", "full"))
+        assert checks["license-policy"].tool == "devbase-script"
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertRegex(manifest["runtime_sha256"], r"^[a-f0-9]{64}$")
-        self.assertFalse((project / ".devbase/packs").exists())
+        assert re.search(r"^[a-f0-9]{64}$", manifest["runtime_sha256"]) is not None
+        assert not (project / ".devbase/packs").exists()
         inputs = DEVBASE.runtime_inputs(source, {}, manifest["components"])
-        self.assertTrue(set(DEVBASE.LICENSE_INPUTS).issubset(inputs))
+        assert set(DEVBASE.LICENSE_INPUTS).issubset(inputs)
         mapping = self.check_mapping(source, ["core"])
-        self.assertIn("core.license-policy", mapping)
-        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
+        assert "core.license-policy" in mapping
+        assert mapping["core.license-policy"] == "dev:check-core-license-policy"
 
         full = ["unit-test", *mapping.values()]
         prepush = ["unit-test", mapping["core.license-policy"]]
@@ -1103,7 +1085,7 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         gates = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
+        assert gates.returncode == 0, self.combined(gates)
         missing_mapping = {
             key: value for key, value in mapping.items() if key != "core.license-policy"
         }
@@ -1116,9 +1098,9 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=missing_mapping,
         )
         missing = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("core.license-policy", self.combined(missing))
-        self.assertIn("not mapped", self.combined(missing))
+        assert missing.returncode != 0
+        assert "core.license-policy" in self.combined(missing)
+        assert "not mapped" in self.combined(missing)
 
         bad_full = [task for task in full if task != mapping["core.license-policy"]]
         self.write_gates(
@@ -1130,26 +1112,24 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         not_full = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(not_full.returncode, 0)
-        self.assertIn("core.license-policy", self.combined(not_full))
-        self.assertIn("missing from full tier", self.combined(not_full))
+        assert not_full.returncode != 0
+        assert "core.license-policy" in self.combined(not_full)
+        assert "missing from full tier" in self.combined(not_full)
 
         manifest_path = project / ".devbase/manifest.json"
         old_fingerprint = json.loads(manifest_path.read_text(encoding="utf-8"))["base_fingerprint"]
         # A stale checkout may still contain the retired table. It is never executed or hashed.
-        self.assertNotIn("packs/licenses/license-policy.toml", inputs)
+        assert "packs/licenses/license-policy.toml" not in inputs
         (source / "packs/licenses/license-policy.toml").write_text("retired = true\n")
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
-        self.assertEqual(
-            json.loads(manifest_path.read_bytes())["base_fingerprint"], old_fingerprint
-        )
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
+        assert json.loads(manifest_path.read_bytes())["base_fingerprint"] == old_fingerprint
 
         snapshot = source / "packs/licenses/matrixseqexpl.json.gz"
         saved = snapshot.read_bytes()
         snapshot.write_bytes(saved + b"changed")
         stale = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(stale.returncode, 0)
-        self.assertIn("STALE_BASE", stale.stdout)
+        assert stale.returncode != 0
+        assert "STALE_BASE" in stale.stdout
         snapshot.write_bytes(saved)
 
         script_path = source / "packs/licenses/license_policy.py"
@@ -1158,13 +1138,13 @@ class DevbaseCoreTests(unittest.TestCase):
             encoding="utf-8",
         )
         stale_script = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(stale_script.returncode, 0)
-        self.assertIn("STALE_BASE", stale_script.stdout)
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert stale_script.returncode != 0
+        assert "STALE_BASE" in stale_script.stdout
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         newer_fingerprint = json.loads(manifest_path.read_text(encoding="utf-8"))[
             "base_fingerprint"
         ]
-        self.assertNotEqual(newer_fingerprint, old_fingerprint)
+        assert newer_fingerprint != old_fingerprint
 
         self.write_config(
             project,
@@ -1175,23 +1155,22 @@ class DevbaseCoreTests(unittest.TestCase):
             ),
         )
         excluded = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(excluded.returncode, 0, self.combined(excluded))
+        assert excluded.returncode == 0, self.combined(excluded)
         commands = self.selected_commands(project)
         hook_text = self.hooks(project)
-        self.assertNotIn("dev:check-core-license-policy", commands)
-        self.assertNotIn("license-policy", hook_text)
+        assert "dev:check-core-license-policy" not in commands
+        assert "license-policy" not in hook_text
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertNotIn("core.license-policy", manifest["components"])
-        self.assertNotIn(".devbase/packs/licenses/license_policy.py", manifest["files"])
-        self.assertNotIn(".devbase/packs/licenses/license-policy.toml", manifest["files"])
-        self.assertFalse((project / ".devbase/packs/licenses/license_policy.py").exists())
-        self.assertFalse((project / ".devbase/packs/licenses/license-policy.toml").exists())
-        self.assertNotIn(
-            "core.license-policy",
-            self.check_mapping(source, ["core"], exclude_components=["core.license-policy"]),
+        assert "core.license-policy" not in manifest["components"]
+        assert ".devbase/packs/licenses/license_policy.py" not in manifest["files"]
+        assert ".devbase/packs/licenses/license-policy.toml" not in manifest["files"]
+        assert not (project / ".devbase/packs/licenses/license_policy.py").exists()
+        assert not (project / ".devbase/packs/licenses/license-policy.toml").exists()
+        assert "core.license-policy" not in self.check_mapping(
+            source, ["core"], exclude_components=["core.license-policy"]
         )
         ok = self.run_cli("check", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
         required_tool = self.make_project(
             self.make_config(
@@ -1202,9 +1181,9 @@ class DevbaseCoreTests(unittest.TestCase):
             name="required-trivy",
         )
         rejected = self.run_cli("sync", project=required_tool, source=source)
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("trivy", self.combined(rejected))
-        self.assertFalse((required_tool / "LICENSE").exists())
+        assert rejected.returncode != 0
+        assert "trivy" in self.combined(rejected)
+        assert not (required_tool / "LICENSE").exists()
 
     # -- component model tests ------------------------------------------
 
@@ -1214,14 +1193,14 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core"], components=["docs.ryl"])
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         for expected in (
             ".editorconfig",
             "LICENSE",
             ".ryl.toml",
         ):
-            self.assertTrue((project / expected).is_file(), expected)
+            assert (project / expected).is_file(), expected
         for absent in (
             "tombi.toml",
             ".markdownlint-cli2.jsonc",
@@ -1234,25 +1213,24 @@ class DevbaseCoreTests(unittest.TestCase):
             ".oxlintrc.json",
             ".oxfmtrc.json",
         ):
-            self.assertFalse((project / absent).exists(), absent)
+            assert not (project / absent).exists(), absent
 
         commands = self.selected_commands(project)
-        self.assertEqual(
-            [name for name in commands if not name.startswith("dev:check-core-")],
-            ["dev:check-docs-ryl-check", "dev:check-docs-ryl-format"],
-        )
-        self.assertIn("dev:check-core-core-sanity", commands)
+        assert [name for name in commands if not name.startswith("dev:check-core-")] == [
+            "dev:check-docs-ryl-check",
+            "dev:check-docs-ryl-format",
+        ]
+        assert "dev:check-core-core-sanity" in commands
 
         hook_text = self.hooks(project)
-        self.assertNotIn("license-policy", hook_text)
-        self.assertIn("- id: ryl-check", hook_text)
-        self.assertIn("- id: ryl-format", hook_text)
+        assert "license-policy" not in hook_text
+        assert "- id: ryl-check" in hook_text
+        assert "- id: ryl-format" in hook_text
         for unselected_hook in ("tombi", "markdownlint", "mdformat", "ruff", "oxlint"):
-            self.assertNotIn(unselected_hook, hook_text)
+            assert unselected_hook not in hook_text
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest["components"],
+        assert manifest["components"] == (
             [
                 "core.sync",
                 "core.taskfile",
@@ -1261,21 +1239,20 @@ class DevbaseCoreTests(unittest.TestCase):
                 "core.license",
                 "core.license-policy",
                 "docs.ryl",
-            ],
+            ]
         )
-        self.assertEqual(manifest["profiles"], ["core"])
-        self.assertEqual(
-            set(manifest["files"]),
+        assert manifest["profiles"] == ["core"]
+        assert set(manifest["files"]) == (
             {
                 ".editorconfig",
                 "LICENSE",
                 ".ryl.toml",
-            },
+            }
         )
         check = self.run_cli("check", project=project, source=source)
-        self.assertEqual(check.returncode, 0, self.combined(check))
+        assert check.returncode == 0, self.combined(check)
 
-    def test_profile_preset_is_equivalent_to_its_components(self) -> None:
+    def test_profile_preset_is_equivalent_to_its_components(self, subtests) -> None:
         source = self.make_source()
         preset_components = {
             "python": ("python.ruff", "python.ty", "python.uv", "python.pytest"),
@@ -1293,7 +1270,7 @@ class DevbaseCoreTests(unittest.TestCase):
         }
         excluded_paths = {".devbase/manifest.json", ".devbase/config.toml"}
         for profile, components in preset_components.items():
-            with self.subTest(profile=profile):
+            with subtests.test(profile=profile):
                 preset = self.make_project(
                     self.make_config(source, profiles=["core", profile]),
                     name=f"preset-{profile}",
@@ -1308,7 +1285,7 @@ class DevbaseCoreTests(unittest.TestCase):
                 )
                 for project in (preset, explicit):
                     proc = self.run_cli("sync", project=project, source=source)
-                    self.assertEqual(proc.returncode, 0, self.combined(proc))
+                    assert proc.returncode == 0, self.combined(proc)
 
                 preset_snapshot = {
                     key: value[1]
@@ -1320,7 +1297,7 @@ class DevbaseCoreTests(unittest.TestCase):
                     for key, value in self.snapshot(explicit).items()
                     if key not in excluded_paths
                 }
-                self.assertEqual(preset_snapshot, explicit_snapshot)
+                assert preset_snapshot == explicit_snapshot
 
                 preset_manifest = json.loads(
                     (preset / ".devbase/manifest.json").read_text(encoding="utf-8")
@@ -1328,15 +1305,11 @@ class DevbaseCoreTests(unittest.TestCase):
                 explicit_manifest = json.loads(
                     (explicit / ".devbase/manifest.json").read_text(encoding="utf-8")
                 )
-                self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-                self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-                self.assertEqual(
-                    preset_manifest["base_fingerprint"],
-                    explicit_manifest["base_fingerprint"],
-                )
-                self.assertEqual(
-                    self.check_mapping(source, ["core", profile]),
-                    self.check_mapping(source, ["core"], components=list(components)),
+                assert preset_manifest["components"] == explicit_manifest["components"]
+                assert preset_manifest["files"] == explicit_manifest["files"]
+                assert preset_manifest["base_fingerprint"] == explicit_manifest["base_fingerprint"]
+                assert self.check_mapping(source, ["core", profile]) == self.check_mapping(
+                    source, ["core"], components=list(components)
                 )
 
     def test_exclude_components_omits_tombi_and_keeps_other_docs(self) -> None:
@@ -1349,36 +1322,36 @@ class DevbaseCoreTests(unittest.TestCase):
             )
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         for present in (
             ".ryl.toml",
             ".markdownlint-cli2.jsonc",
             ".mdformat.toml",
         ):
-            self.assertTrue((project / present).is_file(), present)
-        self.assertFalse((project / "tombi.toml").exists())
+            assert (project / present).is_file(), present
+        assert not (project / "tombi.toml").exists()
 
         commands = self.selected_commands(project)
-        self.assertNotIn("dev:check-docs-tombi", commands)
+        assert "dev:check-docs-tombi" not in commands
         for selected_task in ("ryl-check", "ryl-format", "markdownlint", "mdformat"):
-            self.assertIn(f"dev:check-docs-{selected_task}", commands)
+            assert f"dev:check-docs-{selected_task}" in commands
 
         hook_text = self.hooks(project)
-        self.assertNotIn("tombi-lint", hook_text)
+        assert "tombi-lint" not in hook_text
         for selected_hook in ("ryl-check", "ryl-format", "markdownlint", "mdformat"):
-            self.assertIn(f"name: {selected_hook}", hook_text)
+            assert f"name: {selected_hook}" in hook_text
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertNotIn("docs.tombi", manifest["components"])
+        assert "docs.tombi" not in manifest["components"]
         for component in ("docs.ryl", "docs.markdownlint", "docs.mdformat"):
-            self.assertIn(component, manifest["components"])
-        self.assertNotIn("tombi.toml", manifest["files"])
+            assert component in manifest["components"]
+        assert "tombi.toml" not in manifest["files"]
 
-    def test_unknown_component_is_rejected_before_any_write(self) -> None:
+    def test_unknown_component_is_rejected_before_any_write(self, subtests) -> None:
         source = self.make_source()
         for field in ("components", "exclude_components"):
-            with self.subTest(field=field):
+            with subtests.test(field=field):
                 if field == "components":
                     config = self.make_config(source, profiles=["core"], components=["docs.bogus"])
                 else:
@@ -1387,19 +1360,19 @@ class DevbaseCoreTests(unittest.TestCase):
                     )
                 project = self.make_project(config, name=f"unknown-{field}")
                 proc = self.run_cli("sync", project=project, source=source)
-                self.assertNotEqual(proc.returncode, 0)
-                self.assertIn("docs.bogus", self.combined(proc))
-                self.assertFalse((project / ".editorconfig").exists())
-                self.assertFalse((project / ".devbase/devbase.py").exists())
-                self.assertFalse((project / ".devbase/manifest.json").exists())
+                assert proc.returncode != 0
+                assert "docs.bogus" in self.combined(proc)
+                assert not (project / ".editorconfig").exists()
+                assert not (project / ".devbase/devbase.py").exists()
+                assert not (project / ".devbase/manifest.json").exists()
                 check = self.run_cli("check", project=project, source=source)
-                self.assertNotEqual(check.returncode, 0)
-                self.assertIn("docs.bogus", self.combined(check))
+                assert check.returncode != 0
+                assert "docs.bogus" in self.combined(check)
 
-    def test_excluding_mandatory_components_is_rejected_before_any_write(self) -> None:
+    def test_excluding_mandatory_components_is_rejected_before_any_write(self, subtests) -> None:
         source = self.make_source()
         for component in ("core.sync", "core.taskfile"):
-            with self.subTest(component=component):
+            with subtests.test(component=component):
                 project = self.make_project(
                     self.make_config(
                         source,
@@ -1409,14 +1382,14 @@ class DevbaseCoreTests(unittest.TestCase):
                     name=f"mandatory-{component.replace('.', '-')}",
                 )
                 proc = self.run_cli("sync", project=project, source=source)
-                self.assertNotEqual(proc.returncode, 0)
-                self.assertIn(component, self.combined(proc))
-                self.assertFalse((project / ".editorconfig").exists())
-                self.assertFalse((project / ".devbase/devbase.py").exists())
-                self.assertFalse((project / ".devbase/manifest.json").exists())
+                assert proc.returncode != 0
+                assert component in self.combined(proc)
+                assert not (project / ".editorconfig").exists()
+                assert not (project / ".devbase/devbase.py").exists()
+                assert not (project / ".devbase/manifest.json").exists()
                 check = self.run_cli("check", project=project, source=source)
-                self.assertNotEqual(check.returncode, 0)
-                self.assertIn(component, self.combined(check))
+                assert check.returncode != 0
+                assert component in self.combined(check)
 
     def test_component_from_unselected_profile_can_be_added(self) -> None:
         source = self.make_source()
@@ -1424,20 +1397,19 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core"], components=["python.ruff"])
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertTrue((project / "ruff.toml").is_file())
-        self.assertFalse((project / "ty.toml").exists())
+        assert proc.returncode == 0, self.combined(proc)
+        assert (project / "ruff.toml").is_file()
+        assert not (project / "ty.toml").exists()
 
         commands = self.selected_commands(project)
-        self.assertIn("dev:check-python-ruff-check", commands)
-        self.assertIn("dev:check-python-ruff-format", commands)
-        self.assertNotIn("dev:check-python-ty", commands)
+        assert "dev:check-python-ruff-check" in commands
+        assert "dev:check-python-ruff-format" in commands
+        assert "dev:check-python-ty" not in commands
 
         hook_text = self.hooks(project)
-        self.assertIn("- id: ruff-check", hook_text)
+        assert "- id: ruff-check" in hook_text
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest["components"],
+        assert manifest["components"] == (
             [
                 "core.sync",
                 "core.taskfile",
@@ -1446,23 +1418,24 @@ class DevbaseCoreTests(unittest.TestCase):
                 "core.license",
                 "core.license-policy",
                 "python.ruff",
-            ],
+            ]
         )
-        self.assertEqual(manifest["profiles"], ["core"])
-        self.assertIn("ruff.toml", manifest["files"])
-        self.assertNotIn("ty.toml", manifest["files"])
+        assert manifest["profiles"] == ["core"]
+        assert "ruff.toml" in manifest["files"]
+        assert "ty.toml" not in manifest["files"]
 
     def test_hook_snippets_render_in_canonical_component_order(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         path = project / DEVBASE.HOOK_CONFIG
         actual = path.read_text()
-        self.assertEqual(actual, self.hooks(project))
-        self.assertEqual(
-            [line.strip()[6:] for line in actual.splitlines() if line.strip().startswith("- id: ")],
+        assert actual == self.hooks(project)
+        assert [
+            line.strip()[6:] for line in actual.splitlines() if line.strip().startswith("- id: ")
+        ] == (
             [
                 "secret-scan",
                 "whitespace",
@@ -1472,15 +1445,15 @@ class DevbaseCoreTests(unittest.TestCase):
                 "tombi-format",
                 "markdownlint",
                 "mdformat",
-            ],
+            ]
         )
         custom = actual + "# Project-owned hook configuration\n"
         path.write_text(custom)
         repeated = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(repeated.returncode, 0, self.combined(repeated))
-        self.assertEqual(path.read_text(), custom)
+        assert repeated.returncode == 0, self.combined(repeated)
+        assert path.read_text() == custom
 
-    def test_checks_component_field_is_validated(self) -> None:
+    def test_checks_component_field_is_validated(self, subtests) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
         checks_path = source / "stacks/docs/checks.toml"
@@ -1500,17 +1473,17 @@ class DevbaseCoreTests(unittest.TestCase):
             ("wrong-profile", 'component = "python.ruff"\n', "python.ruff"),
         )
         for name, component, expected_error in cases:
-            with self.subTest(case=name):
+            with subtests.test(case=name):
                 checks_path.write_text(base_entry.format(component=component), encoding="utf-8")
                 proc = self.run_cli("sync", project=project, source=source)
-                self.assertNotEqual(proc.returncode, 0)
-                self.assertIn(expected_error, self.combined(proc))
-                self.assertFalse((project / ".devbase/manifest.json").exists())
+                assert proc.returncode != 0
+                assert expected_error in self.combined(proc)
+                assert not (project / ".devbase/manifest.json").exists()
 
     def test_manifest_components_round_trip_and_legacy_missing_reported(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest_path = project / ".devbase/manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         expected_components = [
@@ -1525,33 +1498,29 @@ class DevbaseCoreTests(unittest.TestCase):
             "docs.markdownlint",
             "docs.mdformat",
         ]
-        self.assertEqual(manifest["components"], expected_components)
-        self.assertEqual(
-            DEVBASE.serialize_manifest(manifest), manifest_path.read_text(encoding="utf-8")
-        )
+        assert manifest["components"] == expected_components
+        assert DEVBASE.serialize_manifest(manifest) == manifest_path.read_text(encoding="utf-8")
 
         manifest.pop("components")
         manifest_path.write_text(DEVBASE.serialize_manifest(manifest), encoding="utf-8")
         loaded = DEVBASE.load_manifest(project)
-        self.assertIsNone(loaded.get("components"))
+        assert loaded.get("components") is None
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn(
-            "OUTDATED .devbase/manifest.json components recorded None current", check.stdout
-        )
-        self.assertIn(str(expected_components), check.stdout)
+        assert check.returncode != 0
+        assert "OUTDATED .devbase/manifest.json components recorded None current" in check.stdout
+        assert str(expected_components) in check.stdout
 
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         updated = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(updated["components"], expected_components)
+        assert updated["components"] == expected_components
         ok = self.run_cli("check", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
     def test_fingerprint_changes_when_selected_component_hook_or_checks_change(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest_path = project / ".devbase/manifest.json"
 
         def fingerprint() -> str:
@@ -1564,23 +1533,23 @@ class DevbaseCoreTests(unittest.TestCase):
         hook_path = source / "templates/hooks/docs.ryl.yml"
         hook_path.write_text(hook_path.read_text(encoding="utf-8") + "# hook change\n", "utf-8")
         stale_hook = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(stale_hook.returncode, 0)
-        self.assertIn("STALE_BASE", stale_hook.stdout)
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert stale_hook.returncode != 0
+        assert "STALE_BASE" in stale_hook.stdout
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         f1 = fingerprint()
-        self.assertNotEqual(f1, f0)
-        self.assertEqual(self.run_cli("check", project=project, source=source).returncode, 0)
+        assert f1 != f0
+        assert self.run_cli("check", project=project, source=source).returncode == 0
 
         checks_path = source / "stacks/docs/checks.toml"
         checks_path.write_text(
             checks_path.read_text(encoding="utf-8") + "# checks change\n", "utf-8"
         )
         stale_checks = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(stale_checks.returncode, 0)
-        self.assertIn("STALE_BASE", stale_checks.stdout)
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert stale_checks.returncode != 0
+        assert "STALE_BASE" in stale_checks.stdout
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         f2 = fingerprint()
-        self.assertNotEqual(f2, f1)
+        assert f2 != f1
 
         unselected_hook = source / "templates/hooks/python.ruff.yml"
         unselected_hook.write_text(
@@ -1591,9 +1560,9 @@ class DevbaseCoreTests(unittest.TestCase):
             unselected_checks.read_text(encoding="utf-8") + "# unselected checks change\n", "utf-8"
         )
         ok = self.run_cli("check", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
-        self.assertNotIn("STALE_BASE", ok.stdout)
-        self.assertEqual(fingerprint(), f2)
+        assert ok.returncode == 0, self.combined(ok)
+        assert "STALE_BASE" not in ok.stdout
+        assert fingerprint() == f2
 
     # -- render / manifest / sync tests ---------------------------------
 
@@ -1615,46 +1584,42 @@ class DevbaseCoreTests(unittest.TestCase):
 
         for project in (p1, p2):
             proc = self.run_cli("sync", project=project, source=source)
-            self.assertEqual(proc.returncode, 0, self.combined(proc))
+            assert proc.returncode == 0, self.combined(proc)
 
         snap1 = self.snapshot(p1)
         snap2 = self.snapshot(p2)
-        self.assertEqual(
-            {k: v[1] for k, v in snap1.items() if k != ".devbase/manifest.json"},
-            {k: v[1] for k, v in snap2.items() if k != ".devbase/manifest.json"},
-        )
+        assert {k: v[1] for k, v in snap1.items() if k != ".devbase/manifest.json"} == {
+            k: v[1] for k, v in snap2.items() if k != ".devbase/manifest.json"
+        }
         manifest_bytes = (p1 / ".devbase/manifest.json").read_bytes()
-        self.assertEqual(manifest_bytes, (p2 / ".devbase/manifest.json").read_bytes())
-        self.assertTrue(manifest_bytes.endswith(b"\n"))
+        assert manifest_bytes == (p2 / ".devbase/manifest.json").read_bytes()
+        assert manifest_bytes.endswith(b"\n")
         text = manifest_bytes.decode("utf-8")
         manifest = json.loads(text)
-        self.assertEqual(DEVBASE.serialize_manifest(manifest), text)
-        self.assertEqual(manifest["schema_version"], 3)
+        assert DEVBASE.serialize_manifest(manifest) == text
+        assert manifest["schema_version"] == 3
         source_commit = self._git(source, "rev-parse", "HEAD")
-        self.assertEqual(manifest["base_revision"], source_commit)
-        self.assertEqual(
-            manifest["base_source"],
-            {"url": DEVBASE.BASE_SOURCE_URL, "commit": source_commit},
-        )
-        self.assertEqual(len(manifest["base_fingerprint"]), 64)
+        assert manifest["base_revision"] == source_commit
+        assert manifest["base_source"] == {"url": DEVBASE.BASE_SOURCE_URL, "commit": source_commit}
+        assert len(manifest["base_fingerprint"]) == 64
         int(manifest["base_fingerprint"], 16)
-        self.assertEqual(manifest["profiles"], all_profiles)
+        assert manifest["profiles"] == all_profiles
         expected_components = [
             component
             for component in DEVBASE.COMPONENTS
             if DEVBASE.COMPONENT_PROFILE[component] in all_profiles
         ]
-        self.assertEqual(manifest["components"], expected_components)
+        assert manifest["components"] == expected_components
         for destination, entry in manifest["files"].items():
-            self.assertEqual(set(entry), {"source", "profile", "tool", "sha256"})
+            assert set(entry) == {"source", "profile", "tool", "sha256"}
             content = (p1 / destination).read_bytes()
-            self.assertEqual(entry["sha256"], hashlib.sha256(content).hexdigest())
+            assert entry["sha256"] == hashlib.sha256(content).hexdigest()
 
     def test_repeated_sync_is_a_noop_without_rewriting_files(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
         first = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(first.returncode, 0, self.combined(first))
+        assert first.returncode == 0, self.combined(first)
 
         managed = [
             ".editorconfig",
@@ -1671,11 +1636,11 @@ class DevbaseCoreTests(unittest.TestCase):
         contents_before = {rel: (project / rel).read_bytes() for rel in managed}
 
         second = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(second.returncode, 0, self.combined(second))
-        self.assertIn("no changes", second.stdout.lower())
+        assert second.returncode == 0, self.combined(second)
+        assert "no changes" in second.stdout.lower()
         for rel in managed:
-            self.assertEqual((project / rel).stat().st_mtime_ns, before[rel], rel)
-            self.assertEqual((project / rel).read_bytes(), contents_before[rel], rel)
+            assert (project / rel).stat().st_mtime_ns == before[rel], rel
+            assert (project / rel).read_bytes() == contents_before[rel], rel
 
     def test_dry_run_writes_nothing_for_create_update_and_remove(self) -> None:
         source = self.make_source()
@@ -1683,15 +1648,15 @@ class DevbaseCoreTests(unittest.TestCase):
         snapshot = self.snapshot(project)
 
         dry = self.run_cli("sync", "--dry-run", project=project, source=source)
-        self.assertEqual(dry.returncode, 0, self.combined(dry))
-        self.assertIn("CREATE .editorconfig", dry.stdout)
-        self.assertIn("CREATE .devbase/manifest.json", dry.stdout)
-        self.assertEqual(self.snapshot(project), snapshot)
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
+        assert dry.returncode == 0, self.combined(dry)
+        assert "CREATE .editorconfig" in dry.stdout
+        assert "CREATE .devbase/manifest.json" in dry.stdout
+        assert self.snapshot(project) == snapshot
+        assert not (project / ".editorconfig").exists()
+        assert not (project / ".devbase/manifest.json").exists()
 
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
 
         template = source / "packs/licenses/LICENSE.tmpl"
         template.write_text(template.read_text(encoding="utf-8") + "# v2\n", encoding="utf-8")
@@ -1699,17 +1664,17 @@ class DevbaseCoreTests(unittest.TestCase):
         before = self.snapshot(project)
 
         dry2 = self.run_cli("sync", "--dry-run", project=project, source=source)
-        self.assertEqual(dry2.returncode, 0, self.combined(dry2))
-        self.assertIn("UPDATE LICENSE", dry2.stdout)
-        self.assertIn("REMOVE .ryl.toml", dry2.stdout)
-        self.assertEqual(self.snapshot(project), before)
-        self.assertTrue((project / ".ryl.toml").exists())
-        self.assertNotIn("# v2", (project / "LICENSE").read_text(encoding="utf-8"))
+        assert dry2.returncode == 0, self.combined(dry2)
+        assert "UPDATE LICENSE" in dry2.stdout
+        assert "REMOVE .ryl.toml" in dry2.stdout
+        assert self.snapshot(project) == before
+        assert (project / ".ryl.toml").exists()
+        assert "# v2" not in (project / "LICENSE").read_text(encoding="utf-8")
 
     def test_local_edit_refusal_has_no_partial_writes_and_resolve_overwrites(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest_before = (project / ".devbase/manifest.json").read_bytes()
         license_before = (project / "LICENSE").read_bytes()
 
@@ -1720,69 +1685,69 @@ class DevbaseCoreTests(unittest.TestCase):
         template.write_text(template.read_text(encoding="utf-8") + "# v2\n", encoding="utf-8")
 
         refused = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(refused.returncode, 0)
+        assert refused.returncode != 0
         output = self.combined(refused)
-        self.assertIn("CONFLICT .editorconfig", output)
-        self.assertIn("CONFLICT .ryl.toml", output)
-        self.assertEqual((project / "LICENSE").read_bytes(), license_before)
-        self.assertFalse((project / "tombi.toml").exists())
-        self.assertEqual((project / ".editorconfig").read_text(encoding="utf-8"), "LOCAL EDIT\n")
-        self.assertEqual((project / ".ryl.toml").read_text(encoding="utf-8"), "LOCAL YAML EDIT\n")
-        self.assertEqual((project / ".devbase/manifest.json").read_bytes(), manifest_before)
+        assert "CONFLICT .editorconfig" in output
+        assert "CONFLICT .ryl.toml" in output
+        assert (project / "LICENSE").read_bytes() == license_before
+        assert not (project / "tombi.toml").exists()
+        assert (project / ".editorconfig").read_text(encoding="utf-8") == "LOCAL EDIT\n"
+        assert (project / ".ryl.toml").read_text(encoding="utf-8") == "LOCAL YAML EDIT\n"
+        assert (project / ".devbase/manifest.json").read_bytes() == manifest_before
 
         resolved = self.run_cli("sync", "--resolve", "overwrite", project=project, source=source)
-        self.assertEqual(resolved.returncode, 0, self.combined(resolved))
-        self.assertIn("root = true", (project / ".editorconfig").read_text(encoding="utf-8"))
-        self.assertIn("exclude = []", (project / ".ryl.toml").read_text(encoding="utf-8"))
-        self.assertTrue((project / "tombi.toml").is_file())
-        self.assertIn("# v2", (project / "LICENSE").read_text(encoding="utf-8"))
+        assert resolved.returncode == 0, self.combined(resolved)
+        assert "root = true" in (project / ".editorconfig").read_text(encoding="utf-8")
+        assert "exclude = []" in (project / ".ryl.toml").read_text(encoding="utf-8")
+        assert (project / "tombi.toml").is_file()
+        assert "# v2" in (project / "LICENSE").read_text(encoding="utf-8")
 
     def test_missing_managed_file_is_recreated(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         original = (project / ".editorconfig").read_bytes()
         (project / ".editorconfig").unlink()
 
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertEqual((project / ".editorconfig").read_bytes(), original)
-        self.assertIn("CREATE .editorconfig", proc.stdout)
+        assert proc.returncode == 0, self.combined(proc)
+        assert (project / ".editorconfig").read_bytes() == original
+        assert "CREATE .editorconfig" in proc.stdout
 
     def test_deselected_profile_removes_files_and_local_edit_blocks_removal(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
 
         self.write_config(project, self.make_config(source, profiles=["core"]))
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         for removed in (
             ".ryl.toml",
             "tombi.toml",
             ".markdownlint-cli2.jsonc",
             ".mdformat.toml",
         ):
-            self.assertFalse((project / removed).exists(), removed)
-            self.assertIn(f"REMOVE {removed}", proc.stdout)
+            assert not (project / removed).exists(), removed
+            assert f"REMOVE {removed}" in proc.stdout
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertNotIn(".ryl.toml", manifest["files"])
+        assert ".ryl.toml" not in manifest["files"]
 
         self.write_config(project, self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         (project / ".ryl.toml").write_text("LOCAL EDIT\n", encoding="utf-8")
         self.write_config(project, self.make_config(source, profiles=["core"]))
         manifest_before = (project / ".devbase/manifest.json").read_bytes()
 
         refused = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("CONFLICT .ryl.toml", self.combined(refused))
-        self.assertTrue((project / ".ryl.toml").exists())
-        self.assertEqual((project / ".devbase/manifest.json").read_bytes(), manifest_before)
+        assert refused.returncode != 0
+        assert "CONFLICT .ryl.toml" in self.combined(refused)
+        assert (project / ".ryl.toml").exists()
+        assert (project / ".devbase/manifest.json").read_bytes() == manifest_before
 
         resolved = self.run_cli("sync", "--resolve", "overwrite", project=project, source=source)
-        self.assertEqual(resolved.returncode, 0, self.combined(resolved))
-        self.assertFalse((project / ".ryl.toml").exists())
+        assert resolved.returncode == 0, self.combined(resolved)
+        assert not (project / ".ryl.toml").exists()
 
     def test_project_owned_files_are_preserved(self) -> None:
         source = self.make_source()
@@ -1805,60 +1770,59 @@ class DevbaseCoreTests(unittest.TestCase):
             path.write_text(content, encoding="utf-8")
 
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         for relative, content in owned.items():
-            self.assertEqual((project / relative).read_text(encoding="utf-8"), content, relative)
+            assert (project / relative).read_text(encoding="utf-8") == content, relative
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         for relative in owned:
-            self.assertNotIn(relative, manifest["files"])
+            assert relative not in manifest["files"]
 
     # -- drift checks ----------------------------------------------------
 
     def test_check_reports_missing_modified_outdated_and_undesired(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
 
         (project / ".editorconfig").unlink()
         missing = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("MISSING .editorconfig", missing.stdout)
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert missing.returncode != 0
+        assert "MISSING .editorconfig" in missing.stdout
+        assert not (project / ".editorconfig").exists()
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
 
         (project / ".ryl.toml").write_text("LOCAL\n", encoding="utf-8")
         modified = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(modified.returncode, 0)
-        self.assertIn("MODIFIED .ryl.toml", modified.stdout)
-        self.assertEqual((project / ".ryl.toml").read_text(encoding="utf-8"), "LOCAL\n")
-        self.assertEqual(
+        assert modified.returncode != 0
+        assert "MODIFIED .ryl.toml" in modified.stdout
+        assert (project / ".ryl.toml").read_text(encoding="utf-8") == "LOCAL\n"
+        assert (
             self.run_cli(
                 "sync", "--resolve", "overwrite", project=project, source=source
-            ).returncode,
-            0,
-        )
+            ).returncode
+        ) == 0
 
         source_tpl = source / "stacks/docs/files/.ryl.toml.tmpl"
         source_tpl.write_text(
             source_tpl.read_text(encoding="utf-8") + "# template v2\n", encoding="utf-8"
         )
         outdated = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(outdated.returncode, 0)
-        self.assertIn("OUTDATED .ryl.toml", outdated.stdout)
-        self.assertNotIn("# template v2", (project / ".ryl.toml").read_text(encoding="utf-8"))
+        assert outdated.returncode != 0
+        assert "OUTDATED .ryl.toml" in outdated.stdout
+        assert "# template v2" not in (project / ".ryl.toml").read_text(encoding="utf-8")
 
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         self.write_config(project, self.make_config(source, profiles=["core"]))
         undesired = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(undesired.returncode, 0)
-        self.assertIn("UNDESIRED .ryl.toml", undesired.stdout)
-        self.assertTrue((project / ".ryl.toml").exists())
+        assert undesired.returncode != 0
+        assert "UNDESIRED .ryl.toml" in undesired.stdout
+        assert (project / ".ryl.toml").exists()
 
     def test_content_fingerprint_survives_unchanged_self_source_commit(self) -> None:
         source = self.make_source(git=True)
         self.write_config(source, self.make_config(source, profiles=["core"]))
         first_sync = self.run_cli("sync", project=source, source=source)
-        self.assertEqual(first_sync.returncode, 0, self.combined(first_sync))
+        assert first_sync.returncode == 0, self.combined(first_sync)
         first_rev = self._git(source, "rev-parse", "HEAD")
         manifest_before = (source / ".devbase/manifest.json").read_bytes()
         old_manifest = json.loads(manifest_before)
@@ -1866,24 +1830,24 @@ class DevbaseCoreTests(unittest.TestCase):
         self._git(source, "add", "-A")
         self._git(source, "commit", "-m", "commit generated files")
         second_rev = self._git(source, "rev-parse", "HEAD")
-        self.assertNotEqual(first_rev, second_rev)
+        assert first_rev != second_rev
 
         check = self.run_cli("check", project=source, source=source)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertNotIn("STALE_BASE", check.stdout)
-        self.assertEqual((source / ".devbase/manifest.json").read_bytes(), manifest_before)
+        assert check.returncode == 0, self.combined(check)
+        assert "STALE_BASE" not in check.stdout
+        assert (source / ".devbase/manifest.json").read_bytes() == manifest_before
 
         sync = self.run_cli("sync", project=source, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("no changes", sync.stdout.lower())
-        self.assertEqual((source / ".devbase/manifest.json").read_bytes(), manifest_before)
-        self.assertEqual(old_manifest["base_revision"], first_rev)
-        self.assertNotEqual(old_manifest["base_revision"], second_rev)
+        assert sync.returncode == 0, self.combined(sync)
+        assert "no changes" in sync.stdout.lower()
+        assert (source / ".devbase/manifest.json").read_bytes() == manifest_before
+        assert old_manifest["base_revision"] == first_rev
+        assert old_manifest["base_revision"] != second_rev
 
     def test_dirty_template_changes_fingerprint_and_requires_explicit_sync(self) -> None:
         source = self.make_source(git=True)
         project = self.make_project(self.make_config(source, profiles=["core"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest_before = json.loads(
             (project / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
@@ -1895,35 +1859,34 @@ class DevbaseCoreTests(unittest.TestCase):
         )
 
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("STALE_BASE", check.stdout)
+        assert check.returncode != 0
+        assert "STALE_BASE" in check.stdout
         stale_line = next(
             line for line in check.stdout.splitlines() if line.startswith("STALE_BASE")
         )
-        self.assertIn(old_fingerprint, stale_line)
+        assert old_fingerprint in stale_line
         recorded, current = stale_line.split("recorded ", 1)[1].split(" current ", 1)
-        self.assertNotEqual(old_fingerprint, current)
-        self.assertRegex(recorded, r"^[0-9a-f]{64}$")
-        self.assertEqual(
-            manifest_before,
-            json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8")),
+        assert old_fingerprint != current
+        assert re.search(r"^[0-9a-f]{64}$", recorded) is not None
+        assert manifest_before == json.loads(
+            (project / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
 
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         manifest_after = json.loads(
             (project / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
-        self.assertNotEqual(manifest_after["base_fingerprint"], old_fingerprint)
-        self.assertEqual(manifest_after["base_fingerprint"], current)
-        self.assertIn("# dirty change", (project / ".editorconfig").read_text(encoding="utf-8"))
+        assert manifest_after["base_fingerprint"] != old_fingerprint
+        assert manifest_after["base_fingerprint"] == current
+        assert "# dirty change" in (project / ".editorconfig").read_text(encoding="utf-8")
         ok = self.run_cli("check", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
     def test_same_content_at_different_revisions_has_equal_fingerprint(self) -> None:
         source = self.make_source(git=True)
         project = self.make_project(self.make_config(source, profiles=["core"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         first_rev = self._git(source, "rev-parse", "HEAD")
         old_manifest = (project / ".devbase/manifest.json").read_bytes()
 
@@ -1931,21 +1894,21 @@ class DevbaseCoreTests(unittest.TestCase):
         self._git(source, "add", "-A")
         self._git(source, "commit", "-m", "advance source revision without changing base inputs")
         second_rev = self._git(source, "rev-parse", "HEAD")
-        self.assertNotEqual(first_rev, second_rev)
+        assert first_rev != second_rev
 
         check = self.run_cli("check", project=project, source=source)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertNotIn("STALE_BASE", check.stdout)
+        assert check.returncode == 0, self.combined(check)
+        assert "STALE_BASE" not in check.stdout
 
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("no changes", sync.stdout.lower())
-        self.assertEqual((project / ".devbase/manifest.json").read_bytes(), old_manifest)
+        assert sync.returncode == 0, self.combined(sync)
+        assert "no changes" in sync.stdout.lower()
+        assert (project / ".devbase/manifest.json").read_bytes() == old_manifest
 
     def test_legacy_v1_manifest_is_stale_and_sync_upgrades_to_v3(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest_path = project / ".devbase/manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["schema_version"] = 1
@@ -1953,28 +1916,26 @@ class DevbaseCoreTests(unittest.TestCase):
         manifest_path.write_text(DEVBASE.serialize_manifest(manifest), encoding="utf-8")
 
         loaded = DEVBASE.load_manifest(project)
-        self.assertEqual(loaded["schema_version"], 1)
+        assert loaded["schema_version"] == 1
         before = manifest_path.read_bytes()
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("STALE_BASE recorded None", check.stdout)
-        self.assertIn("OUTDATED .devbase/manifest.json", check.stdout)
-        self.assertEqual(manifest_path.read_bytes(), before)
+        assert check.returncode != 0
+        assert "STALE_BASE recorded None" in check.stdout
+        assert "OUTDATED .devbase/manifest.json" in check.stdout
+        assert manifest_path.read_bytes() == before
 
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         upgraded = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(upgraded["schema_version"], 3)
-        self.assertEqual(
-            upgraded["base_source"],
+        assert upgraded["schema_version"] == 3
+        assert upgraded["base_source"] == (
             {
                 "url": DEVBASE.BASE_SOURCE_URL,
                 "commit": self._git(source, "rev-parse", "HEAD"),
-            },
+            }
         )
-        self.assertEqual(len(upgraded["base_fingerprint"]), 64)
-        self.assertEqual(
-            upgraded["components"],
+        assert len(upgraded["base_fingerprint"]) == 64
+        assert upgraded["components"] == (
             [
                 "core.sync",
                 "core.taskfile",
@@ -1982,23 +1943,24 @@ class DevbaseCoreTests(unittest.TestCase):
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
-            ],
+            ]
         )
         ok = self.run_cli("check", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
     def test_sync_preserves_python_and_rust_check_order_and_commands(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python", "rust"]))
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         commands = self.selected_commands(project)
-        self.assertEqual(
+        assert (
             [
                 (name, command)
                 for name, command in commands.items()
                 if not name.startswith("dev:check-core-")
-            ],
+            ]
+        ) == (
             [
                 ("dev:check-python-ruff-check", "ruff check ."),
                 ("dev:check-python-ruff-format", "ruff format --check ."),
@@ -2012,45 +1974,39 @@ class DevbaseCoreTests(unittest.TestCase):
                 ),
                 ("dev:check-rust-nextest", "cargo nextest run"),
                 ("dev:check-rust-deny", "cargo deny --offline check bans sources"),
-            ],
+            ]
         )
-        self.assertIn("dev:check-core-core-sanity", commands)
-        self.assertFalse((project / ".devbase/taskfile.yml").exists())
+        assert "dev:check-core-core-sanity" in commands
+        assert not (project / ".devbase/taskfile.yml").exists()
 
     def test_node_components_are_oxlint_and_oxfmt(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "node"]))
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertTrue((project / ".oxlintrc.json").is_file())
-        self.assertTrue((project / ".oxfmtrc.json").is_file())
+        assert proc.returncode == 0, self.combined(proc)
+        assert (project / ".oxlintrc.json").is_file()
+        assert (project / ".oxfmtrc.json").is_file()
 
         commands = self.selected_commands(project)
-        self.assertEqual(sum(name.startswith("dev:check-node-") for name in commands), 2)
-        self.assertIn("dev:check-node-oxlint", commands)
-        self.assertIn("dev:check-node-oxfmt", commands)
+        assert sum(name.startswith("dev:check-node-") for name in commands) == 2
+        assert "dev:check-node-oxlint" in commands
+        assert "dev:check-node-oxfmt" in commands
         mapping = self.check_mapping(source, ["core", "node"])
-        self.assertEqual(
-            [key for key in mapping if key.startswith("node.")],
-            ["node.oxlint", "node.oxfmt"],
-        )
+        assert [key for key in mapping if key.startswith("node.")] == ["node.oxlint", "node.oxfmt"]
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            [component for component in manifest["components"] if component.startswith("node.")],
-            ["node.oxlint", "node.oxfmt"],
+        assert [
+            component for component in manifest["components"] if component.startswith("node.")
+        ] == ["node.oxlint", "node.oxfmt"]
+        assert ".oxlintrc.json" in manifest["files"]
+        assert ".oxfmtrc.json" in manifest["files"]
+        assert (
+            manifest["files"][".oxlintrc.json"]["source"] == "stacks/node/files/.oxlintrc.json.tmpl"
         )
-        self.assertIn(".oxlintrc.json", manifest["files"])
-        self.assertIn(".oxfmtrc.json", manifest["files"])
-        self.assertEqual(
-            manifest["files"][".oxlintrc.json"]["source"],
-            "stacks/node/files/.oxlintrc.json.tmpl",
-        )
-        self.assertEqual(
-            manifest["files"][".oxfmtrc.json"]["source"],
-            "stacks/node/files/.oxfmtrc.json.tmpl",
+        assert (
+            manifest["files"][".oxfmtrc.json"]["source"] == "stacks/node/files/.oxfmtrc.json.tmpl"
         )
         hook_text = self.hooks(project)
-        self.assertIn("name: oxlint", hook_text)
+        assert "name: oxlint" in hook_text
 
         self.write_config(
             project,
@@ -2061,34 +2017,34 @@ class DevbaseCoreTests(unittest.TestCase):
             ),
         )
         excluded = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(excluded.returncode, 0, self.combined(excluded))
-        self.assertTrue((project / ".oxlintrc.json").is_file())
-        self.assertFalse((project / ".oxfmtrc.json").exists())
+        assert excluded.returncode == 0, self.combined(excluded)
+        assert (project / ".oxlintrc.json").is_file()
+        assert not (project / ".oxfmtrc.json").exists()
         commands = self.selected_commands(project)
-        self.assertIn("dev:check-node-oxlint", commands)
-        self.assertNotIn("dev:check-node-oxfmt", commands)
+        assert "dev:check-node-oxlint" in commands
+        assert "dev:check-node-oxfmt" not in commands
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertNotIn("node.oxfmt", manifest["components"])
-        self.assertIn("node.oxlint", manifest["components"])
+        assert "node.oxfmt" not in manifest["components"]
+        assert "node.oxlint" in manifest["components"]
         mapping = self.check_mapping(source, ["core", "node"], exclude_components=["node.oxfmt"])
-        self.assertNotIn("node.oxfmt", mapping)
-        self.assertIn("node.oxlint", mapping)
+        assert "node.oxfmt" not in mapping
+        assert "node.oxlint" in mapping
 
-    def test_expanded_stack_checks_artifacts_hooks_and_gates(self) -> None:
+    def test_expanded_stack_checks_artifacts_hooks_and_gates(self, subtests) -> None:
         source = self.make_source()
         profiles = ["core", "python", "rust", "typescript", "go"]
         project = self.make_project(
             self.make_config(source, profiles=profiles), name="expanded-stack"
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
         for present in (
             ".oxlintrc.json",
             ".oxfmtrc.json",
             "deny.toml",
         ):
-            self.assertTrue((project / present).is_file(), present)
+            assert (project / present).is_file(), present
         commands = self.selected_commands(project)
         expected = {
             "python-uv-lock": "uv lock --check",
@@ -2105,28 +2061,25 @@ class DevbaseCoreTests(unittest.TestCase):
             "go-govulncheck": "govulncheck ./...",
         }
         for suffix, command in expected.items():
-            self.assertEqual(commands[f"dev:check-{suffix}"], command)
-        self.assertIn("dev:check-core-license-policy", commands)
+            assert commands[f"dev:check-{suffix}"] == command
+        assert "dev:check-core-license-policy" in commands
 
         hook_text = self.hooks(project)
         for hook_name in ("uv-lock", "rustfmt", "gofmt"):
-            self.assertIn(f"name: {hook_name}", hook_text)
-        self.assertEqual(hook_text.count("name: oxlint"), 1)
-        self.assertNotIn("license-policy", hook_text)
+            assert f"name: {hook_name}" in hook_text
+        assert hook_text.count("name: oxlint") == 1
+        assert "license-policy" not in hook_text
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest["files"][".oxlintrc.json"]["source"],
-            "stacks/typescript/files/.oxlintrc.json.tmpl",
+        assert (
+            manifest["files"][".oxlintrc.json"]["source"]
+            == "stacks/typescript/files/.oxlintrc.json.tmpl"
         )
-        self.assertEqual(
-            manifest["files"][".oxfmtrc.json"]["source"],
-            "stacks/typescript/files/.oxfmtrc.json.tmpl",
+        assert (
+            manifest["files"][".oxfmtrc.json"]["source"]
+            == "stacks/typescript/files/.oxfmtrc.json.tmpl"
         )
-        self.assertEqual(
-            manifest["files"]["deny.toml"]["source"],
-            "stacks/rust/files/deny.toml.tmpl",
-        )
+        assert manifest["files"]["deny.toml"]["source"] == "stacks/rust/files/deny.toml.tmpl"
         for component in (
             "python.uv",
             "python.pytest",
@@ -2141,7 +2094,7 @@ class DevbaseCoreTests(unittest.TestCase):
             "go.staticcheck",
             "go.govulncheck",
         ):
-            self.assertIn(component, manifest["components"])
+            assert component in manifest["components"]
 
         config = self.make_config(source, profiles=profiles)
         checks = {
@@ -2162,13 +2115,13 @@ class DevbaseCoreTests(unittest.TestCase):
             "go.govulncheck": ("full",),
         }
         for key, tiers in expected_tiers.items():
-            self.assertEqual(checks[key].tiers, tiers, key)
-            self.assertEqual(checks[key].task_name, f"dev:check-{key.replace('.', '-')}")
+            assert checks[key].tiers == tiers, key
+            assert checks[key].task_name == f"dev:check-{key.replace('.', '-')}"
 
         mapping = self.check_mapping(source, profiles)
         for key in expected_tiers:
-            self.assertEqual(mapping[key], f"dev:check-{key.replace('.', '-')}")
-        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
+            assert mapping[key] == f"dev:check-{key.replace('.', '-')}"
+        assert mapping["core.license-policy"] == "dev:check-core-license-policy"
         full = ["unit-test", *mapping.values()]
         prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
@@ -2180,10 +2133,10 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         ok = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
         for key in expected_tiers:
-            with self.subTest(missing_mapping=key):
+            with subtests.test(missing_mapping=key):
                 missing_mapping = {k: v for k, v in mapping.items() if k != key}
                 self.write_gates(
                     project,
@@ -2194,11 +2147,11 @@ class DevbaseCoreTests(unittest.TestCase):
                     profile_checks=missing_mapping,
                 )
                 missing = self.run_cli("gates", project=project, source=source)
-                self.assertNotEqual(missing.returncode, 0)
-                self.assertIn(key, self.combined(missing))
-                self.assertIn("not mapped", self.combined(missing))
+                assert missing.returncode != 0
+                assert key in self.combined(missing)
+                assert "not mapped" in self.combined(missing)
 
-            with self.subTest(missing_full=key):
+            with subtests.test(missing_full=key):
                 bad_full = [task for task in full if task != mapping[key]]
                 self.write_gates(
                     project,
@@ -2209,11 +2162,11 @@ class DevbaseCoreTests(unittest.TestCase):
                     profile_checks=mapping,
                 )
                 not_full = self.run_cli("gates", project=project, source=source)
-                self.assertNotEqual(not_full.returncode, 0)
-                self.assertIn(key, self.combined(not_full))
-                self.assertIn("missing from full tier", self.combined(not_full))
+                assert not_full.returncode != 0
+                assert key in self.combined(not_full)
+                assert "missing from full tier" in self.combined(not_full)
 
-    def test_new_components_are_selectable_and_excludable(self) -> None:
+    def test_new_components_are_selectable_and_excludable(self, subtests) -> None:
         source = self.make_source()
 
         rust_only = self.make_project(
@@ -2221,27 +2174,27 @@ class DevbaseCoreTests(unittest.TestCase):
             name="rust-deny-only",
         )
         proc = self.run_cli("sync", project=rust_only, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertTrue((rust_only / "deny.toml").is_file())
-        self.assertFalse((rust_only / "rustfmt.toml").exists())
+        assert proc.returncode == 0, self.combined(proc)
+        assert (rust_only / "deny.toml").is_file()
+        assert not (rust_only / "rustfmt.toml").exists()
         commands = self.selected_commands(rust_only)
-        self.assertIn("dev:check-rust-deny", commands)
-        self.assertNotIn("dev:check-rust-nextest", commands)
-        self.assertNotIn("dev:check-rust-rustfmt", commands)
+        assert "dev:check-rust-deny" in commands
+        assert "dev:check-rust-nextest" not in commands
+        assert "dev:check-rust-rustfmt" not in commands
 
         tsc_only = self.make_project(
             self.make_config(source, profiles=["core"], components=["typescript.tsc"]),
             name="tsc-only",
         )
         proc = self.run_cli("sync", project=tsc_only, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertFalse((tsc_only / ".oxlintrc.json").exists())
-        self.assertFalse((tsc_only / ".oxfmtrc.json").exists())
+        assert proc.returncode == 0, self.combined(proc)
+        assert not (tsc_only / ".oxlintrc.json").exists()
+        assert not (tsc_only / ".oxfmtrc.json").exists()
         commands = self.selected_commands(tsc_only)
-        self.assertIn("dev:check-typescript-tsc", commands)
-        self.assertNotIn("dev:check-typescript-vitest", commands)
+        assert "dev:check-typescript-tsc" in commands
+        assert "dev:check-typescript-vitest" not in commands
         hook_text = self.hooks(tsc_only)
-        self.assertNotIn("name: oxlint", hook_text)
+        assert "name: oxlint" not in hook_text
 
         exclusions = (
             ("python", "python.pytest", "dev:check-python-pytest", "dev:check-python-uv-lock"),
@@ -2255,7 +2208,7 @@ class DevbaseCoreTests(unittest.TestCase):
             ("go", "go.govulncheck", "dev:check-go-govulncheck", "dev:check-go-gofmt"),
         )
         for profile, excluded_component, absent_task, present_task in exclusions:
-            with self.subTest(profile=profile, excluded=excluded_component):
+            with subtests.test(profile=profile, excluded=excluded_component):
                 project = self.make_project(
                     self.make_config(
                         source,
@@ -2265,20 +2218,20 @@ class DevbaseCoreTests(unittest.TestCase):
                     name=f"exclude-{profile}",
                 )
                 proc = self.run_cli("sync", project=project, source=source)
-                self.assertEqual(proc.returncode, 0, self.combined(proc))
+                assert proc.returncode == 0, self.combined(proc)
                 commands = self.selected_commands(project)
-                self.assertNotIn(absent_task, commands)
-                self.assertIn(present_task, commands)
+                assert absent_task not in commands
+                assert present_task in commands
                 manifest = json.loads(
                     (project / ".devbase/manifest.json").read_text(encoding="utf-8")
                 )
-                self.assertNotIn(excluded_component, manifest["components"])
+                assert excluded_component not in manifest["components"]
                 mapping = self.check_mapping(
                     source,
                     ["core", profile],
                     exclude_components=[excluded_component],
                 )
-                self.assertNotIn(excluded_component, mapping)
+                assert excluded_component not in mapping
 
         rust = self.make_project(
             self.make_config(
@@ -2289,11 +2242,13 @@ class DevbaseCoreTests(unittest.TestCase):
             name="exclude-rust-deny",
         )
         proc = self.run_cli("sync", project=rust, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertFalse((rust / "deny.toml").exists())
-        self.assertTrue((rust / "rustfmt.toml").is_file())
+        assert proc.returncode == 0, self.combined(proc)
+        assert not (rust / "deny.toml").exists()
+        assert (rust / "rustfmt.toml").is_file()
 
-    def test_node_typescript_destination_collisions_fail_closed_before_writes(self) -> None:
+    def test_node_typescript_destination_collisions_fail_closed_before_writes(
+        self, subtests
+    ) -> None:
         source = self.make_source()
 
         class CollisionConfig(TypedDict, total=False):
@@ -2325,7 +2280,7 @@ class DevbaseCoreTests(unittest.TestCase):
             ),
         )
         for case, config_args, needles in cases:
-            with self.subTest(case=case):
+            with subtests.test(case=case):
                 project = self.make_project(
                     self.make_config(source, **config_args), name=f"collision-{case}"
                 )
@@ -2335,16 +2290,16 @@ class DevbaseCoreTests(unittest.TestCase):
                     ("sync", ("--dry-run",)),
                     ("check", ()),
                 ):
-                    with self.subTest(case=case, command=command, extra=extra):
+                    with subtests.test(case=case, command=command, extra=extra):
                         proc = self.run_cli(command, *extra, project=project, source=source)
-                        self.assertNotEqual(proc.returncode, 0, self.combined(proc))
+                        assert proc.returncode != 0, self.combined(proc)
                         output = self.combined(proc)
                         for needle in needles:
-                            self.assertIn(needle, output)
-                        self.assertEqual(self.snapshot(project), before)
-                        self.assertFalse((project / ".editorconfig").exists())
-                        self.assertFalse((project / ".devbase/devbase.py").exists())
-                        self.assertFalse((project / ".devbase/manifest.json").exists())
+                            assert needle in output
+                        assert self.snapshot(project) == before
+                        assert not (project / ".editorconfig").exists()
+                        assert not (project / ".devbase/devbase.py").exists()
+                        assert not (project / ".devbase/manifest.json").exists()
 
         non_conflicting = self.make_project(
             self.make_config(
@@ -2355,11 +2310,11 @@ class DevbaseCoreTests(unittest.TestCase):
             name="non-conflicting-cross-selection",
         )
         proc = self.run_cli("sync", project=non_conflicting, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         oxlint = json.loads((non_conflicting / ".oxlintrc.json").read_text(encoding="utf-8"))
         oxfmt = json.loads((non_conflicting / ".oxfmtrc.json").read_text(encoding="utf-8"))
-        self.assertNotIn("typescript", oxlint)
-        self.assertIs(oxfmt["typescript"], True)
+        assert "typescript" not in oxlint
+        assert oxfmt["typescript"] is True
 
     def test_node_typescript_collision_resolution_by_exclusion(self) -> None:
         source = self.make_source()
@@ -2373,28 +2328,28 @@ class DevbaseCoreTests(unittest.TestCase):
             name="exclude-node-conflict",
         )
         proc = self.run_cli("sync", project=keep_typescript, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         oxlint = json.loads((keep_typescript / ".oxlintrc.json").read_text(encoding="utf-8"))
         oxfmt = json.loads((keep_typescript / ".oxfmtrc.json").read_text(encoding="utf-8"))
-        self.assertIs(oxlint["typescript"], True)
-        self.assertIs(oxfmt["typescript"], True)
+        assert oxlint["typescript"] is True
+        assert oxfmt["typescript"] is True
         commands = self.selected_commands(keep_typescript)
-        self.assertIn("dev:check-typescript-oxlint", commands)
-        self.assertIn("dev:check-typescript-oxfmt-format", commands)
-        self.assertFalse(any(name.startswith("dev:check-node-") for name in commands))
+        assert "dev:check-typescript-oxlint" in commands
+        assert "dev:check-typescript-oxfmt-format" in commands
+        assert not any(name.startswith("dev:check-node-") for name in commands)
         manifest = json.loads(
             (keep_typescript / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
-        self.assertNotIn("node.oxlint", manifest["components"])
-        self.assertNotIn("node.oxfmt", manifest["components"])
-        self.assertIn("typescript.oxlint", manifest["components"])
-        self.assertIn("typescript.oxfmt", manifest["components"])
-        self.assertEqual(
-            manifest["files"][".oxlintrc.json"]["source"],
-            "stacks/typescript/files/.oxlintrc.json.tmpl",
+        assert "node.oxlint" not in manifest["components"]
+        assert "node.oxfmt" not in manifest["components"]
+        assert "typescript.oxlint" in manifest["components"]
+        assert "typescript.oxfmt" in manifest["components"]
+        assert (
+            manifest["files"][".oxlintrc.json"]["source"]
+            == "stacks/typescript/files/.oxlintrc.json.tmpl"
         )
         ok = self.run_cli("check", project=keep_typescript, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
         keep_node = self.make_project(
             self.make_config(
@@ -2405,21 +2360,20 @@ class DevbaseCoreTests(unittest.TestCase):
             name="exclude-typescript-conflict",
         )
         proc = self.run_cli("sync", project=keep_node, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         oxlint = json.loads((keep_node / ".oxlintrc.json").read_text(encoding="utf-8"))
-        self.assertNotIn("typescript", oxlint)
+        assert "typescript" not in oxlint
         manifest = json.loads((keep_node / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest["files"][".oxlintrc.json"]["source"],
-            "stacks/node/files/.oxlintrc.json.tmpl",
+        assert (
+            manifest["files"][".oxlintrc.json"]["source"] == "stacks/node/files/.oxlintrc.json.tmpl"
         )
-        self.assertIn("node.oxlint", manifest["components"])
-        self.assertIn("typescript.tsc", manifest["components"])
-        self.assertIn("typescript.vitest", manifest["components"])
+        assert "node.oxlint" in manifest["components"]
+        assert "typescript.tsc" in manifest["components"]
+        assert "typescript.vitest" in manifest["components"]
         commands = self.selected_commands(keep_node)
-        self.assertIn("dev:check-node-oxlint", commands)
-        self.assertIn("dev:check-typescript-tsc", commands)
-        self.assertNotIn("dev:check-typescript-oxlint", commands)
+        assert "dev:check-node-oxlint" in commands
+        assert "dev:check-typescript-tsc" in commands
+        assert "dev:check-typescript-oxlint" not in commands
 
         component_exclusion = self.make_project(
             self.make_config(
@@ -2431,12 +2385,12 @@ class DevbaseCoreTests(unittest.TestCase):
             name="exclude-individual-conflict",
         )
         proc = self.run_cli("sync", project=component_exclusion, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         oxlint = json.loads((component_exclusion / ".oxlintrc.json").read_text(encoding="utf-8"))
-        self.assertIs(oxlint["typescript"], True)
+        assert oxlint["typescript"] is True
         commands = self.selected_commands(component_exclusion)
-        self.assertIn("dev:check-typescript-oxlint", commands)
-        self.assertNotIn("dev:check-node-oxlint", commands)
+        assert "dev:check-typescript-oxlint" in commands
+        assert "dev:check-node-oxlint" not in commands
 
     def test_missing_or_invalid_profile_checks_file_fails_clearly(self) -> None:
         source = self.make_source()
@@ -2445,9 +2399,9 @@ class DevbaseCoreTests(unittest.TestCase):
         backup = checks_path.read_text(encoding="utf-8")
         checks_path.unlink()
         missing = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("stacks/python/checks.toml", self.combined(missing))
-        self.assertFalse((project / ".editorconfig").exists())
+        assert missing.returncode != 0
+        assert "stacks/python/checks.toml" in self.combined(missing)
+        assert not (project / ".editorconfig").exists()
         checks_path.write_text(backup, encoding="utf-8")
 
         checks_path.write_text(
@@ -2456,16 +2410,16 @@ class DevbaseCoreTests(unittest.TestCase):
             encoding="utf-8",
         )
         invalid = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(invalid.returncode, 0)
-        self.assertIn("nightly", self.combined(invalid))
+        assert invalid.returncode != 0
+        assert "nightly" in self.combined(invalid)
         checks_path.write_text(
             '[[checks]]\nid = "bad"\ncomponent = "python.ruff"\ntool = "ruff"\n'
             'description = "x"\ncommand = "ruff check ."\ntiers = []\n',
             encoding="utf-8",
         )
         empty_tiers = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(empty_tiers.returncode, 0)
-        self.assertIn("tiers", self.combined(empty_tiers))
+        assert empty_tiers.returncode != 0
+        assert "tiers" in self.combined(empty_tiers)
 
     def test_duplicate_generated_profile_check_task_is_rejected(self) -> None:
         source = self.make_source()
@@ -2480,9 +2434,9 @@ class DevbaseCoreTests(unittest.TestCase):
             encoding="utf-8",
         )
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("duplicate", self.combined(proc).lower())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
+        assert proc.returncode != 0
+        assert "duplicate" in self.combined(proc).lower()
+        assert not (project / ".devbase/manifest.json").exists()
 
     # -- gates and measurement ------------------------------------------
 
@@ -2527,10 +2481,10 @@ class DevbaseCoreTests(unittest.TestCase):
             full=["unit-test", "integration-check", *all_profile_tasks],
             profile_checks=mapping,
         )
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         ok = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
-        self.assertEqual(ok.stdout.strip(), "ok")
+        assert ok.returncode == 0, self.combined(ok)
+        assert ok.stdout.strip() == "ok"
 
         self.write_gates(
             project,
@@ -2541,13 +2495,13 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         dropped = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(dropped.returncode, 0)
-        self.assertIn("integration-check", self.combined(dropped))
-        self.assertIn("full", self.combined(dropped))
+        assert dropped.returncode != 0
+        assert "integration-check" in self.combined(dropped)
+        assert "full" in self.combined(dropped)
 
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("integration-check", self.combined(check))
+        assert check.returncode != 0
+        assert "integration-check" in self.combined(check)
 
         self.write_gates(
             project,
@@ -2565,8 +2519,8 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         repartitioned = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(repartitioned.returncode, 0, self.combined(repartitioned))
-        self.assertEqual(repartitioned.stdout.strip(), "ok")
+        assert repartitioned.returncode == 0, self.combined(repartitioned)
+        assert repartitioned.stdout.strip() == "ok"
 
     def test_gates_rejects_profile_check_missing_mapping_or_full_and_names_key(self) -> None:
         source = self.make_source()
@@ -2586,7 +2540,7 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         ok = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
         missing_mapping = dict(mapping)
         del missing_mapping["python.ty"]
@@ -2599,9 +2553,9 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=missing_mapping,
         )
         missing = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("python.ty", self.combined(missing))
-        self.assertIn("not mapped", self.combined(missing))
+        assert missing.returncode != 0
+        assert "python.ty" in self.combined(missing)
+        assert "not mapped" in self.combined(missing)
 
         bad_full = [task for task in full_with_profile_checks if task != mapping["python.ty"]]
         self.write_gates(
@@ -2613,9 +2567,9 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         not_full = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(not_full.returncode, 0)
-        self.assertIn("python.ty", self.combined(not_full))
-        self.assertIn("missing from full tier", self.combined(not_full))
+        assert not_full.returncode != 0
+        assert "python.ty" in self.combined(not_full)
+        assert "missing from full tier" in self.combined(not_full)
 
         empty_value = dict(mapping)
         empty_value["python.ty"] = ""
@@ -2628,9 +2582,9 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=empty_value,
         )
         empty = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(empty.returncode, 0)
-        self.assertIn("python.ty", self.combined(empty))
-        self.assertIn("non-empty", self.combined(empty))
+        assert empty.returncode != 0
+        assert "python.ty" in self.combined(empty)
+        assert "non-empty" in self.combined(empty)
 
     def test_gates_require_only_selected_component_checks(self) -> None:
         source = self.make_source()
@@ -2638,16 +2592,15 @@ class DevbaseCoreTests(unittest.TestCase):
             self.make_config(source, profiles=["core"], components=["python.ruff"])
         )
         mapping = self.check_mapping(source, ["core"], components=["python.ruff"])
-        self.assertEqual(
-            set(mapping),
+        assert set(mapping) == (
             {
                 "core.core-sanity",
                 "core.license-policy",
                 "python.ruff-check",
                 "python.ruff-format",
-            },
+            }
         )
-        self.assertNotIn("python.ty", mapping)
+        assert "python.ty" not in mapping
         full = ["unit-test", *mapping.values()]
         prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
@@ -2659,8 +2612,8 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         ok = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
-        self.assertEqual(ok.stdout.strip(), "ok")
+        assert ok.returncode == 0, self.combined(ok)
+        assert ok.stdout.strip() == "ok"
 
         missing_mapping = {
             key: value for key, value in mapping.items() if key != "python.ruff-format"
@@ -2674,9 +2627,9 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=missing_mapping,
         )
         missing = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("python.ruff-format", self.combined(missing))
-        self.assertIn("not mapped", self.combined(missing))
+        assert missing.returncode != 0
+        assert "python.ruff-format" in self.combined(missing)
+        assert "not mapped" in self.combined(missing)
 
         bad_full = [task for task in full if task != mapping["python.ruff-format"]]
         self.write_gates(
@@ -2688,22 +2641,24 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         not_full = self.run_cli("gates", project=project, source=source)
-        self.assertNotEqual(not_full.returncode, 0)
-        self.assertIn("python.ruff-format", self.combined(not_full))
-        self.assertIn("missing from full tier", self.combined(not_full))
+        assert not_full.returncode != 0
+        assert "python.ruff-format" in self.combined(not_full)
+        assert "missing from full tier" in self.combined(not_full)
 
-    def test_docs_preset_expands_components_and_requires_both_ryl_checks(self) -> None:
+    def test_docs_preset_expands_components_and_requires_both_ryl_checks(self, subtests) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "docs"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            [c for c in manifest["components"] if c.startswith("docs.")],
-            ["docs.ryl", "docs.tombi", "docs.markdownlint", "docs.mdformat"],
-        )
+        assert [c for c in manifest["components"] if c.startswith("docs.")] == [
+            "docs.ryl",
+            "docs.tombi",
+            "docs.markdownlint",
+            "docs.mdformat",
+        ]
         mapping = self.check_mapping(source, ["core", "docs"])
-        self.assertIn("docs.ryl-check", mapping)
-        self.assertIn("docs.ryl-format", mapping)
+        assert "docs.ryl-check" in mapping
+        assert "docs.ryl-format" in mapping
         full = ["unit-test", *mapping.values()]
         prepush = ["unit-test", mapping["core.license-policy"]]
         self.write_gates(
@@ -2715,10 +2670,10 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks=mapping,
         )
         ok = self.run_cli("gates", project=project, source=source)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
         for key in ("docs.ryl-check", "docs.ryl-format"):
-            with self.subTest(key=key):
+            with subtests.test(key=key):
                 missing_mapping = {k: v for k, v in mapping.items() if k != key}
                 self.write_gates(
                     project,
@@ -2729,9 +2684,9 @@ class DevbaseCoreTests(unittest.TestCase):
                     profile_checks=missing_mapping,
                 )
                 missing = self.run_cli("gates", project=project, source=source)
-                self.assertNotEqual(missing.returncode, 0)
-                self.assertIn(key, self.combined(missing))
-                self.assertIn("not mapped", self.combined(missing))
+                assert missing.returncode != 0
+                assert key in self.combined(missing)
+                assert "not mapped" in self.combined(missing)
 
                 bad_full = [task for task in full if task != mapping[key]]
                 self.write_gates(
@@ -2743,9 +2698,9 @@ class DevbaseCoreTests(unittest.TestCase):
                     profile_checks=mapping,
                 )
                 not_full = self.run_cli("gates", project=project, source=source)
-                self.assertNotEqual(not_full.returncode, 0)
-                self.assertIn(key, self.combined(not_full))
-                self.assertIn("missing from full tier", self.combined(not_full))
+                assert not_full.returncode != 0
+                assert key in self.combined(not_full)
+                assert "missing from full tier" in self.combined(not_full)
 
     def test_measure_reports_per_tier_and_per_task_json_without_task_output(self) -> None:
         source = self.make_source()
@@ -2783,23 +2738,24 @@ class DevbaseCoreTests(unittest.TestCase):
         )
 
         proc = self.run_cli("measure", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertNotIn("FAST_STDOUT_SHOULD_NOT_POLLUTE", proc.stdout)
+        assert proc.returncode == 0, self.combined(proc)
+        assert "FAST_STDOUT_SHOULD_NOT_POLLUTE" not in proc.stdout
         result = json.loads(proc.stdout)
-        self.assertEqual(result["schema_version"], 1)
-        self.assertEqual(result["project"], str(project.resolve()))
-        self.assertEqual([tier["tier"] for tier in result["tiers"]], ["fast", "pre-push", "full"])
-        self.assertEqual(
-            [[task["task"] for task in tier["tasks"]] for tier in result["tiers"]],
-            [["fast-task"], ["fast-task", "pre-task"], ["fast-task", "pre-task", "full-task"]],
-        )
+        assert result["schema_version"] == 1
+        assert result["project"] == str(project.resolve())
+        assert [tier["tier"] for tier in result["tiers"]] == ["fast", "pre-push", "full"]
+        assert [[task["task"] for task in tier["tasks"]] for tier in result["tiers"]] == [
+            ["fast-task"],
+            ["fast-task", "pre-task"],
+            ["fast-task", "pre-task", "full-task"],
+        ]
         for tier in result["tiers"]:
-            self.assertIsInstance(tier["duration_ms"], int)
-            self.assertGreaterEqual(tier["duration_ms"], 0)
+            assert isinstance(tier["duration_ms"], int)
+            assert tier["duration_ms"] >= 0
             for task in tier["tasks"]:
-                self.assertIsInstance(task["duration_ms"], int)
-                self.assertGreaterEqual(task["duration_ms"], 0)
-                self.assertEqual(task["exit_code"], 0)
+                assert isinstance(task["duration_ms"], int)
+                assert task["duration_ms"] >= 0
+                assert task["exit_code"] == 0
 
         self.write_gates(
             project,
@@ -2811,7 +2767,7 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         before = (project / "taskfile.yml").read_bytes()
         failed = self.run_cli("measure", project=project, source=source)
-        self.assertNotEqual(failed.returncode, 0)
+        assert failed.returncode != 0
         failed_result = json.loads(failed.stdout)
         fail_entries = [
             task
@@ -2819,9 +2775,9 @@ class DevbaseCoreTests(unittest.TestCase):
             for task in tier["tasks"]
             if task["task"] == "fail-task"
         ]
-        self.assertEqual(len(fail_entries), 1)
-        self.assertNotEqual(fail_entries[0]["exit_code"], 0)
-        self.assertEqual((project / "taskfile.yml").read_bytes(), before)
+        assert len(fail_entries) == 1
+        assert fail_entries[0]["exit_code"] != 0
+        assert (project / "taskfile.yml").read_bytes() == before
 
     def test_gates_and_measure_require_config_and_source(self) -> None:
         source = self.make_source()
@@ -2836,8 +2792,8 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         for command in ("gates", "measure"):
             proc = self.run_cli(command, project=project, source=source)
-            self.assertNotEqual(proc.returncode, 0, command)
-            self.assertIn("config", self.combined(proc).lower(), command)
+            assert proc.returncode != 0, command
+            assert "config" in self.combined(proc).lower(), command
 
     def test_measure_validates_profile_checks_before_running_tasks(self) -> None:
         source = self.make_source()
@@ -2858,32 +2814,32 @@ class DevbaseCoreTests(unittest.TestCase):
             profile_checks={},
         )
         proc = self.run_cli("measure", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("python.ty", self.combined(proc))
-        self.assertFalse(marker.exists())
+        assert proc.returncode != 0
+        assert "python.ty" in self.combined(proc)
+        assert not marker.exists()
 
     # -- tool drift, offline and error cases ----------------------------
 
     def test_tool_version_drift_is_warning_only_and_does_not_rewrite_mise(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         mise_text = (
             '[tools]\ntask = "3.50.0"\nruff = "0.17.8"\n"aqua:j178/prek" = "0.6.2"\nextra = "1.0"\n'
         )
         (project / "mise.toml").write_text(mise_text, encoding="utf-8")
 
         proc = self.run_cli("check", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertIn("TOOL_DRIFT task: project 3.50.0 canonical 3.55.0", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT aqua:j178/prek", proc.stdout)
-        self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
+        assert proc.returncode == 0, self.combined(proc)
+        assert "TOOL_DRIFT task: project 3.50.0 canonical 3.55.0" in proc.stdout
+        assert "TOOL_DRIFT ruff" not in proc.stdout
+        assert "TOOL_DRIFT aqua:j178/prek" not in proc.stdout
+        assert (project / "mise.toml").read_text(encoding="utf-8") == mise_text
 
     def test_tool_version_drift_accepts_exact_table_pins_without_rewriting_mise(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         mise_text = (
             "[tools]\n"
             'task = { version = "3.50.0", postinstall = "echo fixture" }\n'
@@ -2896,22 +2852,19 @@ class DevbaseCoreTests(unittest.TestCase):
         (project / "mise.toml").write_text(mise_text, encoding="utf-8")
 
         proc = self.run_cli("check", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertIn("TOOL_DRIFT task: project 3.50.0 canonical 3.55.0", proc.stdout)
-        self.assertIn(
-            "TOOL_DRIFT aqua:rhysd/actionlint: project 1.7.11 canonical 1.7.12",
-            proc.stdout,
-        )
-        self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT aqua:j178/prek", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT mise", proc.stdout)
-        self.assertNotIn("TOOL_AMBIGUOUS", proc.stdout)
-        self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
+        assert proc.returncode == 0, self.combined(proc)
+        assert "TOOL_DRIFT task: project 3.50.0 canonical 3.55.0" in proc.stdout
+        assert "TOOL_DRIFT aqua:rhysd/actionlint: project 1.7.11 canonical 1.7.12" in proc.stdout
+        assert "TOOL_DRIFT ruff" not in proc.stdout
+        assert "TOOL_DRIFT aqua:j178/prek" not in proc.stdout
+        assert "TOOL_DRIFT mise" not in proc.stdout
+        assert "TOOL_AMBIGUOUS" not in proc.stdout
+        assert (project / "mise.toml").read_text(encoding="utf-8") == mise_text
 
     def test_ambiguous_tool_pins_warn_separately_without_echoing_values(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python"]))
-        self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
+        assert self.run_cli("sync", project=project, source=source).returncode == 0
         mise_text = (
             "[tools]\n"
             'task = { version = ">=3.50.0 <4" }\n'
@@ -2927,7 +2880,7 @@ class DevbaseCoreTests(unittest.TestCase):
         (project / "mise.toml").write_text(mise_text, encoding="utf-8")
 
         proc = self.run_cli("check", project=project, source=source)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
         for tool in (
             "task",
             "node",
@@ -2939,10 +2892,8 @@ class DevbaseCoreTests(unittest.TestCase):
             "tombi",
             "go",
         ):
-            self.assertIn(
-                f"TOOL_AMBIGUOUS {tool}: project pin has no single exact version", proc.stdout
-            )
-        self.assertNotIn("TOOL_DRIFT", proc.stdout)
+            assert f"TOOL_AMBIGUOUS {tool}: project pin has no single exact version" in proc.stdout
+        assert "TOOL_DRIFT" not in proc.stdout
         for value in (
             ">=3.50.0 <4",
             "latest",
@@ -2956,8 +2907,8 @@ class DevbaseCoreTests(unittest.TestCase):
             "3.15.",
             "\uff11.27.5",
         ):
-            self.assertNotIn(value, proc.stdout)
-        self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
+            assert value not in proc.stdout
+        assert (project / "mise.toml").read_text(encoding="utf-8") == mise_text
 
     def test_sync_and_check_leave_project_taskfile_untouched_offline(self) -> None:
         source = self.make_source()
@@ -2974,12 +2925,12 @@ class DevbaseCoreTests(unittest.TestCase):
             "NO_PROXY": "",
         }
         proc = self.run_cli("sync", project=project, source=source, env=offline_env)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
-        self.assertEqual(taskfile.read_text(), body)
-        self.assertNotIn(".devbase/taskfile.yml", proc.stdout)
+        assert proc.returncode == 0, self.combined(proc)
+        assert taskfile.read_text() == body
+        assert ".devbase/taskfile.yml" not in proc.stdout
         check = self.run_cli("check", project=project, source=source, env=offline_env)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertEqual(taskfile.read_text(), body)
+        assert check.returncode == 0, self.combined(check)
+        assert taskfile.read_text() == body
 
     def test_unknown_placeholder_is_rejected_before_writes(self) -> None:
         source = self.make_source()
@@ -2988,23 +2939,19 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         project = self.make_project(self.make_config(source, profiles=["core"]))
         proc = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("@@MYSTERY@@", self.combined(proc))
-        self.assertFalse((project / ".editorconfig").exists())
-        self.assertFalse((project / ".devbase/devbase.py").exists())
-        self.assertFalse((project / ".devbase/manifest.json").exists())
+        assert proc.returncode != 0
+        assert "@@MYSTERY@@" in self.combined(proc)
+        assert not (project / ".editorconfig").exists()
+        assert not (project / ".devbase/devbase.py").exists()
+        assert not (project / ".devbase/manifest.json").exists()
 
     def test_missing_config_is_an_error(self) -> None:
         source = self.make_source()
         project = self.base / "no-config"
         project.mkdir()
         sync = self.run_cli("sync", project=project, source=source)
-        self.assertNotEqual(sync.returncode, 0)
-        self.assertIn("config", self.combined(sync).lower())
+        assert sync.returncode != 0
+        assert "config" in self.combined(sync).lower()
         check = self.run_cli("check", project=project, source=source)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertEqual(list(project.iterdir()), [])
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert check.returncode != 0
+        assert list(project.iterdir()) == []

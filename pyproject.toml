@@ -1,0 +1,17 @@
+[project]
+name = "devbase"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [{ include-group = "devbase-tests" }]
+devbase-tests = ["pytest==9.2.0", "pytest-xdist==3.9.0"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider -n auto --maxprocesses=14 --dist=worksteal"
+testpaths = ["tests"]
+
+[tool.uv]
+package = false
+python-preference = "only-system"

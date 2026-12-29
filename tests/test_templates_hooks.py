@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 from typing import ClassVar
 
@@ -353,16 +352,16 @@ def run_command(
     )
 
 
-class TemplateFilesTests(unittest.TestCase):
-    def test_declared_template_files_exist(self) -> None:
-        self.assertEqual(set(TEMPLATES), set(ALL_COMPONENTS))
+class TestTemplateFiles:
+    def test_declared_template_files_exist(self, subtests) -> None:
+        assert set(TEMPLATES) == set(ALL_COMPONENTS)
         for component, artifacts in TEMPLATES.items():
             for destination, source in artifacts.items():
-                with self.subTest(component=component, destination=destination):
+                with subtests.test(component=component, destination=destination):
                     path = REPO / source
-                    self.assertTrue(path.is_file(), f"missing template source {source}")
-                    self.assertTrue(
-                        path.read_text(encoding="utf-8").strip(), f"empty template source {source}"
+                    assert path.is_file(), f"missing template source {source}"
+                    assert path.read_text(encoding="utf-8").strip(), (
+                        f"empty template source {source}"
                     )
 
         declared = {source for artifacts in TEMPLATES.values() for source in artifacts.values()}
@@ -372,9 +371,9 @@ class TemplateFilesTests(unittest.TestCase):
             for path in root.glob("**/*.tmpl")
             if path.is_file()
         }
-        self.assertEqual(declared, actual)
+        assert declared == actual
 
-    def test_templates_use_only_supported_placeholders(self) -> None:
+    def test_templates_use_only_supported_placeholders(self, subtests) -> None:
         allowed_exact = {
             "@@CI_SETUP@@",
         }
@@ -382,32 +381,31 @@ class TemplateFilesTests(unittest.TestCase):
             for destination, source in artifacts.items():
                 text = (REPO / source).read_text(encoding="utf-8")
                 for token in PLACEHOLDER_RE.findall(text):
-                    with self.subTest(component=component, destination=destination, token=token):
-                        self.assertTrue(
+                    with subtests.test(component=component, destination=destination, token=token):
+                        assert (
                             token in allowed_exact
                             or JSON_PLACEHOLDER_RE.match(token)
                             or TOML_PLACEHOLDER_RE.match(token)
                             or TOML_SUFFIX_PLACEHOLDER_RE.match(token)
-                            or CONFIG_PLACEHOLDER_RE.match(token),
-                            f"unsupported placeholder {token} in {source}",
-                        )
+                            or CONFIG_PLACEHOLDER_RE.match(token)
+                        ), f"unsupported placeholder {token} in {source}"
                     if CONFIG_PLACEHOLDER_RE.match(token):
-                        self.assertEqual(source, TEMPLATES["core.license"]["LICENSE"])
+                        assert source == TEMPLATES["core.license"]["LICENSE"]
                     if token == "@@CI_SETUP@@":
-                        self.assertEqual(component, "ci.github")
-                        self.assertTrue(destination.startswith(".github/workflows/devbase-"))
+                        assert component == "ci.github"
+                        assert destination.startswith(".github/workflows/devbase-")
                 for patterns in ([], ["vendor/", "dist/"]):
                     rendered = render_template(text, patterns=patterns)
-                    with self.subTest(
+                    with subtests.test(
                         component=component, destination=destination, patterns=patterns
                     ):
-                        self.assertNotIn(
-                            "@@", rendered, f"leftover placeholder token in rendered {destination}"
+                        assert "@@" not in rendered, (
+                            f"leftover placeholder token in rendered {destination}"
                         )
 
-    def test_rendered_json_and_toml_configs_parse(self) -> None:
+    def test_rendered_json_and_toml_configs_parse(self, subtests) -> None:
         for patterns in ([], ["vendor/", "dist/"]):
-            with self.subTest(patterns=patterns):
+            with subtests.test(patterns=patterns):
                 markdownlint = render_template(
                     (REPO / TEMPLATES["docs.markdownlint"][".markdownlint-cli2.jsonc"]).read_text(
                         encoding="utf-8"
@@ -415,20 +413,20 @@ class TemplateFilesTests(unittest.TestCase):
                     patterns=patterns,
                 )
                 markdownlint_data = json.loads(markdownlint)
-                self.assertEqual(markdownlint_data["ignores"], patterns)
+                assert markdownlint_data["ignores"] == patterns
                 markdownlint_config = markdownlint_data["config"]
-                self.assertIs(markdownlint_config["default"], True)
-                self.assertEqual(markdownlint_config["MD013"]["line_length"], 120)
-                self.assertIs(markdownlint_config["MD024"]["siblings_only"], True)
-                self.assertIs(markdownlint_config["MD033"], False)
-                self.assertIs(markdownlint_config["MD041"], True)
+                assert markdownlint_config["default"] is True
+                assert markdownlint_config["MD013"]["line_length"] == 120
+                assert markdownlint_config["MD024"]["siblings_only"] is True
+                assert markdownlint_config["MD033"] is False
+                assert markdownlint_config["MD041"] is True
 
                 oxlint = render_template(
                     (REPO / TEMPLATES["node.oxlint"][".oxlintrc.json"]).read_text(encoding="utf-8"),
                     patterns=patterns,
                 )
                 oxlint_data = json.loads(oxlint)
-                self.assertEqual(oxlint_data["ignorePatterns"], patterns)
+                assert oxlint_data["ignorePatterns"] == patterns
 
                 for component, destination in (
                     ("node.oxfmt", ".oxfmtrc.json"),
@@ -439,7 +437,7 @@ class TemplateFilesTests(unittest.TestCase):
                         patterns=patterns,
                     )
                     data = json.loads(rendered)
-                    self.assertEqual(data["printWidth"], 100)
+                    assert data["printWidth"] == 100
 
                 typescript_oxlint = render_template(
                     (REPO / TEMPLATES["typescript.oxlint"][".oxlintrc.json"]).read_text(
@@ -448,57 +446,58 @@ class TemplateFilesTests(unittest.TestCase):
                     patterns=patterns,
                 )
                 typescript_oxlint_data = json.loads(typescript_oxlint)
-                self.assertEqual(typescript_oxlint_data["ignorePatterns"], patterns)
-                self.assertEqual(
-                    typescript_oxlint_data["plugins"], ["typescript", "unicorn", "oxc"]
-                )
+                assert typescript_oxlint_data["ignorePatterns"] == patterns
+                assert typescript_oxlint_data["plugins"] == ["typescript", "unicorn", "oxc"]
 
                 deny_toml = render_template(
                     (REPO / TEMPLATES["rust.deny"]["deny.toml"]).read_text(encoding="utf-8"),
                     patterns=patterns,
                 )
                 deny_data = tomllib.loads(deny_toml)
-                self.assertEqual(set(deny_data), {"bans", "sources"})
-                self.assertEqual(deny_data["bans"]["multiple-versions"], "warn")
-                self.assertEqual(deny_data["bans"]["wildcards"], "allow")
-                self.assertEqual(deny_data["sources"]["unknown-registry"], "deny")
-                self.assertEqual(deny_data["sources"]["unknown-git"], "deny")
-                self.assertNotIn("[licenses]", deny_toml)
-                self.assertNotIn("[advisories]", deny_toml)
-                self.assertNotIn("advisory", deny_toml.lower())
-                self.assertIn("allow-registry", deny_data["sources"])
-                self.assertEqual(
-                    deny_data["sources"]["allow-registry"],
-                    ["https://github.com/rust-lang/crates.io-index"],
-                )
-                self.assertEqual(deny_data["sources"]["allow-git"], [])
+                assert set(deny_data) == {"bans", "sources"}
+                assert deny_data["bans"]["multiple-versions"] == "warn"
+                assert deny_data["bans"]["wildcards"] == "allow"
+                assert deny_data["sources"]["unknown-registry"] == "deny"
+                assert deny_data["sources"]["unknown-git"] == "deny"
+                assert "[licenses]" not in deny_toml
+                assert "[advisories]" not in deny_toml
+                assert "advisory" not in deny_toml.lower()
+                assert "allow-registry" in deny_data["sources"]
+                assert deny_data["sources"]["allow-registry"] == [
+                    "https://github.com/rust-lang/crates.io-index"
+                ]
+                assert deny_data["sources"]["allow-git"] == []
 
                 ruff = render_template(
                     (REPO / TEMPLATES["python.ruff"]["ruff.toml"]).read_text(encoding="utf-8"),
                     patterns=patterns,
                 )
                 ruff_data = tomllib.loads(ruff)
-                self.assertEqual(ruff_data["extend-exclude"], patterns)
-                self.assertEqual(ruff_data["target-version"], "py312")
+                assert ruff_data["extend-exclude"] == patterns
+                assert ruff_data["target-version"] == "py312"
 
                 tombi = render_template(
                     (REPO / TEMPLATES["docs.tombi"]["tombi.toml"]).read_text(encoding="utf-8"),
                     patterns=patterns,
                 )
                 tombi_data = tomllib.loads(tombi)
-                self.assertEqual(tombi_data["files"]["exclude"], patterns)
-                self.assertEqual(tombi_data["format"]["rules"]["line-width"], 100)
+                assert tombi_data["files"]["exclude"] == patterns
+                assert tombi_data["format"]["rules"]["line-width"] == 100
 
                 ty = render_template(
                     (REPO / TEMPLATES["python.ty"]["ty.toml"]).read_text(encoding="utf-8"),
                     patterns=patterns,
                 )
                 ty_data = tomllib.loads(ty)
-                self.assertEqual(ty_data["environment"]["python-version"], "3.12")
-                self.assertEqual(
-                    ty_data["src"]["exclude"],
-                    ["build", "dist", ".venv", "vendor", ".devbase", *patterns],
-                )
+                assert ty_data["environment"]["python-version"] == "3.12"
+                assert ty_data["src"]["exclude"] == [
+                    "build",
+                    "dist",
+                    ".venv",
+                    "vendor",
+                    ".devbase",
+                    *patterns,
+                ]
 
                 for component, destination in (
                     ("docs.mdformat", ".mdformat.toml"),
@@ -510,60 +509,58 @@ class TemplateFilesTests(unittest.TestCase):
                         patterns=patterns,
                     )
                     parsed = tomllib.loads(rendered)
-                    self.assertIsInstance(parsed, dict)
+                    assert isinstance(parsed, dict)
 
-    def test_rendered_ty_config_passes_tombi_format_and_ty_check(self) -> None:
+    def test_rendered_ty_config_passes_tombi_format_and_ty_check(self, subtests) -> None:
         tombi = shutil.which("tombi")
-        self.assertIsNotNone(tombi, "tombi must be installed for ty.toml validation")
+        assert tombi is not None, "tombi must be installed for ty.toml validation"
         assert tombi is not None
         mise = shutil.which("mise")
-        self.assertIsNotNone(mise, "mise must be installed to resolve the pinned ty tool")
+        assert mise is not None, "mise must be installed to resolve the pinned ty tool"
         assert mise is not None
         resolved_ty = run_command([mise, "which", "ty"], cwd=REPO)
-        self.assertEqual(
-            resolved_ty.returncode,
-            0,
-            f"mise which ty failed:\n{resolved_ty.stdout}\n{resolved_ty.stderr}",
+        assert resolved_ty.returncode == 0, (
+            f"mise which ty failed:\n{resolved_ty.stdout}\n{resolved_ty.stderr}"
         )
         ty = resolved_ty.stdout.strip().splitlines()[-1]
-        self.assertTrue(Path(ty).is_file(), f"ty binary not found: {ty}")
+        assert Path(ty).is_file(), f"ty binary not found: {ty}"
 
         template = (REPO / TEMPLATES["python.ty"]["ty.toml"]).read_text(encoding="utf-8")
         for patterns in ([], ["vendor/", "dist/"]):
-            with self.subTest(patterns=patterns), tempfile.TemporaryDirectory() as tmp:
+            with subtests.test(patterns=patterns), tempfile.TemporaryDirectory() as tmp:
                 project = Path(tmp)
                 rendered = render_template(template, patterns=patterns)
-                self.assertNotIn("@@", rendered)
+                assert "@@" not in rendered
                 (project / "ty.toml").write_text(rendered, encoding="utf-8")
                 parsed = tomllib.loads(rendered)
-                self.assertEqual(
-                    parsed["src"]["exclude"],
-                    ["build", "dist", ".venv", "vendor", ".devbase", *patterns],
-                )
+                assert parsed["src"]["exclude"] == [
+                    "build",
+                    "dist",
+                    ".venv",
+                    "vendor",
+                    ".devbase",
+                    *patterns,
+                ]
 
                 format_result = run_command(
                     [tombi, "format", "--check", "--offline", "ty.toml"], cwd=project
                 )
-                self.assertEqual(
-                    format_result.returncode,
-                    0,
-                    f"tombi format --check failed:\n{format_result.stdout}\n{format_result.stderr}",
+                assert format_result.returncode == 0, (
+                    f"tombi format --check failed:\n{format_result.stdout}\n{format_result.stderr}"
                 )
 
                 (project / "sample.py").write_text("value: int = 1\n", encoding="utf-8")
                 check_result = run_command([ty, "check", "."], cwd=project)
-                self.assertEqual(
-                    check_result.returncode,
-                    0,
-                    f"ty check failed:\n{check_result.stdout}\n{check_result.stderr}",
+                assert check_result.returncode == 0, (
+                    f"ty check failed:\n{check_result.stdout}\n{check_result.stderr}"
                 )
 
     def test_rendered_ryl_config_parses_and_passes_tombi_and_ryl(self) -> None:
         template = (REPO / TEMPLATES["docs.ryl"][".ryl.toml"]).read_text(encoding="utf-8")
         rendered = render_template(template)
-        self.assertNotIn("@@", rendered)
+        assert "@@" not in rendered
         data = tomllib.loads(rendered)
-        self.assertEqual(data["files"]["yaml"], ["**/*.yaml", "**/*.yml"])
+        assert data["files"]["yaml"] == ["**/*.yaml", "**/*.yml"]
         rules = data["lint"]["rules"]
         for name in (
             "anchors",
@@ -579,7 +576,7 @@ class TemplateFilesTests(unittest.TestCase):
             "new-lines",
             "trailing-spaces",
         ):
-            self.assertEqual(rules[name], "enable", name)
+            assert rules[name] == "enable", name
         for name in (
             "comments-indentation",
             "document-end",
@@ -590,24 +587,23 @@ class TemplateFilesTests(unittest.TestCase):
             "octal-values",
             "quoted-strings",
         ):
-            self.assertEqual(rules[name], "disable", name)
-        self.assertEqual(rules["comments"], {"level": "warning", "min-spaces-from-content": 1})
-        self.assertEqual(rules["line-length"], {"level": "warning", "max": 120})
-        self.assertEqual(
-            rules["truthy"],
+            assert rules[name] == "disable", name
+        assert rules["comments"] == {"level": "warning", "min-spaces-from-content": 1}
+        assert rules["line-length"] == {"level": "warning", "max": 120}
+        assert rules["truthy"] == (
             {
                 "allowed-values": ["true", "false"],
                 "check-keys": False,
                 "level": "warning",
-            },
+            }
         )
-        self.assertEqual(data["format"]["quote-style"], "preserve")
+        assert data["format"]["quote-style"] == "preserve"
 
         tombi = shutil.which("tombi")
-        self.assertIsNotNone(tombi, "tombi must be installed for .ryl.toml validation")
+        assert tombi is not None, "tombi must be installed for .ryl.toml validation"
         assert tombi is not None
         ryl_on_path = shutil.which("ryl")
-        self.assertIsNotNone(ryl_on_path, "ryl must be installed via mise for docs.ryl checks")
+        assert ryl_on_path is not None, "ryl must be installed via mise for docs.ryl checks"
         assert ryl_on_path is not None
         ryl = ryl_on_path
         mise = shutil.which("mise")
@@ -623,174 +619,152 @@ class TemplateFilesTests(unittest.TestCase):
             format_result = run_command(
                 [tombi, "format", "--check", "--offline", ".ryl.toml"], cwd=project
             )
-            self.assertEqual(
-                format_result.returncode,
-                0,
-                f"tombi format --check failed:\n{format_result.stdout}\n{format_result.stderr}",
+            assert format_result.returncode == 0, (
+                f"tombi format --check failed:\n{format_result.stdout}\n{format_result.stderr}"
             )
             check_result = run_command([ryl, "check", "."], cwd=project)
-            self.assertEqual(
-                check_result.returncode,
-                0,
-                f"ryl check failed:\n{check_result.stdout}\n{check_result.stderr}",
+            assert check_result.returncode == 0, (
+                f"ryl check failed:\n{check_result.stdout}\n{check_result.stderr}"
             )
             fmt_result = run_command([ryl, "format", "--check", "."], cwd=project)
-            self.assertEqual(
-                fmt_result.returncode,
-                0,
-                f"ryl format --check failed:\n{fmt_result.stdout}\n{fmt_result.stderr}",
+            assert fmt_result.returncode == 0, (
+                f"ryl format --check failed:\n{fmt_result.stdout}\n{fmt_result.stderr}"
             )
 
     def test_rendered_license_is_deterministic_mit(self) -> None:
         template = (REPO / TEMPLATES["core.license"]["LICENSE"]).read_text(encoding="utf-8")
         rendered = render_template(template, copyright_holder="Acme Inc", copyright_year="2025")
-        self.assertNotIn("@@", rendered)
-        self.assertTrue(rendered.startswith("MIT License\n\n"))
-        self.assertIn("Copyright (c) 2025 Acme Inc\n", rendered)
-        self.assertIn("Permission is hereby granted, free of charge", rendered)
-        self.assertEqual(
-            rendered,
-            render_template(template, copyright_holder="Acme Inc", copyright_year="2025"),
+        assert "@@" not in rendered
+        assert rendered.startswith("MIT License\n\n")
+        assert "Copyright (c) 2025 Acme Inc\n" in rendered
+        assert "Permission is hereby granted, free of charge" in rendered
+        assert rendered == render_template(
+            template, copyright_holder="Acme Inc", copyright_year="2025"
         )
-        self.assertIn(
-            "Copyright (c) 2024 Other Org\n",
-            render_template(template, copyright_holder="Other Org", copyright_year="2024"),
+        assert "Copyright (c) 2024 Other Org\n" in render_template(
+            template, copyright_holder="Other Org", copyright_year="2024"
         )
 
     def test_rendered_ini_configs_parse(self) -> None:
         editorconfig_text = (REPO / TEMPLATES["core.editorconfig"][".editorconfig"]).read_text(
             encoding="utf-8"
         )
-        self.assertIn("root = true", editorconfig_text.splitlines()[:5])
+        assert "root = true" in editorconfig_text.splitlines()[:5]
         editorconfig = configparser.ConfigParser(interpolation=None)
         editorconfig.read_string(editorconfig_text.replace("root = true\n", "", 1))
-        self.assertEqual(editorconfig["*"]["charset"], "utf-8")
+        assert editorconfig["*"]["charset"] == "utf-8"
         sh_settings = editorconfig["*.sh"]
-        self.assertEqual(sh_settings["indent_style"], "space")
-        self.assertEqual(sh_settings["indent_size"], "2")
+        assert sh_settings["indent_style"] == "space"
+        assert sh_settings["indent_size"] == "2"
         for key in ("binary_next_line", "switch_case_indent", "space_redirects", "keep_padding"):
-            self.assertIn(key, sh_settings)
+            assert key in sh_settings
 
         shellcheckrc = (REPO / TEMPLATES["shell.shellcheck"][".shellcheckrc"]).read_text(
             encoding="utf-8"
         )
-        self.assertIn("shell=bash", shellcheckrc)
-        self.assertIn("external-sources=false", shellcheckrc)
-        self.assertNotIn("severity=", shellcheckrc)
+        assert "shell=bash" in shellcheckrc
+        assert "external-sources=false" in shellcheckrc
+        assert "severity=" not in shellcheckrc
 
 
-class ProfileCheckContractTests(unittest.TestCase):
-    def test_every_profile_declares_valid_check_schema(self) -> None:
+class TestProfileCheckContract:
+    def test_every_profile_declares_valid_check_schema(self, subtests) -> None:
         for profile in ALL_PROFILES:
             path = REPO / "stacks" / profile / "checks.toml"
-            with self.subTest(profile=profile):
-                self.assertTrue(path.is_file(), f"missing profile check contract {path}")
+            with subtests.test(profile=profile):
+                assert path.is_file(), f"missing profile check contract {path}"
                 data = tomllib.loads(path.read_text(encoding="utf-8"))
-                self.assertEqual(set(data), {"checks"})
+                assert set(data) == {"checks"}
                 checks = data["checks"]
-                self.assertIsInstance(checks, list)
-                self.assertTrue(checks, f"{path} has no checks")
+                assert isinstance(checks, list)
+                assert checks, f"{path} has no checks"
                 seen_ids: set[str] = set()
                 for check in checks:
-                    self.assertIsInstance(check, dict)
+                    assert isinstance(check, dict)
                     expected_keys = {"id", "component", "tool", "description", "command", "tiers"}
                     if "strict_tiers" in check:
-                        self.assertIsInstance(check["strict_tiers"], bool)
+                        assert isinstance(check["strict_tiers"], bool)
                         expected_keys.add("strict_tiers")
-                    self.assertEqual(
-                        set(check),
-                        expected_keys,
-                        f"unexpected schema in {path}: {check}",
-                    )
+                    assert set(check) == expected_keys, f"unexpected schema in {path}: {check}"
                     for key in ("id", "component", "tool", "description", "command"):
-                        self.assertIsInstance(check[key], str)
-                        self.assertTrue(check[key].strip(), f"empty {key} in {path}")
-                    self.assertIn(
-                        check["component"],
-                        PROFILE_COMPONENTS[profile],
-                        f"unknown component {check['component']} in {path}",
+                        assert isinstance(check[key], str)
+                        assert check[key].strip(), f"empty {key} in {path}"
+                    assert check["component"] in PROFILE_COMPONENTS[profile], (
+                        f"unknown component {check['component']} in {path}"
                     )
-                    self.assertNotIn(
-                        check["id"], seen_ids, f"duplicate check id {check['id']} in {path}"
+                    assert check["id"] not in seen_ids, (
+                        f"duplicate check id {check['id']} in {path}"
                     )
                     seen_ids.add(check["id"])
                     tiers = check["tiers"]
-                    self.assertIsInstance(tiers, list)
-                    self.assertTrue(tiers, f"check {check['id']} in {path} has no tiers")
-                    self.assertTrue(
-                        all(tier in TIERS for tier in tiers), f"unknown tier in {check}"
-                    )
-                    self.assertEqual(len(tiers), len(set(tiers)), f"duplicate tiers in {check}")
-                    self.assertIn(
-                        "full", tiers, f"check {check['id']} in {path} is missing from full"
-                    )
+                    assert isinstance(tiers, list)
+                    assert tiers, f"check {check['id']} in {path} has no tiers"
+                    assert all(tier in TIERS for tier in tiers), f"unknown tier in {check}"
+                    assert len(tiers) == len(set(tiers)), f"duplicate tiers in {check}"
+                    assert "full" in tiers, f"check {check['id']} in {path} is missing from full"
 
-    def test_required_check_ids_commands_and_tiers(self) -> None:
+    def test_required_check_ids_commands_and_tiers(self, subtests) -> None:
         for profile in ALL_PROFILES:
-            with self.subTest(profile=profile):
+            with subtests.test(profile=profile):
                 actual = load_profile_checks(profile)
                 for check_id, expected in EXPECTED_CHECKS.get(profile, {}).items():
-                    self.assertIn(check_id, actual, f"missing required check {profile}.{check_id}")
-                    self.assertEqual(actual[check_id], expected)
+                    assert check_id in actual, f"missing required check {profile}.{check_id}"
+                    assert actual[check_id] == expected
 
-        self.assertIn("license-policy", EXPECTED_CHECKS["core"])
-        self.assertEqual(EXPECTED_CHECKS["core"]["license-policy"][0], "core.license-policy")
-        self.assertEqual(
-            EXPECTED_CHECKS["core"]["license-policy"][2],
-            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+        assert "license-policy" in EXPECTED_CHECKS["core"]
+        assert EXPECTED_CHECKS["core"]["license-policy"][0] == "core.license-policy"
+        assert (
+            EXPECTED_CHECKS["core"]["license-policy"][2]
+            == 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
         )
-        self.assertEqual(EXPECTED_CHECKS["core"]["license-policy"][3], ("pre-push", "full"))
-        self.assertEqual(
-            set(EXPECTED_CHECKS["python"]),
-            {"ruff-check", "ruff-format", "ty", "uv-lock", "pytest"},
-        )
-        self.assertEqual(
-            {check[0] for check in EXPECTED_CHECKS["python"].values()},
-            {"python.ruff", "python.ty", "python.uv", "python.pytest"},
-        )
-        self.assertEqual(EXPECTED_CHECKS["python"]["pytest"][3], ("pre-push", "full"))
-        self.assertEqual(
-            set(EXPECTED_CHECKS["rust"]),
-            {"rustfmt", "clippy", "nextest", "deny"},
-        )
-        self.assertEqual(
-            {check[0] for check in EXPECTED_CHECKS["rust"].values()},
-            {"rust.rustfmt", "rust.clippy", "rust.nextest", "rust.deny"},
-        )
-        self.assertIn("full", EXPECTED_CHECKS["rust"]["clippy"][3])
-        self.assertEqual(
-            set(EXPECTED_CHECKS["typescript"]),
-            {"oxlint", "oxfmt-format", "tsc", "vitest"},
-        )
-        self.assertEqual(
-            {check[0] for check in EXPECTED_CHECKS["typescript"].values()},
-            {"typescript.oxlint", "typescript.oxfmt", "typescript.tsc", "typescript.vitest"},
-        )
-        self.assertEqual(EXPECTED_CHECKS["typescript"]["vitest"][3], ("pre-push", "full"))
-        self.assertEqual(
-            set(EXPECTED_CHECKS["go"]),
-            {"gofmt", "vet", "staticcheck", "govulncheck"},
-        )
-        self.assertEqual(EXPECTED_CHECKS["go"]["govulncheck"][3], ("full",))
-        self.assertEqual(
-            set(EXPECTED_CHECKS["security"]),
-            {"secrets", "vulnerabilities"},
-        )
-        self.assertEqual(
-            set(EXPECTED_CHECKS["security"]) | set(EXPECTED_CHECKS["core"]),
+        assert EXPECTED_CHECKS["core"]["license-policy"][3] == (("pre-push", "full"))
+        assert set(EXPECTED_CHECKS["python"]) == {
+            "ruff-check",
+            "ruff-format",
+            "ty",
+            "uv-lock",
+            "pytest",
+        }
+        assert {check[0] for check in EXPECTED_CHECKS["python"].values()} == {
+            "python.ruff",
+            "python.ty",
+            "python.uv",
+            "python.pytest",
+        }
+        assert EXPECTED_CHECKS["python"]["pytest"][3] == (("pre-push", "full"))
+        assert set(EXPECTED_CHECKS["rust"]) == {"rustfmt", "clippy", "nextest", "deny"}
+        assert {check[0] for check in EXPECTED_CHECKS["rust"].values()} == {
+            "rust.rustfmt",
+            "rust.clippy",
+            "rust.nextest",
+            "rust.deny",
+        }
+        assert "full" in EXPECTED_CHECKS["rust"]["clippy"][3]
+        assert set(EXPECTED_CHECKS["typescript"]) == {"oxlint", "oxfmt-format", "tsc", "vitest"}
+        assert {check[0] for check in EXPECTED_CHECKS["typescript"].values()} == {
+            "typescript.oxlint",
+            "typescript.oxfmt",
+            "typescript.tsc",
+            "typescript.vitest",
+        }
+        assert EXPECTED_CHECKS["typescript"]["vitest"][3] == (("pre-push", "full"))
+        assert set(EXPECTED_CHECKS["go"]) == {"gofmt", "vet", "staticcheck", "govulncheck"}
+        assert EXPECTED_CHECKS["go"]["govulncheck"][3] == (("full",))
+        assert set(EXPECTED_CHECKS["security"]) == {"secrets", "vulnerabilities"}
+        assert set(EXPECTED_CHECKS["security"]) | set(EXPECTED_CHECKS["core"]) == (
             {
                 "secrets",
                 "vulnerabilities",
                 "sync-check",
                 "prek-validate",
                 "license-policy",
-            },
+            }
         )
-        self.assertEqual(EXPECTED_CHECKS["security"]["secrets"][3], ("full",))
-        self.assertEqual(EXPECTED_CHECKS["security"]["vulnerabilities"][3], ("full",))
+        assert EXPECTED_CHECKS["security"]["secrets"][3] == (("full",))
+        assert EXPECTED_CHECKS["security"]["vulnerabilities"][3] == (("full",))
 
 
-class HookSnippetTests(unittest.TestCase):
+class TestHookSnippet:
     FORBIDDEN_WORDS: ClassVar[re.Pattern[str]] = re.compile(
         r"\b(llm|ocr|openai|anthropic|claude|gpt|genai|generative|tesseract|curl|wget|http|https|ssh|scp)\b",
         re.IGNORECASE,
@@ -830,90 +804,86 @@ class HookSnippetTests(unittest.TestCase):
         actual = {
             path.name.removesuffix(".yml") for path in (REPO / "templates" / "hooks").glob("*.yml")
         }
-        self.assertEqual(actual, set(self.EXPECTED_COMMANDS))
-        self.assertLessEqual(actual, ALL_COMPONENTS_SET)
-        self.assertNotIn("core.license-policy", actual)
-        self.assertNotIn("security.secrets", actual)
-        self.assertNotIn("security.vulnerabilities", actual)
+        assert actual == set(self.EXPECTED_COMMANDS)
+        assert actual <= ALL_COMPONENTS_SET
+        assert "core.license-policy" not in actual
+        assert "security.secrets" not in actual
+        assert "security.vulnerabilities" not in actual
         for component in ("security.secrets", "security.vulnerabilities"):
-            self.assertFalse(
-                (REPO / "templates" / "hooks" / f"{component}.yml").exists(),
-                f"security component {component} must not have a hook snippet",
+            assert not (REPO / "templates" / "hooks" / f"{component}.yml").exists(), (
+                f"security component {component} must not have a hook snippet"
             )
 
     def test_hook_snippet_names_match_known_components_and_no_profile_snippets(self) -> None:
         hook_dir = REPO / "templates" / "hooks"
         for path in hook_dir.glob("*.yml"):
             component = path.name.removesuffix(".yml")
-            self.assertIn(
-                component,
-                ALL_COMPONENTS_SET,
-                f"hook snippet {path.name} is not a known component",
+            assert component in ALL_COMPONENTS_SET, (
+                f"hook snippet {path.name} is not a known component"
             )
         for profile in PROFILE_ORDER:
-            self.assertFalse(
-                (hook_dir / f"{profile}.yml").exists(),
-                f"obsolete profile-named hook snippet {profile}.yml remains",
+            assert not (hook_dir / f"{profile}.yml").exists(), (
+                f"obsolete profile-named hook snippet {profile}.yml remains"
             )
 
-    def test_hook_snippets_are_deterministic_file_scoped_and_local(self) -> None:
+    def test_hook_snippets_are_deterministic_file_scoped_and_local(self, subtests) -> None:
         hook_paths = sorted((REPO / "templates" / "hooks").glob("*.yml"))
-        self.assertGreaterEqual(len(hook_paths), len(self.EXPECTED_COMMANDS))
+        assert len(hook_paths) >= len(self.EXPECTED_COMMANDS)
         for path in hook_paths:
             component = path.name.removesuffix(".yml")
             expected_commands = self.EXPECTED_COMMANDS.get(component, ())
             text = path.read_text(encoding="utf-8")
-            with self.subTest(component=component):
-                self.assertIsNone(
-                    self.FORBIDDEN_WORDS.search(text), f"forbidden command or wording in {path}"
+            with subtests.test(component=component):
+                assert self.FORBIDDEN_WORDS.search(text) is None, (
+                    f"forbidden command or wording in {path}"
                 )
                 rendered = DEVBASE.render_hooks(REPO, [component])
-                self.assertNotIn("@@", rendered)
-                self.assertNotRegex(rendered, r"(?m)^\s*(extends|remotes?|includes?):")
-                self.assertIn("repo: local", rendered)
+                assert "@@" not in rendered
+                assert re.search(r"(?m)^\s*(extends|remotes?|includes?):", rendered) is None
+                assert "repo: local" in rendered
                 for command in expected_commands:
-                    self.assertIn(command, rendered)
+                    assert command in rendered
                 jobs = rendered.split("      - id: ")[1:]
-                self.assertGreaterEqual(len(jobs), len(expected_commands))
+                assert len(jobs) >= len(expected_commands)
                 for job in jobs:
-                    self.assertIn("language: unsupported", job)
-                    self.assertIn("entry:", job)
+                    assert "language: unsupported" in job
+                    assert "entry:" in job
                     if component == "core.prek":
-                        self.assertIn("pass_filenames: false", job)
+                        assert "pass_filenames: false" in job
                     else:
-                        self.assertIn("files:", job)
-                        self.assertIn("types: [file]", job)
+                        assert "files:" in job
+                        assert "types: [file]" in job
 
     def test_docs_mdformat_check_and_hook_exclude_skills(self) -> None:
         docs_checks = tomllib.loads(
             (REPO / "stacks" / "docs" / "checks.toml").read_text(encoding="utf-8")
         )["checks"]
         mdformat = next(check for check in docs_checks if check["id"] == "mdformat")
-        self.assertIn("--exclude 'skills/**'", mdformat["command"])
-        self.assertEqual(mdformat["tiers"], ["fast", "full"])
+        assert "--exclude 'skills/**'" in mdformat["command"]
+        assert mdformat["tiers"] == ["fast", "full"]
         hook = (REPO / "templates" / "hooks" / "docs.mdformat.yml").read_text(encoding="utf-8")
-        self.assertIn("mdformat --check", hook)
-        self.assertIn("exclude: '^skills/'", hook)
+        assert "mdformat --check" in hook
+        assert "exclude: '^skills/'" in hook
         readme = (REPO / "stacks" / "docs" / "README.md").read_text(encoding="utf-8")
-        self.assertIn("--exclude 'skills/**'", readme)
-        self.assertIn("markdownlint", readme)
+        assert "--exclude 'skills/**'" in readme
+        assert "markdownlint" in readme
 
     def test_docs_hook_uses_markdownlint_cli2_config(self) -> None:
         docs_hook = (REPO / "templates" / "hooks" / "docs.markdownlint.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("markdownlint-cli2", docs_hook)
+        assert "markdownlint-cli2" in docs_hook
         config_template = TEMPLATES["docs.markdownlint"][".markdownlint-cli2.jsonc"]
-        self.assertEqual(config_template, "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl")
-        self.assertFalse((REPO / "stacks" / "docs" / "files" / ".markdownlint.json.tmpl").exists())
+        assert config_template == "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl"
+        assert not (REPO / "stacks" / "docs" / "files" / ".markdownlint.json.tmpl").exists()
 
-    def test_composed_prek_config_validates(self) -> None:
+    def test_composed_prek_config_validates(self, subtests) -> None:
         prek = shutil.which("prek")
-        self.assertIsNotNone(prek, "prek must be installed for hook validation")
+        assert prek is not None, "prek must be installed for hook validation"
         assert prek is not None
 
         composed = compose_prek(PROFILE_ORDER)
-        self.assertNotIn("@@", composed)
+        assert "@@" not in composed
         ordered_markers = (
             "name: secret-scan",
             "name: whitespace",
@@ -929,9 +899,9 @@ class HookSnippetTests(unittest.TestCase):
             "name: gofmt",
         )
         positions = [composed.index(marker) for marker in ordered_markers]
-        self.assertEqual(positions, sorted(positions))
-        self.assertNotIn("license-policy", composed)
-        self.assertIsNone(self.FORBIDDEN_WORDS.search(composed.replace("Generative LLM/OCR", "")))
+        assert positions == sorted(positions)
+        assert "license-policy" not in composed
+        assert self.FORBIDDEN_WORDS.search(composed.replace("Generative LLM/OCR", "")) is None
 
         cases = (
             (PROFILE_ORDER, (), ()),
@@ -942,7 +912,7 @@ class HookSnippetTests(unittest.TestCase):
         )
         for profiles, components, excluded in cases:
             with (
-                self.subTest(profiles=profiles, components=components, excluded=excluded),
+                subtests.test(profiles=profiles, components=components, excluded=excluded),
                 tempfile.TemporaryDirectory() as tmp,
             ):
                 project = Path(tmp)
@@ -954,26 +924,24 @@ class HookSnippetTests(unittest.TestCase):
                 result = run_command(
                     [prek, "validate-config", DEVBASE.HOOK_CONFIG], project, env=env
                 )
-                self.assertEqual(
-                    result.returncode,
-                    0,
+                assert result.returncode == 0, (
                     f"prek validate failed for profiles={profiles} components={components} "
-                    f"excluded={excluded}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+                    f"excluded={excluded}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
                 )
 
     def test_core_prek_template_has_required_base_jobs(self) -> None:
         template = DEVBASE.render_hooks(REPO, ["core.prek"])
-        self.assertIn("gitleaks protect --staged --redact --no-banner", template)
-        self.assertIn("git diff --cached --check", template)
-        self.assertEqual(template.count("gitleaks"), 1)
-        self.assertIn("default_install_hook_types: [pre-commit]", template)
-        self.assertNotRegex(template, r"(?m)^\s*(extends|remotes?|includes?):")
+        assert "gitleaks protect --staged --redact --no-banner" in template
+        assert "git diff --cached --check" in template
+        assert template.count("gitleaks") == 1
+        assert "default_install_hook_types: [pre-commit]" in template
+        assert re.search(r"(?m)^\s*(extends|remotes?|includes?):", template) is None
 
 
-class TaskfileFragmentTests(unittest.TestCase):
-    def test_taskfile_fragment_contract(self) -> None:
+class TestTaskfileFragment:
+    def test_taskfile_fragment_contract(self, subtests) -> None:
         text = (REPO / "remote/taskfile.yml").read_text(encoding="utf-8")
-        self.assertIn("version: '3'", text)
+        assert "version: '3'" in text
         for task_name in (
             "dev:sync",
             "dev:check",
@@ -981,24 +949,23 @@ class TaskfileFragmentTests(unittest.TestCase):
             "dev:check-*",
             "dev:setup",
         ):
-            with self.subTest(task=task_name):
-                self.assertIn(f"{task_name}:", text)
-        self.assertNotIn("dev:hook", text)
-        self.assertNotIn("dev:staged", text)
-        self.assertNotIn(".devbase/devbase.py", text)
-        self.assertNotIn(".devbase/taskfile.yml", text)
-        self.assertIn("{{.ROOT_DIR}}", text)
-        self.assertIn("{{.CLI_ARGS}}", text)
-        self.assertNotRegex(text, r"(?m)^\s*(includes|remote|remotes):")
-        self.assertNotIn("http://", text)
+            with subtests.test(task=task_name):
+                assert f"{task_name}:" in text
+        assert "dev:hook" not in text
+        assert "dev:staged" not in text
+        assert ".devbase/devbase.py" not in text
+        assert ".devbase/taskfile.yml" not in text
+        assert "{{.ROOT_DIR}}" in text
+        assert "{{.CLI_ARGS}}" in text
+        assert re.search(r"(?m)^\s*(includes|remote|remotes):", text) is None
+        assert "http://" not in text
 
 
-class RenderingIntegrationTests(unittest.TestCase):
+class TestRenderingIntegration:
     def _assert_script_available(self) -> Path:
         script = REPO / "scripts" / "devbase.py"
-        self.assertTrue(
-            script.is_file(),
-            "scripts/devbase.py is not present yet; rendering integration against the CLI contract is pending",
+        assert script.is_file(), (
+            "scripts/devbase.py is not present yet; rendering integration against the CLI contract is pending"
         )
         return script
 
@@ -1055,16 +1022,15 @@ class RenderingIntegrationTests(unittest.TestCase):
             for profile in profiles
             for check_id, metadata in load_profile_checks(profile).items()
         }
-        self.assertEqual(len(checks), len(expected))
-        self.assertEqual(
+        assert len(checks) == len(expected)
+        assert (
             {
                 check.task_name: (check.component, check.tool, check.command, check.tiers)
                 for check in checks
-            },
-            expected,
-        )
+            }
+        ) == expected
 
-    def test_all_profiles_render_deterministically(self) -> None:
+    def test_all_profiles_render_deterministically(self, subtests) -> None:
         # node and typescript intentionally share destination paths and require
         # an explicit exclusion when selected together.
         all_profiles = tuple(profile for profile in ALL_PROFILES if profile != "typescript")
@@ -1072,29 +1038,24 @@ class RenderingIntegrationTests(unittest.TestCase):
             project = Path(tmp)
             self._write_project(project, list(all_profiles))
             first = self._sync(project)
-            self.assertEqual(
-                first.returncode, 0, f"stdout:\n{first.stdout}\nstderr:\n{first.stderr}"
-            )
+            assert first.returncode == 0, f"stdout:\n{first.stdout}\nstderr:\n{first.stderr}"
             for profile in all_profiles:
                 for destination in PROFILE_TEMPLATES[profile]:
-                    with self.subTest(profile=profile, destination=destination):
-                        self.assertTrue(
-                            (project / destination).is_file(), f"missing rendered {destination}"
-                        )
-            self.assertFalse((project / ".markdownlint.json").exists())
+                    with subtests.test(profile=profile, destination=destination):
+                        assert (project / destination).is_file(), f"missing rendered {destination}"
+            assert not (project / ".markdownlint.json").exists()
 
             manifest = json.loads((project / ".devbase/manifest.json").read_bytes())
             prek = DEVBASE.render_hooks(REPO, manifest["components"])
             markers = ("markdownlint", "shellcheck", "ruff-check", "rustfmt", "oxlint")
-            self.assertEqual(
-                [prek.index(marker) for marker in markers],
-                sorted(prek.index(marker) for marker in markers),
+            assert [prek.index(marker) for marker in markers] == sorted(
+                prek.index(marker) for marker in markers
             )
 
             checks = DEVBASE.load_profile_checks(
                 REPO, None, DEVBASE.load_config(project / ".devbase/config.toml")
             )
-            self.assertEqual(manifest["check_keys"], [check.key for check in checks])
+            assert manifest["check_keys"] == [check.key for check in checks]
             self._assert_selected_checks(checks, all_profiles)
 
             rendered_destinations = {
@@ -1104,10 +1065,8 @@ class RenderingIntegrationTests(unittest.TestCase):
             }
             for destination in rendered_destinations:
                 path = project / destination
-                self.assertNotIn(
-                    "@@",
-                    path.read_text(encoding="utf-8", errors="replace"),
-                    f"leftover token in rendered {destination}",
+                assert "@@" not in path.read_text(encoding="utf-8", errors="replace"), (
+                    f"leftover token in rendered {destination}"
                 )
 
             snapshot = {
@@ -1116,69 +1075,60 @@ class RenderingIntegrationTests(unittest.TestCase):
                 if path.is_file()
             }
             second = self._sync(project)
-            self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertIn("No changes", second.stdout)
+            assert second.returncode == 0, second.stderr
+            assert "No changes" in second.stdout
             after = {
                 path.relative_to(project).as_posix(): path.read_bytes()
                 for path in project.rglob("*")
                 if path.is_file()
             }
-            self.assertEqual(snapshot, after)
+            assert snapshot == after
 
             license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            self.assertTrue(license_text.startswith("MIT License\n\n"))
-            self.assertIn("Copyright (c) 2026 DevBase Test\n", license_text)
-            self.assertEqual(
-                tomllib.loads((project / ".ryl.toml").read_text(encoding="utf-8"))["files"]["yaml"],
-                ["**/*.yaml", "**/*.yml"],
-            )
-            self.assertIn("vendor/", (project / "tombi.toml").read_text(encoding="utf-8"))
+            assert license_text.startswith("MIT License\n\n")
+            assert "Copyright (c) 2026 DevBase Test\n" in license_text
+            assert tomllib.loads((project / ".ryl.toml").read_text(encoding="utf-8"))["files"][
+                "yaml"
+            ] == ["**/*.yaml", "**/*.yml"]
+            assert "vendor/" in (project / "tombi.toml").read_text(encoding="utf-8")
             markdownlint_data = json.loads(
                 (project / ".markdownlint-cli2.jsonc").read_text(encoding="utf-8")
             )
-            self.assertEqual(markdownlint_data["ignores"], ["ignored/"])
-            self.assertIs(markdownlint_data["config"]["default"], True)
-            self.assertEqual(
-                tomllib.loads((project / "ruff.toml").read_text(encoding="utf-8"))[
-                    "extend-exclude"
-                ],
-                ["generated/"],
-            )
-            self.assertEqual(
+            assert markdownlint_data["ignores"] == ["ignored/"]
+            assert markdownlint_data["config"]["default"] is True
+            assert (
+                tomllib.loads((project / "ruff.toml").read_text(encoding="utf-8"))["extend-exclude"]
+            ) == ["generated/"]
+            assert (
                 json.loads((project / ".oxlintrc.json").read_text(encoding="utf-8"))[
                     "ignorePatterns"
-                ],
-                ["dist/"],
-            )
+                ]
+            ) == ["dist/"]
 
-    def test_profile_isolation(self) -> None:
+    def test_profile_isolation(self, subtests) -> None:
         artifact_owners: dict[str, set[str]] = {}
         for profile in PROFILE_ORDER:
             for destination in PROFILE_TEMPLATES[profile]:
                 artifact_owners.setdefault(destination, set()).add(profile)
 
         for selected in PROFILE_ORDER:
-            with self.subTest(selected=selected), tempfile.TemporaryDirectory() as tmp:
+            with subtests.test(selected=selected), tempfile.TemporaryDirectory() as tmp:
                 project = Path(tmp)
                 self._write_project(project, ["core", selected])
                 result = self._sync(project)
-                self.assertEqual(
-                    result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-                )
+                assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
                 for destination in PROFILE_TEMPLATES["core"]:
-                    self.assertTrue((project / destination).is_file())
+                    assert (project / destination).is_file()
                 for destination in PROFILE_TEMPLATES[selected]:
-                    self.assertTrue(
-                        (project / destination).is_file(),
-                        f"{selected} artifact {destination} missing",
+                    assert (project / destination).is_file(), (
+                        f"{selected} artifact {destination} missing"
                     )
                 for destination, owners in artifact_owners.items():
                     if selected not in owners:
-                        self.assertFalse(
-                            (project / destination).exists(),
+                        assert not (project / destination).exists(), (
                             f"unselected profiles {sorted(owners)} materialized {destination} "
-                            f"for selection {selected}",
+                            f"for selection {selected}"
                         )
 
                 checks = DEVBASE.load_profile_checks(
@@ -1193,17 +1143,11 @@ class RenderingIntegrationTests(unittest.TestCase):
                     markers = hook_job_markers(profile)
                     if profile == selected:
                         for marker in markers:
-                            self.assertIn(marker, prek)
+                            assert marker in prek
                     else:
                         for marker in markers - selected_markers:
-                            self.assertNotIn(marker, prek)
+                            assert marker not in prek
                 for destination in (*PROFILE_TEMPLATES["core"], *PROFILE_TEMPLATES[selected]):
-                    self.assertNotIn(
-                        "@@",
-                        (project / destination).read_text(encoding="utf-8", errors="replace"),
-                        f"leftover token in rendered {destination}",
-                    )
-
-
-if __name__ == "__main__":
-    unittest.main()
+                    assert "@@" not in (project / destination).read_text(
+                        encoding="utf-8", errors="replace"
+                    ), f"leftover token in rendered {destination}"

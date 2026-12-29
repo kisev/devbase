@@ -235,34 +235,35 @@ inherits it and bootstrap tests MUST verify inheritance. The rule is convention-
 
 ### Requirement: Python bootstrap template is standard-library-first with uv metadata
 
-`templates/bootstrap/python/` MUST provide uv metadata (`pyproject.toml.tmpl`, minimal `uv.lock.tmpl`) and a
-standard-library-only `argparse`/`unittest` CLI under `src/app/` and `tests/` with no third-party runtime dependency,
-`pytest`, `typer` or `pydantic` runtime requirement. It MUST select profiles `core`, `ci` and `python` excluding
-`python.pytest`, include the selected Python checks and pins plus core/CI checks, keep license policy out of `fast`, and
-surface Conventional Commits 1.0.0.
+The Python starter MUST ship a standard-library argparse CLI and native pytest tests.
+Its pyproject and uv lock MUST provide pytest and pytest-xdist as development
+dependencies only. It MUST select core, ci and python including python.pytest,
+use parallel tests by default, keep tests and advisory licensing out of fast, and
+document Conventional Commits 1.0.0.
 
 #### Scenario: Python template renders and runs stdlib smoke offline
 
-- **WHEN** the Python template is rendered into a temporary project and `python3 -m unittest discover -s tests -v` plus
-  the CLI with `PYTHONPATH=src` run offline
-- **THEN** two tests pass, the CLI prints the expected greeting, and no third-party package import or network access is
-  needed
+- **WHEN** a fresh render runs the CLI with `PYTHONPATH=src` and no third-party packages
+- **THEN** it prints the expected greeting offline
+- **AND** after locked development setup, `task test` runs the default and named greeting
+  tests with multiple workers offline, and both also pass in serial mode
 
 #### Scenario: Python project syncs, checks and maps gates offline
 
-- **WHEN** the rendered Python project runs explicit local `dev:sync`, `dev:check` and `gates` against the local DevBase
-  checkout
-- **THEN** managed files render, `python.pytest` is absent from components/tasks, all selected core/ci/python checks map
-  in `full`, project-owned files are unchanged and repeat sync reports `No changes`
+- **WHEN** a rendered project runs explicit local `dev:sync`, `dev:check` and gate
+  validation against the reviewed DevBase checkout
+- **THEN** all selected core, CI and Python checks map in full, the project-owned
+  files keep their bytes and repeating an unchanged sync reports `No changes`
+- **AND** pre-push and full each run the pytest suite once and fail on a broken assertion
 
 #### Scenario: Python template declares selected checks pins and exclusions
 
-- **WHEN** rendered Python `.devbase/config.toml`, gates, taskfile, mise and README are inspected
-- **THEN** profiles are `core`, `ci` and `python` with `exclude_components = ["python.pytest"]`; gates/tasks/mise
-  include `python.ruff-check`, `python.ruff-format`, `python.ty` and `python.uv-lock` with pins `ruff = "0.17.8"`,
-  `ty = "1.5.0"` and `uv = "0.14.0"` plus core/CI checks; license policy is absent from `fast`; `task test` runs
-  `python3 -m unittest discover -s tests -v`; README surfaces Conventional Commits 1.0.0; and
-  `dev:check-python-pytest` is neither required nor generated
+- **WHEN** the rendered selection, gates, Taskfile, mise, uv files, README and agent rules are inspected
+- **THEN** core, ci and python include Ruff check and format, ty, uv lock and pytest,
+  with Ruff 0.17.8, ty 1.5.0, uv 0.14.0, pytest 9.2.0 and a compatible locked pytest-xdist
+- **AND** `dev:check-python-pytest` and `task test` use the same project environment
+  and test options, with no second test invocation or test hook
+- **AND** guidance covers locked preparation, serial debugging and Conventional Commits 1.0.0
 
 ### Requirement: TypeScript bootstrap template uses Node LTS and npm without pinning Bun
 
@@ -398,7 +399,7 @@ without requiring a source path in committed configuration. Hooks MUST remain de
 DevBase MUST add offline tests `tests/test_bootstrap_contract.py`, `tests/test_bootstrap_python.py`,
 `tests/test_bootstrap_typescript.py`, `tests/test_bootstrap_rust.py` and `tests/test_bootstrap_go.py`. Tests MUST render
 each template, reject unresolved placeholders or secrets with the path named, and verify skeleton/agent composition,
-commit-rule inheritance, sync/check/gates fixtures and Python stdlib smoke.
+commit-rule inheritance, sync/check/gates fixtures and the standard-library CLI plus the starter's pytest suite.
 
 #### Scenario: Smoke tests fail on unresolved placeholder or secret fixture
 
@@ -407,13 +408,13 @@ commit-rule inheritance, sync/check/gates fixtures and Python stdlib smoke.
 
 #### Scenario: Python smoke runs offline without third-party installs
 
-- **WHEN** `python3 -m unittest tests.test_bootstrap_python -v` runs with network proxies unreachable
-- **THEN** the rendered project's standard-library tests and CLI pass without installing packages or fetching network
-  resources, and the sync/check/gates fixture passes offline
+- **WHEN** `uv run --locked --offline pytest tests/test_bootstrap_python.py` runs with network proxies unreachable
+- **THEN** the prepared pytest suite and the standard-library CLI pass without downloads, and the
+  sync/check/gates fixture passes offline
 
 #### Scenario: Contract tests cover skeleton composition and inheritance offline
 
-- **WHEN** `python3 -m unittest tests.test_bootstrap_contract -v` runs offline using only the Python standard library,
+- **WHEN** `uv run --locked --offline pytest tests/test_bootstrap_contract.py` runs offline with prepared dependencies,
   temporary directories, unreachable proxies and local git fixtures with no network installs
 - **THEN** it renders every template with standard-library YAML structural assertions without environment-dependent
   skips for required contract checks, verifies the common skeleton and agent composition including ATX and Setext H1
@@ -437,7 +438,7 @@ boundaries, and separate docs-site/Tauri/skill ownership. Baselines MUST record 
 
 #### Scenario: Docs tests reject stale expansion claims and prove examples
 
-- **WHEN** `python3 -m unittest tests.test_docs_examples -v` runs after the docs task
+- **WHEN** `uv run --locked --offline pytest tests/test_docs_examples.py` runs after the docs task
 - **THEN** bootstrap pages exist and pass local-link/language-switch/block-equality/needle checks including Conventional
   Commits inheritance, stale WIP claims fail the tests, and the documented bootstrap render example runs offline
 

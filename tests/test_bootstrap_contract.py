@@ -6,13 +6,26 @@ import importlib.util
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 from typing import TypedDict
+
+import pytest
+
+from tests.bootstrap_checks import (
+    SECRET_PATTERNS,
+    assert_commit_rule,
+    assert_yaml_structure,
+    combined,
+    expand_tasks,
+    offline_env,
+    run_command,
+    snapshot_tree,
+    task_block,
+    task_calls,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "bootstrap.py"
@@ -62,81 +75,8 @@ EXPECTED_PROFILE_CHECKS = {
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
 }
-CONVENTIONAL_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-)
 ZIZMOR_IGNORE = "# zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support"
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
-SECRET_PATTERNS = [
-    ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
-    ("github_token", re.compile("gh" + "[pousr]_" + r"[A-Za-z0-9]{20,}")),
-    ("gitlab_token", re.compile("glpat" + "-" + r"[A-Za-z0-9_-]{20,}")),
-    ("openai_style_key", re.compile("sk" + "-" + r"[A-Za-z0-9]{20,}")),
-    ("slack_token", re.compile("xox" + "[baprs]" + "-" + r"[A-Za-z0-9-]{10,}")),
-    ("npm_token", re.compile("npm" + "_" + r"[A-Za-z0-9]{20,}")),
-    ("private_key", re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY-----")),
-]
-
-
-def offline_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    unreachable = "http://127.0.0.1:9"
-    for key in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        env[key] = unreachable
-    env["NO_PROXY"] = ""
-    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        env.pop(key, None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return env
-
-
-def run_command(
-    command: list[str],
-    cwd: Path,
-    env: dict[str, str] | None = None,
-    timeout: int = 120,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or offline_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-
-
-def combined(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stdout or "") + (proc.stderr or "")
-
-
-def snapshot_tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
 
 
 def load_bootstrap_module():
@@ -266,38 +206,6 @@ def render_args(
     return command
 
 
-def task_block(taskfile_text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(taskfile_text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = taskfile_text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
-
-
-def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
-    visited = set() if seen is None else seen
-    if task_name in visited:
-        return visited
-    visited.add(task_name)
-    try:
-        block = task_block(taskfile_text, task_name)
-    except AssertionError:
-        return visited
-    for called in task_calls(block):
-        if re.search(rf"(?m)^  {re.escape(called)}:\s*$", taskfile_text):
-            expand_tasks(taskfile_text, called, visited)
-        else:
-            visited.add(called)
-    return visited
-
-
 def h1_headings(text: str) -> list[str]:
     headings: list[str] = []
     fence_char = ""
@@ -339,74 +247,12 @@ def h1_headings(text: str) -> list[str]:
     return headings
 
 
-def assert_yaml_structure(
-    test: unittest.TestCase, path: Path, root_keys: tuple[str, ...] = ()
-) -> None:
-    """Assert standard-library structural validity of the YAML subset used by templates."""
-    text = path.read_text(encoding="utf-8")
-    test.assertTrue(text.strip(), f"empty YAML file: {path}")
-    test.assertTrue(text.endswith("\n"), f"YAML file must end with a newline: {path}")
-    root_seen: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.lstrip(" ")
-        test.assertNotIn(
-            "\t",
-            line[: len(line) - len(stripped)],
-            f"tab indentation in {path}:{number}",
-        )
-        test.assertEqual(line, line.rstrip(), f"trailing whitespace in {path}:{number}")
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(stripped)
-        test.assertEqual(indent % 2, 0, f"invalid YAML indentation in {path}:{number}")
-        if indent == 0:
-            match = re.match(r"^([A-Za-z0-9_.-]+):(?:\s|$)", stripped)
-            test.assertIsNotNone(match, f"invalid top-level YAML key in {path}:{number}")
-            assert match is not None
-            root_seen.append(match.group(1))
-        else:
-            test.assertTrue(
-                stripped.startswith("- ")
-                or re.match(r"^[A-Za-z0-9_.-]+:(?:\s|$)", stripped) is not None,
-                f"invalid indented YAML entry in {path}:{number}: {line!r}",
-            )
-    for key in root_keys:
-        test.assertIn(key, root_seen, f"missing top-level YAML key {key!r} in {path}")
-    test.assertEqual(len(root_seen), len(set(root_seen)), f"duplicate top-level YAML key in {path}")
-
-
-def assert_commit_rule(test: unittest.TestCase, text: str, path: Path) -> None:
-    flat = re.sub(r"\s+", " ", text).lower()
-    test.assertIn("conventional commits 1.0.0", flat, f"missing rule in {path}")
-    test.assertIn("<type>[optional scope]: <description>", text, f"missing header in {path}")
-    for commit_type in CONVENTIONAL_TYPES:
-        test.assertIn(f"`{commit_type}`", text, f"missing commit type {commit_type!r} in {path}")
-    for needle in (
-        "optional scope",
-        "imperative",
-        "english",
-        "optional body",
-        "footer",
-        "breaking change",
-        "secrets",
-        "history rewriting",
-        "documented convention",
-    ):
-        test.assertIn(needle, flat, f"missing {needle!r} in {path}")
-    test.assertIn("`!`", text, f"missing ! breaking marker in {path}")
-    test.assertIn("`BREAKING CHANGE:`", text, f"missing BREAKING CHANGE footer in {path}")
-    test.assertTrue(
-        "operator" in flat or "оператор" in flat,
-        f"missing operator-command rule in {path}",
-    )
-
-
-class RendererCliContractTests(unittest.TestCase):
+class TestRendererCliContract:
     def test_list_discovers_templates_deterministically_without_hardcoding(self) -> None:
         script_text = SCRIPT.read_text(encoding="utf-8")
-        self.assertNotIn("KNOWN_TEMPLATES", script_text)
-        self.assertNotIn("docs-site", script_text)
-        self.assertNotIn("tauri-rust-gui", script_text)
+        assert "KNOWN_TEMPLATES" not in script_text
+        assert "docs-site" not in script_text
+        assert "tauri-rust-gui" not in script_text
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_source(root)
@@ -426,15 +272,12 @@ class RendererCliContractTests(unittest.TestCase):
             second = run_command(
                 [sys.executable, str(root / "scripts/bootstrap.py"), "list"], root, env
             )
-            self.assertEqual(first.returncode, 0, combined(first))
-            self.assertEqual(second.returncode, 0, combined(second))
-            self.assertEqual(first.stdout, second.stdout)
-            self.assertEqual(
-                first.stdout.splitlines(),
-                ["alpha", "extra-stack", "zeta"],
-            )
-            self.assertNotIn("_common", first.stdout)
-            self.assertNotIn(".hidden", first.stdout)
+            assert first.returncode == 0, combined(first)
+            assert second.returncode == 0, combined(second)
+            assert first.stdout == second.stdout
+            assert first.stdout.splitlines() == ["alpha", "extra-stack", "zeta"]
+            assert "_common" not in first.stdout
+            assert ".hidden" not in first.stdout
 
     def test_unknown_template_fails_closed_without_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -442,10 +285,10 @@ class RendererCliContractTests(unittest.TestCase):
             make_minimal_source(root)
             output = root / "project"
             proc = run_command(render_args(root, "does-not-exist", output), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("does-not-exist", combined(proc))
-            self.assertIn("extra-stack", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "does-not-exist" in combined(proc)
+            assert "extra-stack" in combined(proc)
+            assert not output.exists()
 
     def test_render_is_deterministic_offline_and_replaces_all_placeholders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -456,16 +299,15 @@ class RendererCliContractTests(unittest.TestCase):
             env = offline_env()
             proc_one = run_command(render_args(root, "extra-stack", first), root, env)
             proc_two = run_command(render_args(root, "extra-stack", second), root, env)
-            self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-            self.assertEqual(proc_two.returncode, 0, combined(proc_two))
-            self.assertEqual(snapshot_tree(first), snapshot_tree(second))
+            assert proc_one.returncode == 0, combined(proc_one)
+            assert proc_two.returncode == 0, combined(proc_two)
+            assert snapshot_tree(first) == snapshot_tree(second)
 
             rendered_paths = set(snapshot_tree(first))
-            self.assertIn("all.txt", rendered_paths)
-            self.assertIn("README.md", rendered_paths)
-            self.assertFalse(any(path.endswith(".tmpl") for path in rendered_paths))
-            self.assertEqual(
-                (first / "all.txt").read_text(encoding="utf-8"),
+            assert "all.txt" in rendered_paths
+            assert "README.md" in rendered_paths
+            assert not any(path.endswith(".tmpl") for path in rendered_paths)
+            assert (first / "all.txt").read_text(encoding="utf-8") == (
                 "\n".join(
                     [
                         "project=sample-project",
@@ -474,41 +316,29 @@ class RendererCliContractTests(unittest.TestCase):
                         f"source={LONG_SOURCE}",
                         "",
                     ]
-                ),
+                )
             )
-            self.assertEqual(
-                (first / "README.md").read_text(encoding="utf-8"),
-                "# Extra stack for sample-project\n",
-            )
-            self.assertEqual(
-                (first / "stack.txt").read_text(encoding="utf-8"),
-                f"source={LONG_SOURCE}\n",
-            )
-            self.assertEqual(
-                (first / "raw.bin").read_bytes(),
-                b"\xff\xfe@@IGNORED_BINARY@@\x00",
-            )
+            assert (first / "README.md").read_text(
+                encoding="utf-8"
+            ) == "# Extra stack for sample-project\n"
+            assert (first / "stack.txt").read_text(encoding="utf-8") == f"source={LONG_SOURCE}\n"
+            assert (first / "raw.bin").read_bytes() == b"\xff\xfe@@IGNORED_BINARY@@\x00"
             for path in sorted(first.rglob("*")):
                 if not path.is_file() or path.name == "raw.bin":
                     continue
                 text = path.read_text(encoding="utf-8")
-                self.assertNotIn("@@", text, f"unresolved placeholder in {path}")
+                assert "@@" not in text, f"unresolved placeholder in {path}"
             agents = (first / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertEqual(h1_headings(agents), ["# Core agent rules"])
-            self.assertIn("## Extra stack agent rules", agents)
-            self.assertNotIn("\n# Extra stack agent rules", agents)
-            self.assertIn("Rules for `sample-project` from", agents)
-            self.assertIn(f"Rules for `sample-project` from `{LONG_SOURCE}`.", agents)
-            self.assertLess(
-                agents.index("# Core agent rules"),
-                agents.index("## Extra stack agent rules"),
-            )
+            assert h1_headings(agents) == ["# Core agent rules"]
+            assert "## Extra stack agent rules" in agents
+            assert "\n# Extra stack agent rules" not in agents
+            assert "Rules for `sample-project` from" in agents
+            assert f"Rules for `sample-project` from `{LONG_SOURCE}`." in agents
+            assert agents.index("# Core agent rules") < agents.index("## Extra stack agent rules")
             core_part, stack_part = agents.split("## Extra stack agent rules", 1)
-            self.assertTrue(
-                core_part.endswith("\n\n"), "sections must be separated by one blank line"
-            )
-            self.assertIn("# not a heading", stack_part)
-            self.assertIn("Use `sample-project` for stack work.", stack_part)
+            assert core_part.endswith("\n\n"), "sections must be separated by one blank line"
+            assert "# not a heading" in stack_part
+            assert "Use `sample-project` for stack work." in stack_part
 
     def test_template_metadata_selects_alternate_agent_and_is_not_materialized(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -532,20 +362,19 @@ class RendererCliContractTests(unittest.TestCase):
             )
             output = root / "project"
             proc = run_command(render_args(root, "metadata-stack", output), root, offline_env())
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             rendered = snapshot_tree(output)
-            self.assertNotIn(".bootstrap.toml", rendered)
-            self.assertFalse(
-                any(path.endswith(".bootstrap.toml") for path in rendered),
-                "template metadata must not be materialized",
+            assert ".bootstrap.toml" not in rendered
+            assert not any(path.endswith(".bootstrap.toml") for path in rendered), (
+                "template metadata must not be materialized"
             )
             agents = (output / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertEqual(h1_headings(agents), ["# Core agent rules"])
-            self.assertIn("## Shared agent rules", agents)
-            self.assertIn("Selected for `sample-project`.", agents)
-            self.assertNotIn("Default metadata stack agent", agents)
+            assert h1_headings(agents) == ["# Core agent rules"]
+            assert "## Shared agent rules" in agents
+            assert "Selected for `sample-project`." in agents
+            assert "Default metadata stack agent" not in agents
 
-    def test_template_metadata_validation_fails_closed_before_writes(self) -> None:
+    def test_template_metadata_validation_fails_closed_before_writes(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_source(root)
@@ -569,17 +398,17 @@ class RendererCliContractTests(unittest.TestCase):
                 "missing_agent_file": 'schema_version = 1\nagent = "missing-agent"\n',
             }
             for name, content in invalid_cases.items():
-                with self.subTest(case=name):
+                with subtests.test(case=name):
                     metadata.write_text(content, encoding="utf-8")
                     output = root / f"out-{name}"
                     proc = run_command(
                         render_args(root, "metadata-stack", output), root, offline_env()
                     )
-                    self.assertNotEqual(proc.returncode, 0, combined(proc))
-                    self.assertIn("metadata", combined(proc).lower())
+                    assert proc.returncode != 0, combined(proc)
+                    assert "metadata" in combined(proc).lower()
                     if name == "missing_agent_file":
-                        self.assertIn("missing-agent", combined(proc))
-                    self.assertFalse(output.exists())
+                        assert "missing-agent" in combined(proc)
+                    assert not output.exists()
 
             outside = root / "outside-metadata.toml"
             outside.write_text('schema_version = 1\nagent = "extra-stack"\n', encoding="utf-8")
@@ -591,10 +420,10 @@ class RendererCliContractTests(unittest.TestCase):
                 root,
                 offline_env(),
             )
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("symlink", combined(proc).lower())
-            self.assertIn(".bootstrap.toml", combined(proc))
-            self.assertFalse(symlink_output.exists())
+            assert proc.returncode != 0
+            assert "symlink" in combined(proc).lower()
+            assert ".bootstrap.toml" in combined(proc)
+            assert not symlink_output.exists()
 
             metadata.unlink()
             metadata.write_text("schema_version = 2\n", encoding="utf-8")
@@ -606,10 +435,10 @@ class RendererCliContractTests(unittest.TestCase):
                 root,
                 offline_env(),
             )
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertEqual(snapshot_tree(sentinel_output), {"notes.txt": b"keep\n"})
+            assert proc.returncode != 0
+            assert snapshot_tree(sentinel_output) == {"notes.txt": b"keep\n"}
 
-    def test_invalid_inputs_and_unknown_placeholders_fail_before_writes(self) -> None:
+    def test_invalid_inputs_and_unknown_placeholders_fail_before_writes(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_source(root)
@@ -633,15 +462,15 @@ class RendererCliContractTests(unittest.TestCase):
                 ("backslash-source", {"devbase_source": "path\\value"}),
             ]
             for name, overrides in invalid_cases:
-                with self.subTest(case=name):
+                with subtests.test(case=name):
                     output = root / f"out-{name}"
                     proc = run_command(
                         render_args(root, "extra-stack", output, **overrides),
                         root,
                         offline_env(),
                     )
-                    self.assertNotEqual(proc.returncode, 0, combined(proc))
-                    self.assertFalse(output.exists() and any(output.rglob("*")))
+                    assert proc.returncode != 0, combined(proc)
+                    assert not (output.exists() and any(output.rglob("*")))
 
             bad_tree = root / "bad-placeholder"
             make_minimal_source(bad_tree)
@@ -652,9 +481,9 @@ class RendererCliContractTests(unittest.TestCase):
             proc = run_command(
                 render_args(bad_tree, "extra-stack", output), bad_tree, offline_env()
             )
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("@@UNKNOWN_TOKEN@@", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "@@UNKNOWN_TOKEN@@" in combined(proc)
+            assert not output.exists()
 
             bad_agent_tree = root / "bad-agent-placeholder"
             make_minimal_source(bad_agent_tree)
@@ -667,17 +496,17 @@ class RendererCliContractTests(unittest.TestCase):
                 bad_agent_tree,
                 offline_env(),
             )
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("@@UNKNOWN_AGENT@@", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "@@UNKNOWN_AGENT@@" in combined(proc)
+            assert not output.exists()
 
-    def test_template_paths_symlinks_and_agents_md_are_rejected(self) -> None:
+    def test_template_paths_symlinks_and_agents_md_are_rejected(self, subtests) -> None:
         module = load_bootstrap_module()
         for bad_destination in ("../escape.txt", "/absolute.txt", "a/../../b.txt", "a\\b.txt"):
-            with self.subTest(destination=bad_destination):
-                with self.assertRaises(module.BootstrapError) as ctx:
+            with subtests.test(destination=bad_destination):
+                with pytest.raises(module.BootstrapError) as ctx:
                     module._validate_destination(bad_destination)
-                self.assertIn("invalid template destination", str(ctx.exception))
+                assert "invalid template destination" in str(ctx.value)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -687,18 +516,18 @@ class RendererCliContractTests(unittest.TestCase):
             agents_file.write_text("# forbidden\n", encoding="utf-8")
             output = root / "out-agents"
             proc = run_command(render_args(root, "extra-stack", output), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("AGENTS.md", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "AGENTS.md" in combined(proc)
+            assert not output.exists()
             agents_file.unlink()
 
             agents_tmpl = template_dir / "AGENTS.md.tmpl"
             agents_tmpl.write_text("# forbidden\n", encoding="utf-8")
             output = root / "out-agents-tmpl"
             proc = run_command(render_args(root, "extra-stack", output), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("AGENTS.md", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "AGENTS.md" in combined(proc)
+            assert not output.exists()
             agents_tmpl.unlink()
 
             outside = root / "outside.txt"
@@ -707,19 +536,19 @@ class RendererCliContractTests(unittest.TestCase):
             symlink.symlink_to(outside)
             output = root / "out-symlink"
             proc = run_command(render_args(root, "extra-stack", output), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("symlink", combined(proc).lower())
-            self.assertIn("linked.txt", combined(proc))
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "symlink" in combined(proc).lower()
+            assert "linked.txt" in combined(proc)
+            assert not output.exists()
             symlink.unlink()
 
             linked_dir = template_dir / "linked-dir"
             linked_dir.symlink_to(root, target_is_directory=True)
             output = root / "out-symlink-dir"
             proc = run_command(render_args(root, "extra-stack", output), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("symlink", combined(proc).lower())
-            self.assertFalse(output.exists())
+            assert proc.returncode != 0
+            assert "symlink" in combined(proc).lower()
+            assert not output.exists()
 
     def test_output_file_and_conflict_preflight_with_force_only_rewrite_planned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -728,13 +557,13 @@ class RendererCliContractTests(unittest.TestCase):
             output_file = root / "not-a-directory"
             output_file.write_text("keep file\n", encoding="utf-8")
             proc = run_command(render_args(root, "base", output_file), root, offline_env())
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn(str(output_file), combined(proc))
-            self.assertEqual(output_file.read_text(encoding="utf-8"), "keep file\n")
+            assert proc.returncode != 0
+            assert str(output_file) in combined(proc)
+            assert output_file.read_text(encoding="utf-8") == "keep file\n"
 
             project = root / "project"
             initial = run_command(render_args(root, "base", project), root, offline_env())
-            self.assertEqual(initial.returncode, 0, combined(initial))
+            assert initial.returncode == 0, combined(initial)
             original = snapshot_tree(project)
 
             taskfile = project / "taskfile.yml"
@@ -746,32 +575,30 @@ class RendererCliContractTests(unittest.TestCase):
             notes.write_text("keep notes\n", encoding="utf-8")
 
             conflict = run_command(render_args(root, "base", project), root, offline_env())
-            self.assertNotEqual(conflict.returncode, 0)
-            self.assertIn("taskfile.yml", combined(conflict))
-            self.assertEqual(taskfile.read_bytes(), edited_taskfile)
-            self.assertFalse(config.exists(), "missing planned file must not be created on abort")
-            self.assertEqual(notes.read_text(encoding="utf-8"), "keep notes\n")
+            assert conflict.returncode != 0
+            assert "taskfile.yml" in combined(conflict)
+            assert taskfile.read_bytes() == edited_taskfile
+            assert not config.exists(), "missing planned file must not be created on abort"
+            assert notes.read_text(encoding="utf-8") == "keep notes\n"
 
             forced = run_command(
                 render_args(root, "base", project, force=True), root, offline_env()
             )
-            self.assertEqual(forced.returncode, 0, combined(forced))
-            self.assertEqual(taskfile.read_bytes(), original["taskfile.yml"])
-            self.assertEqual(config.read_bytes(), original[".devbase/config.toml"])
-            self.assertEqual(notes.read_text(encoding="utf-8"), "keep notes\n")
+            assert forced.returncode == 0, combined(forced)
+            assert taskfile.read_bytes() == original["taskfile.yml"]
+            assert config.read_bytes() == original[".devbase/config.toml"]
+            assert notes.read_text(encoding="utf-8") == "keep notes\n"
             for destination, content in original.items():
-                self.assertEqual(
-                    (project / destination).read_bytes(),
-                    content,
-                    f"--force changed planned file {destination}",
+                assert (project / destination).read_bytes() == content, (
+                    f"--force changed planned file {destination}"
                 )
 
 
-class CommonSkeletonContractTests(unittest.TestCase):
-    def test_every_stack_renders_without_source_and_accepts_pinned_ci_include(self) -> None:
-        fixture = tempfile.TemporaryDirectory()
-        self.addCleanup(fixture.cleanup)
-        source = Path(fixture.name)
+class TestCommonSkeletonContract:
+    def test_every_stack_renders_without_source_and_accepts_pinned_ci_include(
+        self, subtests, tmp_path
+    ) -> None:
+        source = tmp_path
         for directory in ("remote", "core", "stacks", "templates/hooks", "packs/licenses"):
             shutil.copytree(
                 REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
@@ -786,7 +613,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 source,
                 git_env,
             )
-            self.assertEqual(git.returncode, 0, combined(git))
+            assert git.returncode == 0, combined(git)
 
         source_commit = run_command(["git", "rev-parse", "HEAD"], source, git_env).stdout.strip()
         source_digest = (
@@ -795,7 +622,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             .hexdigest()
         )
         for template in load_bootstrap_module().available_templates():
-            with self.subTest(template=template), tempfile.TemporaryDirectory() as tmp:
+            with subtests.test(template=template), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 project = root / "project"
                 env = git_env.copy()
@@ -803,11 +630,11 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 render = run_command(
                     render_args(REPO, template, project, devbase_source=None), REPO, env
                 )
-                self.assertEqual(render.returncode, 0, combined(render))
+                assert render.returncode == 0, combined(render)
                 config = tomllib.loads((project / ".devbase/config.toml").read_text())
-                self.assertNotIn("source", config["devbase"])
+                assert "source" not in config["devbase"]
                 hooks = project / ".pre-commit-config.yaml"
-                self.assertFalse(hooks.exists())
+                assert not hooks.exists()
                 before = snapshot_tree(project)
                 sync = run_command(
                     [
@@ -829,15 +656,15 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     project,
                     env,
                 )
-                self.assertEqual(sync.returncode, 0, combined(sync))
+                assert sync.returncode == 0, combined(sync)
                 config_text = hooks.read_text()
-                self.assertIn("repo: local", config_text)
-                self.assertIn("language: unsupported", config_text)
-                self.assertIn("id: actionlint", config_text)
-                self.assertIn("id: zizmor-workflows", config_text)
-                self.assertNotIn("commit-msg", config_text)
-                self.assertNotIn("commitlint", config_text)
-                self.assertNotIn("pre-push", config_text)
+                assert "repo: local" in config_text
+                assert "language: unsupported" in config_text
+                assert "id: actionlint" in config_text
+                assert "id: zizmor-workflows" in config_text
+                assert "commit-msg" not in config_text
+                assert "commitlint" not in config_text
+                assert "pre-push" not in config_text
                 hooks.write_text(
                     config_text + "      - id: project-check\n"
                     "        name: project-check\n"
@@ -847,7 +674,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 )
                 after = snapshot_tree(project)
                 for path, content in before.items():
-                    self.assertEqual(after[path], content, path)
+                    assert after[path] == content, path
                 env.update(
                     CI="true",
                     DEVBASE_SOURCE=str(source),
@@ -860,186 +687,180 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     ["prek-validate"],
                 ):
                     result = run_command(["task", "--offline", *args], project, env)
-                    self.assertEqual(result.returncode, 0, combined(result))
+                    assert result.returncode == 0, combined(result)
                     if args[0] == "dev:sync":
-                        self.assertEqual(result.stdout.strip(), "No changes")
-                    self.assertEqual(snapshot_tree(project), after)
+                        assert result.stdout.strip() == "No changes"
+                    assert snapshot_tree(project) == after
 
     def _render_common(self, root: Path, *, template: str = "base") -> Path:
         make_actual_common_source(root, template=template)
         project = root / "project"
         proc = run_command(render_args(root, template, project), root, offline_env())
-        self.assertEqual(proc.returncode, 0, combined(proc))
+        assert proc.returncode == 0, combined(proc)
         return project
 
     def test_common_files_exist_as_exact_owned_skeleton(self) -> None:
         actual = {
             path.relative_to(COMMON).as_posix() for path in COMMON.rglob("*") if path.is_file()
         }
-        self.assertEqual(actual, COMMON_FILES)
+        assert actual == COMMON_FILES
         for relative in sorted(COMMON_FILES):
             text = (COMMON / relative).read_text(encoding="utf-8")
-            self.assertTrue(text.strip(), f"empty common template: {relative}")
+            assert text.strip(), f"empty common template: {relative}"
             for line in text.splitlines():
-                self.assertLessEqual(len(line), 120, f"long line in {relative}: {line}")
+                assert len(line) <= 120, f"long line in {relative}: {line}"
 
     def test_rendered_common_config_gates_and_mise_parse_and_match_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
-            self.assertEqual(
+            assert (
                 {
                     path.relative_to(project).as_posix()
                     for path in project.rglob("*")
                     if path.is_file()
-                },
-                COMMON_DESTINATIONS,
-            )
+                }
+            ) == COMMON_DESTINATIONS
             for path in sorted(project.rglob("*")):
                 if path.is_file():
                     text = path.read_text(encoding="utf-8")
-                    self.assertNotIn("@@", text, f"unresolved token in rendered {path}")
+                    assert "@@" not in text, f"unresolved token in rendered {path}"
                     lowered = text.lower()
-                    self.assertNotIn("core.secrets", lowered)
-                    self.assertNotIn("core.vulnerabilities", lowered)
-                    self.assertNotIn("spdx", lowered)
+                    assert "core.secrets" not in lowered
+                    assert "core.vulnerabilities" not in lowered
+                    assert "spdx" not in lowered
 
             config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
-            self.assertEqual(config["devbase"]["profiles"], ["core", "ci"])
-            self.assertEqual(config["devbase"]["components"], [])
-            self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertNotIn("source", config["devbase"])
-            self.assertEqual(config["devbase"]["extensions"], [])
-            self.assertNotIn("spdx", config["license"])
-            self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
-            self.assertEqual(config["license"]["copyright_year"], "2026")
-            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
-            self.assertIn("overrides", config)
-            self.assertEqual(config["overrides"].get("exclude"), [])
-            self.assertEqual(config["overrides"].get("excluded_tools"), [])
+            assert config["devbase"]["profiles"] == ["core", "ci"]
+            assert config["devbase"]["components"] == []
+            assert config["devbase"]["exclude_components"] == []
+            assert "source" not in config["devbase"]
+            assert config["devbase"]["extensions"] == []
+            assert "spdx" not in config["license"]
+            assert config["license"]["copyright_holder"] == "Sample Holder"
+            assert config["license"]["copyright_year"] == "2026"
+            assert set(config["license"]) == {"copyright_holder", "copyright_year"}
+            assert "overrides" in config
+            assert config["overrides"].get("exclude") == []
+            assert config["overrides"].get("excluded_tools") == []
 
             gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
-            self.assertEqual(gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
-            self.assertNotIn("core.secrets", gates["profile_checks"])
-            self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
-            self.assertNotIn("dev:check-core-license-policy", gates["fast"])
-            self.assertIn("dev:check-core-license-policy", gates["required"])
-            self.assertIn("dev:check-core-license-policy", gates["pre-push"])
-            self.assertIn("dev:check-core-license-policy", gates["full"])
+            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
+            assert "core.secrets" not in gates["profile_checks"]
+            assert "core.vulnerabilities" not in gates["profile_checks"]
+            assert "dev:check-core-license-policy" not in gates["fast"]
+            assert "dev:check-core-license-policy" in gates["required"]
+            assert "dev:check-core-license-policy" in gates["pre-push"]
+            assert "dev:check-core-license-policy" in gates["full"]
             for task_name in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
-                self.assertIn(task_name, gates["required"])
-                self.assertIn(task_name, gates["fast"])
-                self.assertIn(task_name, gates["pre-push"])
-                self.assertIn(task_name, gates["full"])
-            self.assertIn("test", gates["required"])
-            self.assertIn("test", gates["pre-push"])
-            self.assertIn("test", gates["full"])
-            self.assertNotIn("test", gates["fast"])
+                assert task_name in gates["required"]
+                assert task_name in gates["fast"]
+                assert task_name in gates["pre-push"]
+                assert task_name in gates["full"]
+            assert "test" in gates["required"]
+            assert "test" in gates["pre-push"]
+            assert "test" in gates["full"]
+            assert "test" not in gates["fast"]
             for task_name in gates["required"]:
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
 
             mise = tomllib.loads((project / "mise.toml").read_text(encoding="utf-8"))
-            self.assertEqual(mise["tools"], EXPECTED_TOOLS)
-            self.assertNotIn("bun", (project / "mise.toml").read_text(encoding="utf-8").lower())
+            assert mise["tools"] == EXPECTED_TOOLS
+            assert "bun" not in (project / "mise.toml").read_text(encoding="utf-8").lower()
             raw_mise = tomllib.loads((COMMON / "mise.toml.tmpl").read_text(encoding="utf-8"))
-            self.assertEqual(raw_mise["tools"], EXPECTED_TOOLS)
+            assert raw_mise["tools"] == EXPECTED_TOOLS
 
             raw_config = tomllib.loads(
                 (COMMON / ".devbase/config.toml.tmpl").read_text(encoding="utf-8")
             )
-            self.assertEqual(raw_config["devbase"]["profiles"], ["core", "ci"])
-            self.assertNotIn("source", raw_config["devbase"])
-            self.assertNotIn(
-                "source =",
-                (COMMON / ".devbase/config.toml.tmpl").read_text(encoding="utf-8"),
+            assert raw_config["devbase"]["profiles"] == ["core", "ci"]
+            assert "source" not in raw_config["devbase"]
+            assert "source =" not in (COMMON / ".devbase/config.toml.tmpl").read_text(
+                encoding="utf-8"
             )
             raw_gates = tomllib.loads(
                 (COMMON / ".devbase/gates.toml.tmpl").read_text(encoding="utf-8")
             )
-            self.assertEqual(raw_gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
+            assert raw_gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
 
     def test_taskfile_prek_and_ci_caller_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn(
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
-                taskfile,
+            assert (
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
+                in taskfile
             )
-            self.assertIn("flatten: true", taskfile)
-            self.assertNotIn(".devbase/taskfile.yml", taskfile)
-            self.assertNotIn("remotes:", taskfile)
-            self.assertNotIn("core.secrets", taskfile)
-            self.assertNotIn("core.vulnerabilities", taskfile)
-            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn(
-                "prek validate-config .pre-commit-config.yaml",
-                task_block(taskfile, "prek-validate"),
+            assert "flatten: true" in taskfile
+            assert ".devbase/taskfile.yml" not in taskfile
+            assert "remotes:" not in taskfile
+            assert "core.secrets" not in taskfile
+            assert "core.vulnerabilities" not in taskfile
+            assert "task --offline dev:check" in task_block(taskfile, "devbase-check")
+            assert "prek validate-config .pre-commit-config.yaml" in task_block(
+                taskfile, "prek-validate"
             )
 
             fast_calls = task_calls(task_block(taskfile, "fast"))
-            self.assertIn("devbase-check", fast_calls)
-            self.assertIn("prek-validate", fast_calls)
-            self.assertIn("dev:check-ci-actionlint", fast_calls)
-            self.assertIn("dev:check-ci-zizmor", fast_calls)
-            self.assertNotIn("dev:check-core-license-policy", fast_calls)
-            self.assertNotIn("test", fast_calls)
+            assert "devbase-check" in fast_calls
+            assert "prek-validate" in fast_calls
+            assert "dev:check-ci-actionlint" in fast_calls
+            assert "dev:check-ci-zizmor" in fast_calls
+            assert "dev:check-core-license-policy" not in fast_calls
+            assert "test" not in fast_calls
             pre_push_calls = task_calls(task_block(taskfile, "pre-push"))
-            self.assertIn("fast", pre_push_calls)
-            self.assertIn("test", pre_push_calls)
-            self.assertIn("dev:check-core-license-policy", pre_push_calls)
+            assert "fast" in pre_push_calls
+            assert "test" in pre_push_calls
+            assert "dev:check-core-license-policy" in pre_push_calls
             full_calls = task_calls(task_block(taskfile, "full"))
-            self.assertIn("fast", full_calls)
-            self.assertIn("test", full_calls)
-            self.assertIn("dev:check-core-license-policy", full_calls)
+            assert "fast" in full_calls
+            assert "test" in full_calls
+            assert "dev:check-core-license-policy" in full_calls
             full_expanded = expand_tasks(taskfile, "full")
             gates = tomllib.loads((project / ".devbase/gates.toml").read_text(encoding="utf-8"))
             for task_name in gates["required"]:
-                self.assertIn(task_name, full_expanded)
+                assert task_name in full_expanded
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, full_expanded)
-            self.assertNotIn("dev:check-core-license-policy", expand_tasks(taskfile, "fast"))
+                assert task_name in full_expanded
+            assert "dev:check-core-license-policy" not in expand_tasks(taskfile, "fast")
             for commit_gate in ("commit-msg", "commitlint"):
-                self.assertNotIn(commit_gate, taskfile.lower())
+                assert commit_gate not in taskfile.lower()
 
-            self.assertIn("task: dev:setup", task_block(taskfile, "hooks"))
-            self.assertNotIn("prek install", taskfile)
+            assert "task: dev:setup" in task_block(taskfile, "hooks")
+            assert "prek install" not in taskfile
 
             ci_text = (project / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-            self.assertIn("pull_request:", ci_text)
-            self.assertIn("workflow_dispatch:", ci_text)
-            self.assertIn("branches:\n      - main", ci_text)
-            self.assertNotIn("write-all", ci_text.lower())
-            self.assertNotIn("devbase-security.yml", ci_text)
-            self.assertNotIn("devbase-docs-site.yml", ci_text)
+            assert "pull_request:" in ci_text
+            assert "workflow_dispatch:" in ci_text
+            assert "branches:\n      - main" in ci_text
+            assert "write-all" not in ci_text.lower()
+            assert "devbase-security.yml" not in ci_text
+            assert "devbase-docs-site.yml" not in ci_text
             uses_lines = [
                 line.strip() for line in ci_text.splitlines() if line.strip().startswith("uses:")
             ]
-            self.assertEqual(len(uses_lines), 3)
+            assert len(uses_lines) == 3
             expected_uses = {
                 "./.github/workflows/devbase-fast.yml",
                 "./.github/workflows/devbase-pre-push.yml",
                 "./.github/workflows/devbase-full.yml",
             }
-            self.assertEqual(
-                {line.split()[1] for line in uses_lines},
-                expected_uses,
-            )
+            assert {line.split()[1] for line in uses_lines} == expected_uses
             for line in uses_lines:
-                self.assertIn(ZIZMOR_IGNORE, line)
-                self.assertNotIn("@", line)
-            self.assertIn("permissions:\n  contents: read", ci_text)
-            self.assertIn("contents: read", ci_text)
-            self.assertNotIn("commitlint", ci_text.lower())
+                assert ZIZMOR_IGNORE in line
+                assert "@" not in line
+            assert "permissions:\n  contents: read" in ci_text
+            assert "contents: read" in ci_text
+            assert "commitlint" not in ci_text.lower()
 
             for path in (project / "taskfile.yml", project / "mise.toml"):
                 lowered = path.read_text(encoding="utf-8").lower()
-                self.assertNotIn("commitlint", lowered, f"commitlint added in {path}")
+                assert "commitlint" not in lowered, f"commitlint added in {path}"
 
-    def test_common_yaml_toml_parse_checks(self) -> None:
+    def test_common_yaml_toml_parse_checks(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
@@ -1048,7 +869,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 ".devbase/gates.toml",
                 "mise.toml",
             ):
-                with self.subTest(toml=relative):
+                with subtests.test(toml=relative):
                     tomllib.loads((project / relative).read_text(encoding="utf-8"))
             for raw in sorted(COMMON_FILES):
                 if raw.endswith(".toml.tmpl"):
@@ -1063,8 +884,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 ),
             }
             for path, root_keys in yaml_paths.items():
-                with self.subTest(yaml=path.name):
-                    assert_yaml_structure(self, path, root_keys)
+                with subtests.test(yaml=path.name):
+                    assert_yaml_structure(path, root_keys)
             raw_yaml = {
                 COMMON / "taskfile.yml.tmpl": ("version", "includes", "tasks"),
                 COMMON / ".github/workflows/ci.yml.tmpl": (
@@ -1075,8 +896,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 ),
             }
             for raw, root_keys in raw_yaml.items():
-                with self.subTest(raw_yaml=raw.name):
-                    assert_yaml_structure(self, raw, root_keys)
+                with subtests.test(raw_yaml=raw.name):
+                    assert_yaml_structure(raw, root_keys)
 
     def test_common_docs_have_links_commit_rule_and_safe_line_lengths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1086,26 +907,26 @@ class CommonSkeletonContractTests(unittest.TestCase):
             ru_path = project / "docs/ru/README.md"
             en = en_path.read_text(encoding="utf-8")
             ru = ru_path.read_text(encoding="utf-8")
-            self.assertIn("(../ru/README.md)", en)
-            self.assertIn("(../en/README.md)", ru)
-            self.assertIn("sample-project", en)
-            self.assertIn("sample-project", ru)
+            assert "(../ru/README.md)" in en
+            assert "(../en/README.md)" in ru
+            assert "sample-project" in en
+            assert "sample-project" in ru
             for doc in (en, ru):
-                self.assertIn("https://github.com/kisev/devbase.git", doc)
-                self.assertIn("task dev:setup", doc)
-                self.assertIn(".pre-commit-config.yaml", doc)
-                self.assertIn("prek", doc)
-                self.assertIn("dev:sync", doc)
+                assert "https://github.com/kisev/devbase.git" in doc
+                assert "task dev:setup" in doc
+                assert ".pre-commit-config.yaml" in doc
+                assert "prek" in doc
+                assert "dev:sync" in doc
             for path, text in ((en_path, en), (ru_path, ru)):
                 for line in text.splitlines():
-                    self.assertLessEqual(len(line), 120, f"long rendered line in {path}: {line}")
-            assert_commit_rule(self, en, en_path)
-            assert_commit_rule(self, ru, ru_path)
+                    assert len(line) <= 120, f"long rendered line in {path}: {line}"
+            assert_commit_rule(en, en_path)
+            assert_commit_rule(ru, ru_path)
             for text, is_en in ((en, True), (ru, False)):
-                self.assertNotIn("commitlint", text.lower())
-                self.assertIn("task dev:sync", text)
-                self.assertIn("task full", text)
-                self.assertIn("CHANGELOG.md", text)
+                assert "commitlint" not in text.lower()
+                assert "task dev:sync" in text
+                assert "task full" in text
+                assert "CHANGELOG.md" in text
                 for needle in (
                     "changelog/en.md",
                     "changelog/ru.md",
@@ -1114,7 +935,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     "human-written" if is_en else "вручную",
                     "no automatic" if is_en else "не используется",
                 ):
-                    self.assertIn(needle, text, f"missing {needle!r} in rendered docs")
+                    assert needle in text, f"missing {needle!r} in rendered docs"
 
             chooser_path = project / "CHANGELOG.md"
             en_changelog_path = project / "changelog/en.md"
@@ -1122,31 +943,31 @@ class CommonSkeletonContractTests(unittest.TestCase):
             chooser = chooser_path.read_text(encoding="utf-8")
             en_changelog = en_changelog_path.read_text(encoding="utf-8")
             ru_changelog = ru_changelog_path.read_text(encoding="utf-8")
-            self.assertIn("(changelog/en.md)", chooser)
-            self.assertIn("(changelog/ru.md)", chooser)
-            self.assertIn("Keep a Changelog", chooser)
-            self.assertIn("no automatic generator", chooser.lower())
-            self.assertIn("(ru.md)", en_changelog)
-            self.assertIn("(en.md)", ru_changelog)
+            assert "(changelog/en.md)" in chooser
+            assert "(changelog/ru.md)" in chooser
+            assert "Keep a Changelog" in chooser
+            assert "no automatic generator" in chooser.lower()
+            assert "(ru.md)" in en_changelog
+            assert "(en.md)" in ru_changelog
             for path, text in (
                 (chooser_path, chooser),
                 (en_changelog_path, en_changelog),
                 (ru_changelog_path, ru_changelog),
             ):
-                self.assertIn("sample-project" if path != chooser_path else "# Changelog", text)
-                self.assertNotIn("@@", text)
+                assert ("sample-project" if path != chooser_path else "# Changelog") in text
+                assert "@@" not in text
                 for line in text.splitlines():
-                    self.assertLessEqual(len(line), 120, f"long rendered line in {path}: {line}")
+                    assert len(line) <= 120, f"long rendered line in {path}: {line}"
             for text in (en_changelog, ru_changelog):
-                self.assertIn("## [Unreleased]", text)
-                self.assertIn("### Added", text)
-                self.assertIn("Conventional Commits 1.0.0", text)
-                self.assertIn("(../CHANGELOG.md)", text)
+                assert "## [Unreleased]" in text
+                assert "### Added" in text
+                assert "Conventional Commits 1.0.0" in text
+                assert "(../CHANGELOG.md)" in text
 
     def test_core_agent_and_rendered_agents_include_commit_rule_and_boundaries(self) -> None:
         core = CORE_AGENT.read_text(encoding="utf-8")
         for line in core.splitlines():
-            self.assertLessEqual(len(line), 120, f"long line in core agent: {line}")
+            assert len(line) <= 120, f"long line in core agent: {line}"
         flat_core = re.sub(r"\s+", " ", core).lower()
         for needle in (
             "openspec",
@@ -1196,34 +1017,33 @@ class CommonSkeletonContractTests(unittest.TestCase):
             "no automatic",
             "new required gate",
         ):
-            self.assertIn(needle, flat_core, f"core agent missing {needle!r}")
-        assert_commit_rule(self, core, CORE_AGENT)
-        self.assertIn("not a new required gate", flat_core)
-        self.assertIn("explicit operator command", flat_core)
-        self.assertIn("CHANGELOG.md", core)
-        self.assertNotIn("@@DEVBASE_SOURCE@@", core)
-        self.assertNotIn("local devbase source", flat_core)
-        self.assertNotIn("remain in the local devbase checkout", flat_core)
+            assert needle in flat_core, f"core agent missing {needle!r}"
+        assert_commit_rule(core, CORE_AGENT)
+        assert "not a new required gate" in flat_core
+        assert "explicit operator command" in flat_core
+        assert "CHANGELOG.md" in core
+        assert "@@DEVBASE_SOURCE@@" not in core
+        assert "local devbase source" not in flat_core
+        assert "remain in the local devbase checkout" not in flat_core
         for token in re.findall(r"@@[^@\r\n]*@@", core):
-            self.assertIn(
-                token,
+            assert token in (
                 {
                     "@@PROJECT_NAME@@",
                     "@@DEVBASE_TASKFILE_SHA256@@",
                     "@@COPYRIGHT_HOLDER@@",
                     "@@COPYRIGHT_YEAR@@",
-                },
+                }
             )
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
             agents = (project / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertEqual(h1_headings(agents), ["# DevBase core agent rules"])
-            self.assertIn("Project: `sample-project`.", agents)
-            self.assertNotIn("## Python", agents)
-            self.assertNotIn("@@", agents)
-            assert_commit_rule(self, agents, project / "AGENTS.md")
+            assert h1_headings(agents) == ["# DevBase core agent rules"]
+            assert "Project: `sample-project`." in agents
+            assert "## Python" not in agents
+            assert "@@" not in agents
+            assert_commit_rule(agents, project / "AGENTS.md")
             flat_agents = re.sub(r"\s+", " ", agents).lower()
             for needle in (
                 "task dev:setup",
@@ -1239,9 +1059,9 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 "no automatic",
                 "new required gate",
             ):
-                self.assertIn(needle, flat_agents, f"rendered AGENTS.md missing {needle!r}")
-            self.assertNotIn("@@DEVBASE_SOURCE@@", agents)
-            self.assertNotIn("local devbase source", flat_agents)
+                assert needle in flat_agents, f"rendered AGENTS.md missing {needle!r}"
+            assert "@@DEVBASE_SOURCE@@" not in agents
+            assert "local devbase source" not in flat_agents
 
             source = root / "custom-source"
             make_actual_common_source(
@@ -1257,21 +1077,20 @@ class CommonSkeletonContractTests(unittest.TestCase):
             proc = run_command(
                 render_args(source, "generic", custom_project), source, offline_env()
             )
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             custom_agents = (custom_project / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertEqual(h1_headings(custom_agents), ["# DevBase core agent rules"])
-            self.assertIn("## Generic stack agent rules", custom_agents)
-            self.assertNotIn("\n# Generic stack agent rules", custom_agents)
-            self.assertLess(
-                custom_agents.index("# DevBase core agent rules"),
-                custom_agents.index("## Generic stack agent rules"),
+            assert h1_headings(custom_agents) == ["# DevBase core agent rules"]
+            assert "## Generic stack agent rules" in custom_agents
+            assert "\n# Generic stack agent rules" not in custom_agents
+            assert custom_agents.index("# DevBase core agent rules") < custom_agents.index(
+                "## Generic stack agent rules"
             )
-            self.assertIn("Stack guidance for `sample-project`.", custom_agents)
-            self.assertIn("# DevBase core agent rules\n", custom_agents)
+            assert "Stack guidance for `sample-project`." in custom_agents
+            assert "# DevBase core agent rules\n" in custom_agents
             core_rendered, stack_rendered = custom_agents.split("## Generic stack agent rules", 1)
-            self.assertTrue(core_rendered.endswith("\n\n"))
-            self.assertNotIn("@@", custom_agents)
-            self.assertTrue(stack_rendered.strip().endswith("Stack guidance for `sample-project`."))
+            assert core_rendered.endswith("\n\n")
+            assert "@@" not in custom_agents
+            assert stack_rendered.strip().endswith("Stack guidance for `sample-project`.")
 
     def test_agent_composition_demotes_setext_h1_and_preserves_fences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1307,26 +1126,20 @@ class CommonSkeletonContractTests(unittest.TestCase):
             proc_two = run_command(
                 render_args(source, "setext-stack", second), source, offline_env()
             )
-            self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-            self.assertEqual(proc_two.returncode, 0, combined(proc_two))
-            self.assertEqual(snapshot_tree(first), snapshot_tree(second))
+            assert proc_one.returncode == 0, combined(proc_one)
+            assert proc_two.returncode == 0, combined(proc_two)
+            assert snapshot_tree(first) == snapshot_tree(second)
             agents = (first / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertEqual(h1_headings(agents), ["# DevBase core agent rules"])
-            self.assertIn(
-                "Setext stack agent rules\n------------------------",
-                agents,
-            )
-            self.assertNotIn(
-                "Setext stack agent rules\n========================",
-                agents,
-            )
-            self.assertIn("Not a heading\n=============", agents)
-            self.assertIn("## Existing H2", agents)
-            self.assertIn("Second section\n--------------", agents)
-            self.assertIn("Use `sample-project` for stack work.", agents)
+            assert h1_headings(agents) == ["# DevBase core agent rules"]
+            assert "Setext stack agent rules\n------------------------" in agents
+            assert "Setext stack agent rules\n========================" not in agents
+            assert "Not a heading\n=============" in agents
+            assert "## Existing H2" in agents
+            assert "Second section\n--------------" in agents
+            assert "Use `sample-project` for stack work." in agents
 
 
-class BootstrapSafetyScanTests(unittest.TestCase):
+class TestBootstrapSafetyScan:
     def test_templates_agents_and_rendered_output_have_no_secret_patterns(self) -> None:
         paths = sorted(path for path in COMMON.rglob("*") if path.is_file())
         paths.append(CORE_AGENT)
@@ -1335,7 +1148,7 @@ class BootstrapSafetyScanTests(unittest.TestCase):
             make_actual_common_source(root)
             project = root / "project"
             proc = run_command(render_args(root, "base", project), root, offline_env())
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             paths.extend(sorted(path for path in project.rglob("*") if path.is_file()))
             for path in paths:
                 try:
@@ -1343,12 +1156,9 @@ class BootstrapSafetyScanTests(unittest.TestCase):
                 except UnicodeDecodeError:
                     continue
                 for name, pattern in SECRET_PATTERNS:
-                    self.assertIsNone(
-                        pattern.search(text),
-                        f"secret pattern {name} matched in {path}",
-                    )
+                    assert pattern.search(text) is None, f"secret pattern {name} matched in {path}"
                 if path.is_relative_to(project):
-                    self.assertNotIn("@@", text, f"unresolved placeholder in {path}")
+                    assert "@@" not in text, f"unresolved placeholder in {path}"
 
     def test_only_supported_placeholders_are_used_by_common_and_core_agent(self) -> None:
         allowed = {
@@ -1362,8 +1172,4 @@ class BootstrapSafetyScanTests(unittest.TestCase):
         for path in paths:
             text = path.read_text(encoding="utf-8")
             for token in re.findall(r"@@[^@\r\n]*@@", text):
-                self.assertIn(token, allowed, f"unknown placeholder {token} in {path}")
-
-
-if __name__ == "__main__":
-    unittest.main()
+                assert token in allowed, f"unknown placeholder {token} in {path}"

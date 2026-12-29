@@ -255,20 +255,16 @@ Every template preserves selected `core` and `ci` mappings, mandatory CI checks,
 
 ### Python
 
-`python` selects `profiles = ["core", "ci", "python"]` with `exclude_components = ["python.pytest"]`.
+The Python starter selects `profiles = ["core", "ci", "python"]` including `python.pytest`.
+The `argparse` CLI in `src/app/` runs with the standard library alone.
+The project owns `pyproject.toml` and `uv.lock`. The development group includes pytest 9.2.0 and
+pytest-xdist 3.9.0. Mise pins `ruff = "0.17.8"`, `ty = "1.5.0"` and `uv = "0.14.0"`.
 
-It provides:
-
-- uv project metadata: `pyproject.toml`, minimal `uv.lock` and `[tool.uv] package = false`;
-- a standard-library `argparse` CLI under `src/app/`;
-- standard-library `unittest` tests under `tests/`;
-- no third-party runtime dependency and no `pytest`/`typer`/`pydantic` requirement.
-
-Gates map `python.ruff-check`, `python.ruff-format`, `python.ty` and `python.uv-lock` in `fast`/`pre-push`/`full`.
-`task test` runs `python3 -m unittest discover -s tests -v`.
-
-Mise pins `ruff = "0.17.8"`, `ty = "1.5.0"` and `uv = "0.14.0"`. No pytest pin is present while `python.pytest` is
-excluded.
+Run `uv sync --locked` before the first check. All three tiers include `python.ruff-check`,
+`python.ruff-format`, `python.ty` and `python.uv-lock`. The `pre-push` and `full` tiers also run the suite once
+each. The `task test` shortcut calls `dev:check-python-pytest` to run the two greeting tests under `tests/` in
+parallel offline. Debug with `uv run --locked --offline pytest -n 0`.
+Existing projects can still exclude pytest through `exclude_components`.
 
 ### TypeScript
 

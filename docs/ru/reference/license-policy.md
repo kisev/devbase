@@ -88,7 +88,7 @@ private-test-tool используется для сборки. Лицензия
 Обычный набор тестов использует контролируемые данные, чтобы отказ сканера не блокировал сборку.
 
 ```bash
-python3 -m unittest tests.test_pack_license.InventoryProbe.probe_installed_providers -v
+uv run --locked --offline pytest -n 0 tests/probe_license.py
 ```
 
 ## Обновление снимка OSADL

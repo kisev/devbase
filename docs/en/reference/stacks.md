@@ -164,18 +164,19 @@ The `python` profile contains `python.ruff`, `python.ty`, `python.uv` and `pytho
 | `python.uv` | `uv-lock` | `uv lock --check` | `fast`, `full` | `python.uv` on `pyproject.toml`/`uv.lock` |
 | `python.pytest` | `pytest` | `uv run pytest` | `pre-push`, `full` | none |
 
-Preferred stack guidance: use `uv` for environments, lockfiles and command execution (`uv sync`, `uv lock --check`,
-`uv run`), `ruff` for linting and formatting, `ty` for type checking and `pytest` when tests are adopted. Keep starter
-projects standard-library only (`argparse`/`unittest`) with no third-party runtime dependency and opt into
-`python.pytest` only when tests need pytest. `python.uv` pins `uv = "0.14.0"` (mise registry backend, Apache-2.0 OR
-MIT) and `python.pytest` pins `"pipx:pytest" = "9.2.0"` (pipx backend, MIT). `pytest` stays out of `fast` and out of
-commit hooks.
+Use `uv` for environments, lockfiles and command execution (`uv sync`, `uv lock --check`, `uv run`), `ruff` for
+linting and formatting, `ty` for type checking and `pytest` for tests. The Python starter includes `python.pytest`.
+DevBase and the starter use `uv sync --locked` to install pytest 9.2.0 and pytest-xdist 3.9.0 from `uv.lock`
+for development only. The `argparse` CLI uses the standard library. Run `task test` for parallel tests or
+`uv run --locked --offline pytest -n 0` for serial debugging. Tests stay out of `fast` and commit hooks.
+
+Mise supplies `uv = "0.14.0"` (Apache-2.0 OR MIT). The standalone pin `"pipx:pytest" = "9.2.0"` (MIT)
+remains available to other projects. Selecting `python.pytest` alone leaves pytest options project-owned.
 
 Rejected higher-sprawl alternatives: do not add a second environment or lockfile manager (`Poetry`, Conda or
 `pip-tools`) alongside `uv`, a second lint/format stack (`Black`, `isort`, `Flake8` or `Pylint`) alongside `ruff`,
-another type checker (for example `mypy` or `pyright`) alongside `ty`, or a second test runner or parallel test stack
-alongside `pytest`. Keep one tool per role: prefer `uv`/`ruff`/`ty`/`pytest` where selected, and avoid third-party
-runtime dependencies for standard-library starters (`argparse`/`unittest`).
+another type checker (for example `mypy` or `pyright`) alongside `ty`, or a second test runner alongside `pytest`.
+Prefer `uv`/`ruff`/`ty`/`pytest` where selected and avoid third-party runtime dependencies for the starter CLI.
 
 ## TypeScript: one Oxc stack, tsc and Vitest on Node LTS/npm
 
@@ -261,7 +262,7 @@ fixtures never invoke `govulncheck` and require no network access.
 
 ## Pins, licenses, clean installs and offline verification
 
-Every new or retained tool pin is explicit in `core/tools.toml` and mirrored in `mise.toml` with its backend and
+The catalog in `core/tools.toml` lists tools for `mise.toml`. Check the selected tools' backend and
 permissive/allow-tier license: `uv` (mise registry, Apache-2.0 OR MIT), `pipx:pytest` (pipx, MIT), `node` (mise
 registry, MIT), `npm:oxlint` (npm, MIT), `npm:oxfmt` (npm, MIT), `npm:typescript` (npm, Apache-2.0), `npm:vitest` (npm,
 MIT), `cargo-nextest` (mise registry, MIT OR Apache-2.0), `cargo-deny` (mise registry, MIT OR Apache-2.0), `go` (mise

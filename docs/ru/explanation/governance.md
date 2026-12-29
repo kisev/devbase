@@ -341,14 +341,14 @@ Shell-компоненты опущены, потому что в репозит
 | `dev:check-python-ruff-check` | `fast`, `pre-push`, `full` | `ruff check .` |
 | `dev:check-python-ruff-format` | `fast`, `pre-push`, `full` | `ruff format --check .` |
 | `dev:check-python-ty` | `fast`, `pre-push`, `full` | `ty check .` |
-| `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
+| `test` | `pre-push`, `full` | `uv run --locked --offline pytest` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
 `task fast` — гейт внутреннего цикла. Он запускает `devbase-check`, `prek-validate`, выбранные проверки компонентов
 docs и python и обязательные CI-проверки `dev:check-ci-actionlint`/`dev:check-ci-zizmor`. Он не запускает проверку
 политики лицензий.
 
-`task pre-push` добавляет к fast юнит-тесты, валидацию OpenSpec и `dev:check-core-license-policy`.
+`task pre-push` добавляет к fast набор тестов pytest, валидацию OpenSpec и `dev:check-core-license-policy`.
 
 `task full` — полный гейт merge: fast, политика лицензий, тесты и валидация OpenSpec. Он остаётся обязательным перед
 merge.

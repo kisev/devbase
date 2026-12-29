@@ -2,9 +2,9 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
-import unittest
 from pathlib import Path
+
+import pytest
 
 from scripts import devbase
 
@@ -27,11 +27,10 @@ FAST = [
 FULL = [*FAST, "dev:check-core-license-policy", "test", "openspec-validate"]
 
 
-class DogfoodGates(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.project = Path(tmp.name)
+class TestDogfoodGates:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path):
+        self.project = tmp_path
         self.calls = self.project / "calls"
         self.dispatch = self.project / "dispatch"
         self.gates = self.project / devbase.GATES_REL
@@ -42,7 +41,7 @@ class DogfoodGates(unittest.TestCase):
         # Keep real tier dispatch and record leaf requests without executing project checks.
         task = shutil.which("task")
         if task is None:
-            self.fail("Task is required for offline gate verification")
+            pytest.fail("Task is required for offline gate verification")
         self.task = task
         shim = self.project / "task"
         shim.write_text(
@@ -85,62 +84,61 @@ esac
             capture_output=True,
             text=True,
         )
-        self.assertEqual(result.returncode != 0, error, result.stderr)
+        assert (result.returncode != 0) == error, result.stderr
         return result
 
-    def test_public_and_mapped_tiers(self):
+    def test_public_and_mapped_tiers(self, subtests):
         traces = {}
         for tier in devbase.TIERS:
             for name in (tier, "dev:" + tier):
-                with self.subTest(name=name):
+                with subtests.test(name=name):
                     self.invoke(name)
-                    self.assertEqual(
-                        self.dispatch.read_text().splitlines(),
-                        ["dev:" + tier] if name == tier else [],
+                    assert self.dispatch.read_text().splitlines() == (
+                        ["dev:" + tier] if name == tier else []
                     )
                     traces[name] = self.calls.read_text().splitlines()
-                    self.assertEqual(traces[name], FAST if tier == "fast" else FULL)
-        self.assertEqual(traces["fast"], traces["full"][: len(FAST)])
-        self.assertEqual(traces["pre-push"], traces["full"])
-        self.assertEqual(traces["full"].count("test"), 1)
+                    assert traces[name] == (FAST if tier == "fast" else FULL)
+        assert traces["fast"] == traces["full"][: len(FAST)]
+        assert traces["pre-push"] == traces["full"]
+        assert traces["full"].count("test") == 1
 
-    def test_public_wrapper_can_fail_after_identical_leaves(self):
+    def test_public_wrapper_can_fail_after_identical_leaves(self, subtests):
         taskfile = self.project / "taskfile.yml"
         command = "      - task --offline dev:pre-push"
         taskfile.write_text(taskfile.read_text().replace(command, command + "\n      - exit 23"))
         for name in ("full", "dev:pre-push", "pre-push"):
-            with self.subTest(name=name):
+            with subtests.test(name=name):
                 self.invoke(name, error=name == "pre-push")
-                self.assertEqual(self.calls.read_text().splitlines(), FULL)
+                assert self.calls.read_text().splitlines() == FULL
 
-    def test_shared_failure_stops_public_and_mapped_paths(self):
+    def test_shared_failure_stops_public_and_mapped_paths(self, subtests):
         for name in ("full", "pre-push", "dev:full", "dev:pre-push"):
-            with self.subTest(name=name):
+            with subtests.test(name=name):
                 self.invoke(name, fail=FULL[13], error=True)
-                self.assertEqual(self.calls.read_text().splitlines(), FULL[:14])
+                assert self.calls.read_text().splitlines() == FULL[:14]
 
     def test_diagnostics(self):
         gates = self.gates.read_text()
         self.gates.write_text(gates.replace('fast = "dev:check-python-ty"', 'fast = "missing"'))
-        self.assertIn("tier_end.fast", self.invoke("fast", error=True).stderr)
-        self.assertIn("GATES: gates: tier_end.fast", self.invoke("dev:check", error=True).stdout)
+        assert "tier_end.fast" in self.invoke("fast", error=True).stderr
+        assert "GATES: gates: tier_end.fast" in self.invoke("dev:check", error=True).stdout
         self.gates.write_text(gates)
         (self.project / devbase.CONFIG_REL).write_text("[broken")
         for name in ("fast", "dev:check"):
             result = self.invoke(name, error=True)
-            self.assertIn("invalid config", result.stderr)
-            self.assertIn(".devbase/config.toml", result.stderr)
-            self.assertEqual(self.calls.read_text(), "")
+            assert "invalid config" in result.stderr
+            assert ".devbase/config.toml" in result.stderr
+            assert self.calls.read_text() == ""
 
     def test_measurement(self):
         report = json.loads(self.invoke("dev:measure").stdout)
-        self.assertEqual(report["timing_mode"], "single-pass-prefix")
-        self.assertEqual(self.calls.read_text().splitlines(), FULL)
+        assert report["timing_mode"] == "single-pass-prefix"
+        assert self.calls.read_text().splitlines() == FULL
         fast, push, full = report["tiers"]
-        self.assertEqual([t["task"] for t in fast["tasks"]], FAST)
-        self.assertEqual([t["task"] for t in full["tasks"]], FULL)
-        self.assertEqual(push["tasks"], full["tasks"])
-        self.assertEqual(push["duration_ms"], full["duration_ms"])
+        assert [t["task"] for t in fast["tasks"]] == FAST
+        assert [t["task"] for t in full["tasks"]] == FULL
+        assert push["tasks"] == full["tasks"]
+        assert push["duration_ms"] == full["duration_ms"]
 
         data, _ = devbase._load_gate_context(ROOT, None)
         self.gates.write_text(
@@ -149,5 +147,5 @@ esac
             + "".join(f'"{key}" = "{value}"\n' for key, value in data["profile_checks"].items())
         )
         report = json.loads(self.invoke("dev:measure").stdout)
-        self.assertEqual(report["timing_mode"], "independent")
-        self.assertEqual(self.calls.read_text().splitlines(), FAST + FULL + FULL)
+        assert report["timing_mode"] == "independent"
+        assert self.calls.read_text().splitlines() == FAST + FULL + FULL

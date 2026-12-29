@@ -7,7 +7,6 @@ import os
 import subprocess
 import sys
 import tomllib
-import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -103,13 +102,22 @@ EXPECTED_PINS = {
 }
 
 
-class ToolchainTests(unittest.TestCase):
-    def test_selected_pins_match_canonical_table_with_explicit_backends(self) -> None:
-        mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
+def project_pins():
+    tools = tomllib.loads((REPO / "mise.toml").read_text())["tools"]
+    assert "pipx:pytest" not in tools
+    lock = tomllib.loads((REPO / "uv.lock").read_text())
+    packages = {p["name"]: p["version"] for p in lock["package"]}
+    assert packages["pytest-xdist"] == "3.9.0"
+    # The catalog key also identifies the optional standalone distribution.
+    return {**tools, "pipx:pytest": packages["pytest"]}
+
+
+class TestToolchain:
+    def test_selected_pins_match_canonical_table_with_explicit_backends(self, subtests) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         config_data = tomllib.loads((REPO / ".devbase" / "config.toml").read_text(encoding="utf-8"))
 
-        mise_tools = mise_data["tools"]
+        mise_tools = project_pins()
         canonical_tools = canonical_data["tools"]
         profile_tools = canonical_data["profile_tools"]
         profiles = set(config_data["devbase"]["profiles"])
@@ -124,34 +132,33 @@ class ToolchainTests(unittest.TestCase):
                     selected.append(tool)
 
         for tool in selected:
-            with self.subTest(tool=tool):
-                self.assertIn(tool, mise_tools, f"selected tool {tool} is not pinned in mise.toml")
-                self.assertIn(tool, canonical_tools, f"selected tool {tool} has no canonical pin")
-                self.assertEqual(mise_tools[tool], canonical_tools[tool])
-                self.assertIn(tool, TOOL_BINARIES)
+            with subtests.test(tool=tool):
+                assert tool in mise_tools, f"selected tool {tool} is not pinned in mise.toml"
+                assert tool in canonical_tools, f"selected tool {tool} has no canonical pin"
+                assert mise_tools[tool] == canonical_tools[tool]
+                assert tool in TOOL_BINARIES
 
         for tool, version in canonical_tools.items():
             if tool == "mise":
                 continue
-            with self.subTest(canonical_tool=tool):
-                self.assertIn(tool, mise_tools, f"canonical tool {tool} missing from mise.toml")
-                self.assertEqual(mise_tools[tool], version)
-                self.assertIn(tool, TOOL_BINARIES)
+            with subtests.test(canonical_tool=tool):
+                assert tool in mise_tools, f"canonical tool {tool} missing from mise.toml"
+                assert mise_tools[tool] == version
+                assert tool in TOOL_BINARIES
 
         for backend_tool in sorted(tool for tool in canonical_tools if ":" in tool):
-            with self.subTest(backend_tool=backend_tool):
-                self.assertIn(backend_tool, mise_tools)
-                self.assertTrue(backend_tool.startswith(BACKEND_PREFIXES))
+            with subtests.test(backend_tool=backend_tool):
+                assert backend_tool in mise_tools
+                assert backend_tool.startswith(BACKEND_PREFIXES)
 
         profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
         for tool in profile_tool_names:
-            with self.subTest(profile_tool=tool):
-                self.assertIn(tool, canonical_tools, f"profile tool {tool} has no canonical pin")
-                self.assertIn(tool, mise_tools, f"profile tool {tool} is not pinned in mise.toml")
-                self.assertEqual(mise_tools[tool], canonical_tools[tool])
-        self.assertTrue({"task", "aqua:j178/prek", "python"}.issubset(profile_tool_names))
-        self.assertEqual(
-            profile_tools,
+            with subtests.test(profile_tool=tool):
+                assert tool in canonical_tools, f"profile tool {tool} has no canonical pin"
+                assert tool in mise_tools, f"profile tool {tool} is not pinned in mise.toml"
+                assert mise_tools[tool] == canonical_tools[tool]
+        assert {"task", "aqua:j178/prek", "python"}.issubset(profile_tool_names)
+        assert profile_tools == (
             {
                 "core": ["task", "aqua:j178/prek", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
                 "docs": [
@@ -175,21 +182,21 @@ class ToolchainTests(unittest.TestCase):
                 "go": ["go", "staticcheck", "go:golang.org/x/vuln/cmd/govulncheck"],
                 "ci": ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"],
                 "security": ["gitleaks", "trivy"],
-            },
+            }
         )
-        self.assertEqual(profile_tools["ci"], ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"])
-        self.assertEqual(profile_tools["security"], ["gitleaks", "trivy"])
+        assert profile_tools["ci"] == ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"]
+        assert profile_tools["security"] == ["gitleaks", "trivy"]
         for security_tool in ("gitleaks", "trivy"):
-            with self.subTest(security_tool=security_tool):
-                self.assertIn(security_tool, canonical_tools)
-                self.assertIn(security_tool, mise_tools)
-                self.assertEqual(canonical_tools[security_tool], mise_tools[security_tool])
+            with subtests.test(security_tool=security_tool):
+                assert security_tool in canonical_tools
+                assert security_tool in mise_tools
+                assert canonical_tools[security_tool] == mise_tools[security_tool]
         for scanner in ("grant", "syft", "grype", "osv-scanner"):
-            with self.subTest(absent_scanner=scanner):
-                self.assertNotIn(scanner, canonical_tools)
-                self.assertNotIn(scanner, mise_tools)
-                self.assertNotIn(scanner, profile_tool_names)
-                self.assertFalse(any(scanner in key.lower() for key in canonical_tools))
+            with subtests.test(absent_scanner=scanner):
+                assert scanner not in canonical_tools
+                assert scanner not in mise_tools
+                assert scanner not in profile_tool_names
+                assert not any(scanner in key.lower() for key in canonical_tools)
         removed_tools = (
             "lefthook",
             "bun",
@@ -197,45 +204,43 @@ class ToolchainTests(unittest.TestCase):
             "npm:vitepress",
         )
         for tool in removed_tools:
-            with self.subTest(removed_tool=tool):
-                self.assertNotIn(tool, canonical_tools)
-                self.assertNotIn(tool, mise_tools)
-                self.assertNotIn(tool, profile_tool_names)
+            with subtests.test(removed_tool=tool):
+                assert tool not in canonical_tools
+                assert tool not in mise_tools
+                assert tool not in profile_tool_names
         for plain_key in ("actionlint", "zizmor", "prek"):
-            with self.subTest(plain_tool_key=plain_key):
-                self.assertNotIn(plain_key, canonical_tools)
-                self.assertNotIn(plain_key, mise_tools)
-        self.assertEqual(canonical_tools["gitleaks"], "8.30.1")
-        self.assertEqual(canonical_tools["trivy"], "0.77.0")
-        self.assertEqual(canonical_tools["npm:markdownlint-cli2"], "0.25.0")
-        self.assertEqual(canonical_tools["pipx:mdformat"], "1.0.0")
-        self.assertEqual(canonical_tools["ty"], "1.5.0")
-        self.assertEqual(canonical_tools["aqua:owenlamont/ryl"], "0.30.1")
+            with subtests.test(plain_tool_key=plain_key):
+                assert plain_key not in canonical_tools
+                assert plain_key not in mise_tools
+        assert canonical_tools["gitleaks"] == "8.30.1"
+        assert canonical_tools["trivy"] == "0.77.0"
+        assert canonical_tools["npm:markdownlint-cli2"] == "0.25.0"
+        assert canonical_tools["pipx:mdformat"] == "1.0.0"
+        assert canonical_tools["ty"] == "1.5.0"
+        assert canonical_tools["aqua:owenlamont/ryl"] == "0.30.1"
         for tool, expected_version in EXPECTED_PINS.items():
-            with self.subTest(pin=tool):
-                self.assertEqual(canonical_tools[tool], expected_version)
-                self.assertEqual(mise_tools[tool], expected_version)
+            with subtests.test(pin=tool):
+                assert canonical_tools[tool] == expected_version
+                assert mise_tools[tool] == expected_version
 
-    def test_logical_check_tools_map_to_canonical_pins_and_binaries(self) -> None:
+    def test_logical_check_tools_map_to_canonical_pins_and_binaries(self, subtests) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
-        mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
         canonical_tools = canonical_data["tools"]
-        mise_tools = mise_data["tools"]
+        mise_tools = project_pins()
         profile_tools = canonical_data["profile_tools"]
         profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
         component_tools = {tool for tools in DEVBASE.COMPONENT_TOOLS.values() for tool in tools}
         for logical_tool, (pin_key, binary) in LOGICAL_CHECK_TOOL_PINS.items():
-            with self.subTest(logical_tool=logical_tool):
-                self.assertIn(logical_tool, component_tools)
-                self.assertIn(pin_key, canonical_tools)
-                self.assertIn(pin_key, mise_tools)
-                self.assertIn(pin_key, EXPECTED_PINS)
-                self.assertEqual(canonical_tools[pin_key], EXPECTED_PINS[pin_key])
-                self.assertEqual(mise_tools[pin_key], EXPECTED_PINS[pin_key])
-                self.assertIn(pin_key, profile_tool_names)
-                self.assertEqual(TOOL_BINARIES[pin_key], binary)
-        self.assertEqual(
-            set(LOGICAL_CHECK_TOOL_PINS),
+            with subtests.test(logical_tool=logical_tool):
+                assert logical_tool in component_tools
+                assert pin_key in canonical_tools
+                assert pin_key in mise_tools
+                assert pin_key in EXPECTED_PINS
+                assert canonical_tools[pin_key] == EXPECTED_PINS[pin_key]
+                assert mise_tools[pin_key] == EXPECTED_PINS[pin_key]
+                assert pin_key in profile_tool_names
+                assert TOOL_BINARIES[pin_key] == binary
+        assert set(LOGICAL_CHECK_TOOL_PINS) == (
             {
                 "prek",
                 "uv",
@@ -251,10 +256,10 @@ class ToolchainTests(unittest.TestCase):
                 "govulncheck",
                 "actionlint",
                 "zizmor",
-            },
+            }
         )
 
-    def test_tauri_cli_pin_is_canonical_and_template_matches(self) -> None:
+    def test_tauri_cli_pin_is_canonical_and_template_matches(self, subtests) -> None:
         canonical_data = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         mise_data = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
         template_mise = tomllib.loads(
@@ -266,45 +271,45 @@ class ToolchainTests(unittest.TestCase):
         canonical_tools = canonical_data["tools"]
         profile_tools = canonical_data["profile_tools"]
         profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
-        self.assertEqual(canonical_tools["npm:@tauri-apps/cli"], "2.13.1")
-        self.assertEqual(mise_data["tools"]["npm:@tauri-apps/cli"], "2.13.1")
-        self.assertEqual(template_mise["tools"]["npm:@tauri-apps/cli"], "2.13.1")
-        self.assertEqual(TOOL_BINARIES["npm:@tauri-apps/cli"], "tauri")
-        self.assertTrue("npm:@tauri-apps/cli".startswith(BACKEND_PREFIXES))
-        self.assertNotIn("npm:@tauri-apps/cli", profile_tool_names)
+        assert canonical_tools["npm:@tauri-apps/cli"] == "2.13.1"
+        assert mise_data["tools"]["npm:@tauri-apps/cli"] == "2.13.1"
+        assert template_mise["tools"]["npm:@tauri-apps/cli"] == "2.13.1"
+        assert TOOL_BINARIES["npm:@tauri-apps/cli"] == "tauri"
+        assert "npm:@tauri-apps/cli".startswith(BACKEND_PREFIXES)
+        assert "npm:@tauri-apps/cli" not in profile_tool_names
         for tool in ("bun", "electron", "npm:electron", "npm:vitepress", "vitepress"):
-            with self.subTest(absent_tool=tool):
-                self.assertNotIn(tool, canonical_tools)
-                self.assertNotIn(tool, mise_data["tools"])
-                self.assertNotIn(tool, template_mise["tools"])
+            with subtests.test(absent_tool=tool):
+                assert tool not in canonical_tools
+                assert tool not in mise_data["tools"]
+                assert tool not in template_mise["tools"]
         for tools in (canonical_tools, mise_data["tools"], template_mise["tools"]):
-            self.assertFalse(any("bun" in key.lower() for key in tools))
-            self.assertFalse(any("electron" in key.lower() for key in tools))
-            self.assertFalse(any("vitepress" in key.lower() for key in tools))
+            assert not any("bun" in key.lower() for key in tools)
+            assert not any("electron" in key.lower() for key in tools)
+            assert not any("vitepress" in key.lower() for key in tools)
 
-    def test_external_runtime_inputs_and_selected_checks_are_bound(self) -> None:
+    def test_external_runtime_inputs_and_selected_checks_are_bound(self, subtests) -> None:
         for relative in (
             "scripts/devbase.py",
             "remote/taskfile.yml",
             "templates/hooks/core.prek.yml",
             "packs/licenses/license_policy.py",
         ):
-            with self.subTest(runtime_input=relative):
-                self.assertTrue((REPO / relative).is_file(), relative)
+            with subtests.test(runtime_input=relative):
+                assert (REPO / relative).is_file(), relative
 
-        self.assertFalse((REPO / "packs/licenses/license-policy.toml").exists())
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
-        self.assertIn("trivy", DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"])
+        assert not (REPO / "packs/licenses/license-policy.toml").exists()
+        assert DEVBASE.COMPONENT_TOOLS["core.license-policy"] == (("devbase-script",))
+        assert "trivy" in DEVBASE.COMPONENT_TOOLS["security.vulnerabilities"]
         known_tools = {tool for tools in DEVBASE.COMPONENT_TOOLS.values() for tool in tools}
         for checks_file in sorted((REPO / "stacks").glob("*/checks.toml")):
             data = tomllib.loads(checks_file.read_text(encoding="utf-8"))
             for check in data.get("checks", []):
-                with self.subTest(profile=checks_file.parent.name, check=check["id"]):
-                    self.assertIn(check["tool"], known_tools)
+                with subtests.test(profile=checks_file.parent.name, check=check["id"]):
+                    assert check["tool"] in known_tools
                     command = check["command"]
-                    self.assertNotIn(".devbase/devbase.py", command)
-                    self.assertNotIn(".devbase/packs/", command)
-                    self.assertNotIn(".devbase/taskfile.yml", command)
+                    assert ".devbase/devbase.py" not in command
+                    assert ".devbase/packs/" not in command
+                    assert ".devbase/taskfile.yml" not in command
 
         core_checks = {
             check["id"]: check
@@ -312,13 +317,13 @@ class ToolchainTests(unittest.TestCase):
                 (REPO / "stacks" / "core" / "checks.toml").read_text(encoding="utf-8")
             )["checks"]
         }
-        self.assertEqual(
-            core_checks["prek-validate"]["command"],
-            "prek validate-config .pre-commit-config.yaml",
+        assert (
+            core_checks["prek-validate"]["command"]
+            == "prek validate-config .pre-commit-config.yaml"
         )
-        self.assertEqual(
-            core_checks["license-policy"]["command"],
-            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+        assert (
+            core_checks["license-policy"]["command"]
+            == 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
         )
 
     def test_selected_toolchain_binaries_start(self) -> None:
@@ -340,7 +345,9 @@ class ToolchainTests(unittest.TestCase):
         for tool in selected:
             binary = TOOL_BINARIES[tool]
             result = subprocess.run(
-                ["mise", "exec", "--", binary, "--version"],
+                [sys.executable, "-m", "pytest", "--version"]
+                if tool == "pipx:pytest"
+                else ["mise", "exec", "--", binary, "--version"],
                 cwd=str(REPO),
                 env=env,
                 capture_output=True,
@@ -353,8 +360,4 @@ class ToolchainTests(unittest.TestCase):
                     f"{tool} ({binary}) exit={result.returncode}: "
                     f"stdout={result.stdout.strip()!r} stderr={result.stderr.strip()!r}"
                 )
-        self.assertEqual(failures, [], "\n".join(failures))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert failures == [], "\n".join(failures)

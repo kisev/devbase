@@ -3,22 +3,21 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = "scripts/task_isolated.py"
 URL = "https://github.com/kisev/devbase.git"
 
 
-@unittest.skipUnless(sys.platform == "linux", "Linux user cache semantics")
-class IsolatedTaskTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux user cache semantics")
+class TestIsolatedTask:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path):
+        root = tmp_path
         upstream = root / "upstream"
         self.project = root / "consumer"
         self.temp = root / "temporary files"
@@ -92,42 +91,42 @@ tasks:
             timeout=30,
         )
 
-    def tearDown(self):
-        self.assertTrue(self.marker.exists())
-        self.assertEqual(list(self.temp.iterdir()), [])
-        self.assertFalse((self.project / ".task/remote").exists())
+    def teardown_method(self):
+        assert self.marker.exists()
+        assert list(self.temp.iterdir()) == []
+        assert not (self.project / ".task/remote").exists()
 
     def test_concurrent_discovery(self):
         with ThreadPoolExecutor(max_workers=6) as pool:
             results = list(pool.map(self.launch, ["--list-all"] * 12))
         for result in results:
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("dev:setup", result.stdout)
-        self.assertFalse(Path(self.env["TASK_REMOTE_CACHE_DIR"]).exists())
+            assert result.returncode == 0, result.stderr
+            assert "dev:setup" in result.stdout
+        assert not Path(self.env["TASK_REMOTE_CACHE_DIR"]).exists()
         for lang in ("en", "ru"):
             guide = (ROOT / f"docs/{lang}/how-to/adopt-components.md").read_text()
-            self.assertIn(f"python3 {HELPER} --list-all", guide)
-            self.assertIn(f"https://raw.githubusercontent.com/kisev/devbase/<SHA>/{HELPER}", guide)
-            self.assertIn("DEVBASE_ORIGINAL_CACHE_HOME", guide)
+            assert f"python3 {HELPER} --list-all" in guide
+            assert f"https://raw.githubusercontent.com/kisev/devbase/<SHA>/{HELPER}" in guide
+            assert "DEVBASE_ORIGINAL_CACHE_HOME" in guide
 
     def test_child_environment_arguments_and_status(self):
         result = self.launch("probe", "--", "--remote-cache-dir", "two words")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
         xdg, remote, original, args = result.stdout.splitlines()
-        self.assertEqual(original, str(self.original))
-        self.assertEqual(args, "--remote-cache-dir two words")
-        self.assertEqual(Path(xdg).parent, Path(remote).parent)
-        self.assertEqual(Path(xdg).parent.parent, self.temp)
-        self.assertEqual(self.launch("--exit-code", "failure").returncode, 17)
+        assert original == str(self.original)
+        assert args == "--remote-cache-dir two words"
+        assert Path(xdg).parent == Path(remote).parent
+        assert Path(xdg).parent.parent == self.temp
+        assert self.launch("--exit-code", "failure").returncode == 17
         for option in (["--remote-cache-dir", "other"], ["--remote-cache-dir=other"]):
-            self.assertIn("launcher owns", self.launch(*option, "probe").stderr)
+            assert "launcher owns" in self.launch(*option, "probe").stderr
 
     def test_checksum_rejected_before_task(self):
         self.taskfile.write_text(self.taskfile.read_text().replace(self.digest, "a" * 64))
         result = self.launch("probe")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("checksum", result.stderr.lower())
-        self.assertEqual(result.stdout, "")
+        assert result.returncode != 0
+        assert "checksum" in result.stderr.lower()
+        assert result.stdout == ""
 
     def test_offline_preserves_ordinary_cache(self):
         def ordinary(*args):
@@ -141,6 +140,6 @@ tasks:
 
         ordinary()
         result = self.launch("--offline", "--list-all")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("cache", result.stderr.lower())
+        assert result.returncode != 0
+        assert "cache" in result.stderr.lower()
         ordinary("--offline")

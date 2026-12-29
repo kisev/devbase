@@ -244,6 +244,12 @@ Instructions for agents working in the DevBase repository.
   and `docs/ru/reference/stacks.md`), document remote includes, the `dev:setup` task and the no-local-checkout
   requirement consistently, and prove documented examples and fixtures with offline tests without network use or
   secrets. Offline stack fixtures never invoke `govulncheck` or depend on network tools.
+- In DevBase and the Python starter, use the mise Python and uv. Prepare the development environment
+  with `uv sync --locked` before type checking or testing. The dev group includes `devbase-tests`
+  with pytest 9.2.0 and pytest-xdist 3.9.0. Keep the standalone pipx pin for other consumers.
+  Use native pytest fixtures, isolate writable state across workers and keep tests offline. Run
+  `task test` for the parallel suite or `uv run --locked --offline pytest -n 0` for serial debugging.
+  Each longer tier runs tests once. Keep them out of `fast` and commit hooks.
 - During iteration, run each active task's focused checks before marking its box. For DevBase itself, run
   `task full` on final inputs. It can cover local `task fast` or `task pre-push` only when their actual commands
   form an identical ordered prefix, including arguments, working directory, environment and failure behavior.

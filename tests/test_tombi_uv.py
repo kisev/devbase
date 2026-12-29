@@ -4,11 +4,11 @@ import json
 import os
 import shlex
 import shutil
-import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from scripts import devbase, tombi_uv
 from tests import test_remote_includes as fixtures
@@ -34,21 +34,21 @@ TREE = ("task", "--offline", "dev:check-docs-tombi-lint")
 HOOK = ("git", "hook", "run", "pre-commit")
 
 
-class SchemaTests(unittest.TestCase):
+class TestSchema:
     def test_directives_are_comments(self):
         for value in (b'"#:schema file"', b"'''a\n#:schema test\n'''", b'"""a\n# tombi: x\n"""'):
             text = b"description = " + value
-            self.assertFalse(tombi_uv.has_directive(text))
-            self.assertTrue(tombi_uv.has_directive(text + b"\n  #:schema ./other.json"))
+            assert not tombi_uv.has_directive(text)
+            assert tombi_uv.has_directive(text + b"\n  #:schema ./other.json")
 
-    def test_exact_paths_and_round_trip(self):
+    def test_exact_paths_and_round_trip(self, subtests):
         config = {"devbase": {"components": ["docs.tombi"]}, "overrides": {}}
         original = devbase.dump_config(config)
         for paths in ([], [PY, NESTED]):
             config["overrides"]["tombi_uv"] = paths
             text = devbase.dump_config(devbase.validate_config(config))
-            self.assertEqual(tomllib.loads(text)["overrides"].get("tombi_uv", []), paths)
-            self.assertEqual(text == original, not paths)
+            assert tomllib.loads(text)["overrides"].get("tombi_uv", []) == paths
+            assert (text == original) == (not paths)
         for invalid in (
             PY,
             [1],
@@ -64,42 +64,42 @@ class SchemaTests(unittest.TestCase):
             ["a\n/" + PY],
         ):
             config["overrides"]["tombi_uv"] = invalid
-            with self.subTest(invalid=invalid), self.assertRaises(devbase.DevbaseError):
+            with subtests.test(invalid=invalid), pytest.raises(devbase.DevbaseError):
                 devbase.validate_config(config)
         config["overrides"]["tombi_uv"] = [PY]
         config["devbase"]["components"] = []
-        with self.assertRaisesRegex(devbase.DevbaseError, "requires docs.tombi"):
+        with pytest.raises(devbase.DevbaseError, match=r"requires docs.tombi"):
             devbase.validate_config(config)
 
-    def test_pin_and_inputs(self):
+    def test_pin_and_inputs(self, tmp_path):
         config = {"overrides": {"tombi_uv": [PY]}}
-        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = tmp_path
         for name in ("core/tools.toml", devbase.UV_SCHEMA, devbase.UV_LICENSE):
             (source / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, source / name)
         inputs = devbase.runtime_inputs(source, {}, ["docs.tombi"], config)
-        self.assertIn(devbase.UV_SCHEMA, inputs)
-        self.assertNotIn(devbase.UV_SCHEMA, devbase.runtime_inputs(source, {}, ["docs.tombi"]))
+        assert devbase.UV_SCHEMA in inputs
+        assert devbase.UV_SCHEMA not in devbase.runtime_inputs(source, {}, ["docs.tombi"])
         for name in (devbase.UV_LICENSE, devbase.UV_SCHEMA, "core/tools.toml"):
             path = source / name
             path.write_text('[tools]\nuv = "changed"\n')
-            with self.assertRaisesRegex(devbase.DevbaseError, "tombi_uv"):
+            with pytest.raises(devbase.DevbaseError, match="tombi_uv"):
                 devbase.runtime_inputs(source, {}, ["docs.tombi"], config)
             shutil.copyfile(ROOT / name, path)
 
-    def test_native_filters_and_directives(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+    def test_native_filters_and_directives(self, tmp_path):
+        root = tmp_path.resolve()
         (root / "tombi.toml").write_text(RULES)
         for name in ("ignored/" + PY, "fmt/sub/" + PY, NESTED):
             path = root / name
             path.parent.mkdir(parents=True)
             path.write_text(BAD)
-            self.assertEqual(tombi_uv.run(root, [name]), int(name == NESTED))
+            assert tombi_uv.run(root, [name]) == int(name == NESTED)
         (root / "tombi.toml").write_text('[files]\ninclude = ["else.toml"]\n')
-        self.assertEqual(tombi_uv.run(root, [NESTED]), 0)
+        assert tombi_uv.run(root, [NESTED]) == 0
         (root / "tombi.toml").write_text(RULES)
         with patch("scripts.tombi_uv.subprocess.run") as launch:
-            self.assertEqual(tombi_uv.run(root, []), 0)
+            assert tombi_uv.run(root, []) == 0
             launch.assert_not_called()
         for text in (
             "#:schema ./other.json\n" + GOOD,
@@ -109,15 +109,15 @@ class SchemaTests(unittest.TestCase):
             'tool.uv.package = "bad"\n',
         ):
             (root / PY).write_text(text)
-            self.assertNotEqual(tombi_uv.run(root, [PY]), 0)
+            assert tombi_uv.run(root, [PY]) != 0
         (root / PY).unlink()
         (root / "link").symlink_to(root / "vendor/with space")
         for path in (root / PY, root / "link" / PY):
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError):
                 tombi_uv.run(root, [str(path.relative_to(root))])
 
 
-class TombiConsumer(fixtures.GitConsumerFixture):
+class TestTombiConsumer(fixtures.GitConsumerFixture):
     def trace_tombi(self):
         executable = shutil.which("tombi")
         assert executable
@@ -154,7 +154,7 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         runtime = (
             Path(self.env["XDG_CACHE_HOME"]) / "devbase" / self.main / manifest["runtime_sha256"]
         )
-        self.assertEqual((runtime / devbase.UV_SCHEMA).exists(), enabled)
+        assert (runtime / devbase.UV_SCHEMA).exists() == enabled
         return runtime
 
     def test_default_keeps_only_the_base_checks(self):
@@ -163,9 +163,8 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool("git", "add", PY)
         self.run_tool(*TREE)
         self.run_tool(*HOOK)
-        self.assertCountEqual(
-            log.read_text().splitlines(),
-            ["lint --offline .", f"lint --offline {PY}", f"format --check --offline {PY}"],
+        assert sorted(log.read_text().splitlines()) == sorted(
+            ["lint --offline .", f"lint --offline {PY}", f"format --check --offline {PY}"]
         )
 
     def test_installed_hook_and_tree(self):
@@ -178,8 +177,8 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool(*TREE)
         self.run_tool(*HOOK)
         calls = log.read_text().splitlines()
-        self.assertEqual(len(calls), 4)
-        self.assertEqual(sum("--no-cache" in line for line in calls), 1)
+        assert len(calls) == 4
+        assert sum("--no-cache" in line for line in calls) == 1
         root.write_text(BAD)
         self.run_tool(*TREE, fail=True)
         self.run_tool(*HOOK)
@@ -203,14 +202,14 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool("git", "add", str(other))
         log.write_text("")
         self.run_tool(*HOOK)
-        self.assertNotIn("--no-cache", log.read_text())
+        assert "--no-cache" not in log.read_text()
         other.write_text(BAD.replace(" = ", "="))
         self.run_tool(*HOOK)
         self.run_tool("git", "add", str(other))
         self.run_tool(*HOOK, fail=True)
         other.write_text(GOOD)
         self.run_tool("git", "add", str(other))
-        self.assertEqual((self.project / "tombi.toml").read_text(), RULES)
+        assert (self.project / "tombi.toml").read_text() == RULES
         schema = runtime / devbase.UV_SCHEMA
         schema.write_text("{}")
         self.run_tool(*TREE, fail=True, error="invalid DevBase runtime")
@@ -229,4 +228,4 @@ class TombiConsumer(fixtures.GitConsumerFixture):
             self.run_tool(*TREE)
             (self.project / PY).write_text(BAD)
             self.run_tool(*TREE, fail=True)
-            self.assertEqual(path.read_bytes(), data)
+            assert path.read_bytes() == data

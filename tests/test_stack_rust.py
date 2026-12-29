@@ -10,10 +10,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
-import unittest
 from pathlib import Path
+
+import pytest
 
 from tests.remote_target import fixture_env
 
@@ -70,11 +70,10 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 
-class RustStackContractTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-rust-stack-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name)
+class TestRustStackContract:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.base = tmp_path
 
     # -- fixture helpers -------------------------------------------------
 
@@ -229,8 +228,8 @@ class RustStackContractTests(unittest.TestCase):
 
     def runtime_dir(self, project: Path) -> Path:
         manifest = self.manifest(project)
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        assert manifest["schema_version"] == 3
+        assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
         runtime = (
             self.base
             / "cache"
@@ -238,7 +237,7 @@ class RustStackContractTests(unittest.TestCase):
             / manifest["base_source"]["commit"]
             / manifest["runtime_sha256"]
         )
-        self.assertTrue(runtime.is_dir(), f"missing verified runtime cache {runtime}")
+        assert runtime.is_dir(), f"missing verified runtime cache {runtime}"
         return runtime
 
     def assert_thin_devbase(self, project: Path) -> None:
@@ -247,11 +246,11 @@ class RustStackContractTests(unittest.TestCase):
             for path in (project / ".devbase").rglob("*")
             if path.is_file()
         }
-        self.assertLessEqual(entries, {"config.toml", "gates.toml", "manifest.json"})
-        self.assertFalse((project / ".devbase" / "devbase.py").exists())
-        self.assertFalse((project / ".devbase" / "taskfile.yml").exists())
-        self.assertFalse((project / ".devbase" / "lefthook.yml").exists())
-        self.assertFalse((project / ".devbase" / "packs").exists())
+        assert entries <= {"config.toml", "gates.toml", "manifest.json"}
+        assert not (project / ".devbase" / "devbase.py").exists()
+        assert not (project / ".devbase" / "taskfile.yml").exists()
+        assert not (project / ".devbase" / "lefthook.yml").exists()
+        assert not (project / ".devbase" / "packs").exists()
 
     def render_hooks(self, project: Path) -> str:
         manifest = self.manifest(project)
@@ -316,60 +315,58 @@ class RustStackContractTests(unittest.TestCase):
         checks = tomllib.loads(CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
         by_id = {check["id"]: check for check in checks}
 
-        self.assertEqual(
-            set(by_id),
-            {"rustfmt", "clippy", "nextest", "deny"},
+        assert set(by_id) == {"rustfmt", "clippy", "nextest", "deny"}
+        assert by_id["rustfmt"]["component"] == "rust.rustfmt"
+        assert by_id["rustfmt"]["tool"] == "rustfmt"
+        assert by_id["rustfmt"]["command"] == "cargo fmt --all -- --check"
+        assert by_id["rustfmt"]["tiers"] == ["fast", "full"]
+        assert by_id["clippy"]["component"] == "rust.clippy"
+        assert by_id["clippy"]["tool"] == "clippy"
+        assert (
+            by_id["clippy"]["command"] == "cargo clippy --all-targets --all-features -- -D warnings"
         )
-        self.assertEqual(by_id["rustfmt"]["component"], "rust.rustfmt")
-        self.assertEqual(by_id["rustfmt"]["tool"], "rustfmt")
-        self.assertEqual(by_id["rustfmt"]["command"], "cargo fmt --all -- --check")
-        self.assertEqual(by_id["rustfmt"]["tiers"], ["fast", "full"])
-        self.assertEqual(by_id["clippy"]["component"], "rust.clippy")
-        self.assertEqual(by_id["clippy"]["tool"], "clippy")
-        self.assertEqual(
-            by_id["clippy"]["command"],
-            "cargo clippy --all-targets --all-features -- -D warnings",
-        )
-        self.assertEqual(by_id["clippy"]["tiers"], ["pre-push", "full"])
+        assert by_id["clippy"]["tiers"] == ["pre-push", "full"]
 
-        self.assertEqual(by_id["nextest"]["component"], "rust.nextest")
-        self.assertEqual(by_id["nextest"]["tool"], "cargo-nextest")
-        self.assertEqual(by_id["nextest"]["command"], "cargo nextest run")
-        self.assertEqual(by_id["nextest"]["tiers"], ["pre-push", "full"])
+        assert by_id["nextest"]["component"] == "rust.nextest"
+        assert by_id["nextest"]["tool"] == "cargo-nextest"
+        assert by_id["nextest"]["command"] == "cargo nextest run"
+        assert by_id["nextest"]["tiers"] == ["pre-push", "full"]
 
-        self.assertEqual(by_id["deny"]["component"], "rust.deny")
-        self.assertEqual(by_id["deny"]["tool"], "cargo-deny")
-        self.assertEqual(by_id["deny"]["command"], "cargo deny --offline check bans sources")
-        self.assertEqual(by_id["deny"]["tiers"], ["pre-push", "full"])
+        assert by_id["deny"]["component"] == "rust.deny"
+        assert by_id["deny"]["tool"] == "cargo-deny"
+        assert by_id["deny"]["command"] == "cargo deny --offline check bans sources"
+        assert by_id["deny"]["tiers"] == ["pre-push", "full"]
 
         for check_id in ("clippy", "nextest", "deny"):
-            self.assertNotIn("fast", by_id[check_id]["tiers"], check_id)
+            assert "fast" not in by_id[check_id]["tiers"], check_id
 
     def test_deny_template_is_valid_minimal_bans_and_sources_config(self) -> None:
         text = DENY_TEMPLATE.read_text(encoding="utf-8")
-        self.assertNotIn("@@", text)
-        self.assertNotIn("[licenses]", text)
-        self.assertNotIn("[advisories]", text)
+        assert "@@" not in text
+        assert "[licenses]" not in text
+        assert "[advisories]" not in text
         lowered = text.lower()
-        self.assertNotIn("advisory", lowered)
+        assert "advisory" not in lowered
         urls = re.findall(r"https?://[^\s\"'\]]+", text)
-        self.assertEqual(urls, [CRATES_IO_INDEX])
+        assert urls == [CRATES_IO_INDEX]
 
         parsed = tomllib.loads(text)
-        self.assertEqual(set(parsed), {"bans", "sources"})
-        self.assertNotIn("licenses", parsed)
-        self.assertNotIn("advisories", parsed)
-        self.assertEqual(set(parsed["bans"]), {"multiple-versions", "wildcards"})
-        self.assertEqual(parsed["bans"]["multiple-versions"], "warn")
-        self.assertEqual(parsed["bans"]["wildcards"], "allow")
-        self.assertEqual(
-            set(parsed["sources"]),
-            {"unknown-registry", "unknown-git", "allow-registry", "allow-git"},
-        )
-        self.assertEqual(parsed["sources"]["unknown-registry"], "deny")
-        self.assertEqual(parsed["sources"]["unknown-git"], "deny")
-        self.assertEqual(parsed["sources"]["allow-registry"], [CRATES_IO_INDEX])
-        self.assertEqual(parsed["sources"]["allow-git"], [])
+        assert set(parsed) == {"bans", "sources"}
+        assert "licenses" not in parsed
+        assert "advisories" not in parsed
+        assert set(parsed["bans"]) == {"multiple-versions", "wildcards"}
+        assert parsed["bans"]["multiple-versions"] == "warn"
+        assert parsed["bans"]["wildcards"] == "allow"
+        assert set(parsed["sources"]) == {
+            "unknown-registry",
+            "unknown-git",
+            "allow-registry",
+            "allow-git",
+        }
+        assert parsed["sources"]["unknown-registry"] == "deny"
+        assert parsed["sources"]["unknown-git"] == "deny"
+        assert parsed["sources"]["allow-registry"] == [CRATES_IO_INDEX]
+        assert parsed["sources"]["allow-git"] == []
 
     def test_readme_documents_nextest_deny_clap_and_license_boundary(self) -> None:
         canonical = tomllib.loads(CANONICAL_TOOLS.read_text(encoding="utf-8"))["tools"]
@@ -404,20 +401,20 @@ class RustStackContractTests(unittest.TestCase):
             f'cargo-deny = "{deny_pin}"',
             "no hook snippet",
         ):
-            self.assertIn(needle, text, f"README missing {needle!r}")
+            assert needle in text, f"README missing {needle!r}"
         lowered = text.lower()
-        self.assertIn("must not duplicate", lowered)
-        self.assertIn("weaken", lowered)
-        self.assertIn("bypass", lowered)
+        assert "must not duplicate" in lowered
+        assert "weaken" in lowered
+        assert "bypass" in lowered
         for stale in (
             "stacks/rust/components/",
             "core/license-policy.toml",
             "core.secrets",
             "core.vulnerabilities",
         ):
-            self.assertNotIn(stale, text, f"README contains stale reference {stale!r}")
+            assert stale not in text, f"README contains stale reference {stale!r}"
 
-    def test_pin_backend_metadata_is_consistent(self) -> None:
+    def test_pin_backend_metadata_is_consistent(self, subtests) -> None:
         canonical_data = tomllib.loads(CANONICAL_TOOLS.read_text(encoding="utf-8"))
         mise_data = tomllib.loads(MISE_TOOLS.read_text(encoding="utf-8"))
         canonical_tools = canonical_data["tools"]
@@ -426,43 +423,43 @@ class RustStackContractTests(unittest.TestCase):
 
         nextest_pin = canonical_tools["cargo-nextest"]
         deny_pin = canonical_tools["cargo-deny"]
-        self.assertEqual(nextest_pin, "0.9.154")
-        self.assertEqual(deny_pin, "0.22.3")
+        assert nextest_pin == "0.9.154"
+        assert deny_pin == "0.22.3"
         for key, version in (
             ("cargo-nextest", nextest_pin),
             ("cargo-deny", deny_pin),
         ):
-            with self.subTest(tool=key):
-                self.assertEqual(mise_tools[key], version)
-                self.assertNotIn(":", key, "cargo-nextest/cargo-deny use mise registry backend")
-        self.assertEqual(profile_tools["rust"], ["rust", "cargo-nextest", "cargo-deny"])
-        self.assertIn("cargo-nextest", profile_tools["rust"])
-        self.assertIn("cargo-deny", profile_tools["rust"])
+            with subtests.test(tool=key):
+                assert mise_tools[key] == version
+                assert ":" not in key, "cargo-nextest/cargo-deny use mise registry backend"
+        assert profile_tools["rust"] == ["rust", "cargo-nextest", "cargo-deny"]
+        assert "cargo-nextest" in profile_tools["rust"]
+        assert "cargo-deny" in profile_tools["rust"]
 
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["rust.nextest"], ("cargo-nextest",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["rust.deny"], ("cargo-deny",))
+        assert DEVBASE.COMPONENT_TOOLS["rust.nextest"] == (("cargo-nextest",))
+        assert DEVBASE.COMPONENT_TOOLS["rust.deny"] == (("cargo-deny",))
         deny_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "rust.deny"
         ]
-        self.assertEqual(len(deny_artifacts), 1)
-        self.assertEqual(deny_artifacts[0].source, "stacks/rust/files/deny.toml.tmpl")
-        self.assertEqual(deny_artifacts[0].destination, "deny.toml")
-        self.assertEqual(deny_artifacts[0].tool, "cargo-deny")
+        assert len(deny_artifacts) == 1
+        assert deny_artifacts[0].source == "stacks/rust/files/deny.toml.tmpl"
+        assert deny_artifacts[0].destination == "deny.toml"
+        assert deny_artifacts[0].tool == "cargo-deny"
         nextest_artifacts = [
             artifact for artifact in DEVBASE.CATALOG if artifact.component == "rust.nextest"
         ]
-        self.assertEqual(nextest_artifacts, [])
+        assert nextest_artifacts == []
 
         checks = {
             check["id"]: check
             for check in tomllib.loads(CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
         }
-        self.assertEqual(checks["nextest"]["tool"], "cargo-nextest")
-        self.assertEqual(checks["deny"]["tool"], "cargo-deny")
+        assert checks["nextest"]["tool"] == "cargo-nextest"
+        assert checks["deny"]["tool"] == "cargo-deny"
 
     # -- engine integration ---------------------------------------------
 
-    def test_preset_equals_explicit_components_and_existing_checks_remain(self) -> None:
+    def test_preset_equals_explicit_components_and_existing_checks_remain(self, subtests) -> None:
         preset = self.make_project(name="preset")
         explicit = self.make_project(
             name="explicit",
@@ -472,34 +469,29 @@ class RustStackContractTests(unittest.TestCase):
 
         for project in (preset, explicit):
             proc = self.run_cli("sync", project)
-            self.assertEqual(proc.returncode, 0, self.combined(proc))
+            assert proc.returncode == 0, self.combined(proc)
 
         ignored = {".devbase/config.toml", ".devbase/manifest.json"}
-        self.assertEqual(
-            self.snapshot(preset, ignored),
-            self.snapshot(explicit, ignored),
-            "rust preset files must match explicit component selection",
+        assert self.snapshot(preset, ignored) == self.snapshot(explicit, ignored), (
+            "rust preset files must match explicit component selection"
         )
 
         preset_manifest = self.manifest(preset)
         explicit_manifest = self.manifest(explicit)
-        self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-        self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-        self.assertEqual(preset_manifest["base_fingerprint"], explicit_manifest["base_fingerprint"])
-        self.assertEqual(preset_manifest["runtime_sha256"], explicit_manifest["runtime_sha256"])
-        self.assertEqual(preset_manifest["check_keys"], explicit_manifest["check_keys"])
+        assert preset_manifest["components"] == explicit_manifest["components"]
+        assert preset_manifest["files"] == explicit_manifest["files"]
+        assert preset_manifest["base_fingerprint"] == explicit_manifest["base_fingerprint"]
+        assert preset_manifest["runtime_sha256"] == explicit_manifest["runtime_sha256"]
+        assert preset_manifest["check_keys"] == explicit_manifest["check_keys"]
         for component in RUST_COMPONENTS:
-            self.assertIn(component, preset_manifest["components"])
+            assert component in preset_manifest["components"]
         for core_component in CORE_COMPONENTS:
-            self.assertIn(core_component, preset_manifest["components"])
-        self.assertIn("deny.toml", preset_manifest["files"])
-        self.assertEqual(preset_manifest["files"]["deny.toml"]["tool"], "cargo-deny")
-        self.assertEqual(
-            preset_manifest["files"]["deny.toml"]["source"],
-            "stacks/rust/files/deny.toml.tmpl",
-        )
-        self.assertIn("rustfmt.toml", preset_manifest["files"])
-        self.assertIn("clippy.toml", preset_manifest["files"])
+            assert core_component in preset_manifest["components"]
+        assert "deny.toml" in preset_manifest["files"]
+        assert preset_manifest["files"]["deny.toml"]["tool"] == "cargo-deny"
+        assert preset_manifest["files"]["deny.toml"]["source"] == "stacks/rust/files/deny.toml.tmpl"
+        assert "rustfmt.toml" in preset_manifest["files"]
+        assert "clippy.toml" in preset_manifest["files"]
         for absent in (
             ".devbase/devbase.py",
             ".devbase/taskfile.yml",
@@ -507,7 +499,7 @@ class RustStackContractTests(unittest.TestCase):
             ".devbase/packs/licenses/license_policy.py",
             ".devbase/packs/licenses/license-policy.toml",
         ):
-            self.assertNotIn(absent, preset_manifest["files"])
+            assert absent not in preset_manifest["files"]
         for project in (preset, explicit):
             self.assert_thin_devbase(project)
             runtime = self.runtime_dir(project)
@@ -518,8 +510,8 @@ class RustStackContractTests(unittest.TestCase):
                 "templates/hooks/rust.rustfmt.yml",
                 "packs/licenses/license_policy.py",
             ):
-                self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
-            self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
+                assert (runtime / runtime_input).is_file(), runtime_input
+            assert not (runtime / "packs/licenses/license-policy.toml").exists()
 
         fake_bin = self.base / "bin-rust-preset"
         log = self.base / "rust-preset-invocations.log"
@@ -535,19 +527,19 @@ class RustStackContractTests(unittest.TestCase):
             ("dev:check-rust-nextest", "rust.nextest", "cargo nextest run"),
             ("dev:check-rust-deny", "rust.deny", "cargo deny --offline check bans sources"),
         ):
-            with self.subTest(task=task_name):
-                self.assertIn(task_key, preset_manifest["check_keys"])
+            with subtests.test(task=task_name):
+                assert task_key in preset_manifest["check_keys"]
                 log.unlink(missing_ok=True)
                 result = self.run_check(task_name, preset, env=check_env)
-                self.assertEqual(result.returncode, 0, self.combined(result))
+                assert result.returncode == 0, self.combined(result)
                 lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-                self.assertIn(command, lines)
+                assert command in lines
         license_proc = self.run_check("dev:check-core-license-policy", preset)
-        self.assertEqual(license_proc.returncode, 0, self.combined(license_proc))
+        assert license_proc.returncode == 0, self.combined(license_proc)
 
         hook_text = self.render_hooks(preset)
-        self.assertIn("name: rustfmt", hook_text)
-        self.assertIn("rustfmt --check", hook_text)
+        assert "name: rustfmt" in hook_text
+        assert "rustfmt --check" in hook_text
         for tier_only in (
             "name: nextest",
             "name: deny",
@@ -556,74 +548,70 @@ class RustStackContractTests(unittest.TestCase):
             "dev:check-rust-nextest",
             "dev:check-rust-deny",
         ):
-            self.assertNotIn(tier_only, hook_text)
+            assert tier_only not in hook_text
 
         for component in ("rust.nextest", "rust.deny"):
-            self.assertFalse(
-                (REPO / "templates" / "hooks" / f"{component}.yml").exists(),
-                f"tier-only component {component} must not have a hook snippet",
+            assert not (REPO / "templates" / "hooks" / f"{component}.yml").exists(), (
+                f"tier-only component {component} must not have a hook snippet"
             )
 
         rendered_deny = tomllib.loads((preset / "deny.toml").read_text(encoding="utf-8"))
-        self.assertEqual(set(rendered_deny), {"bans", "sources"})
-        self.assertEqual(rendered_deny["bans"]["multiple-versions"], "warn")
-        self.assertEqual(rendered_deny["bans"]["wildcards"], "allow")
-        self.assertEqual(rendered_deny["sources"]["unknown-registry"], "deny")
-        self.assertEqual(rendered_deny["sources"]["unknown-git"], "deny")
-        self.assertEqual(rendered_deny["sources"]["allow-registry"], [CRATES_IO_INDEX])
-        self.assertEqual(rendered_deny["sources"]["allow-git"], [])
-        self.assertNotIn("licenses", rendered_deny)
-        self.assertNotIn("advisories", rendered_deny)
-        self.assertEqual(
-            (preset / "deny.toml").read_bytes(),
-            (explicit / "deny.toml").read_bytes(),
-        )
+        assert set(rendered_deny) == {"bans", "sources"}
+        assert rendered_deny["bans"]["multiple-versions"] == "warn"
+        assert rendered_deny["bans"]["wildcards"] == "allow"
+        assert rendered_deny["sources"]["unknown-registry"] == "deny"
+        assert rendered_deny["sources"]["unknown-git"] == "deny"
+        assert rendered_deny["sources"]["allow-registry"] == [CRATES_IO_INDEX]
+        assert rendered_deny["sources"]["allow-git"] == []
+        assert "licenses" not in rendered_deny
+        assert "advisories" not in rendered_deny
+        assert (preset / "deny.toml").read_bytes() == (explicit / "deny.toml").read_bytes()
 
         for project in (preset, explicit):
             self.write_gates(project)
             gates = self.run_cli("gates", project)
-            self.assertEqual(gates.returncode, 0, self.combined(gates))
+            assert gates.returncode == 0, self.combined(gates)
             check = self.run_cli("check", project)
-            self.assertEqual(check.returncode, 0, self.combined(check))
+            assert check.returncode == 0, self.combined(check)
 
-    def test_generated_tasks_and_gates_require_nextest_and_deny_in_full(self) -> None:
+    def test_generated_tasks_and_gates_require_nextest_and_deny_in_full(self, subtests) -> None:
         project = self.make_project(name="gates")
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         self.write_gates(project)
         gates = self.run_cli("gates", project)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
+        assert gates.returncode == 0, self.combined(gates)
         check = self.run_cli("check", project)
-        self.assertEqual(check.returncode, 0, self.combined(check))
+        assert check.returncode == 0, self.combined(check)
 
         for missing_component in ("rust.nextest", "rust.deny"):
-            with self.subTest(missing_mapping=missing_component):
+            with subtests.test(missing_mapping=missing_component):
                 mapping = {**CORE_PROFILE_CHECKS, **RUST_CHECK_KEYS}
                 del mapping[missing_component]
                 self.write_gates(project, mapping=mapping)
                 missing = self.run_cli("gates", project)
-                self.assertNotEqual(missing.returncode, 0)
-                self.assertIn(missing_component, self.combined(missing))
-                self.assertIn("not mapped", self.combined(missing))
+                assert missing.returncode != 0
+                assert missing_component in self.combined(missing)
+                assert "not mapped" in self.combined(missing)
 
         for component, task in (
             ("rust.nextest", "dev:check-rust-nextest"),
             ("rust.deny", "dev:check-rust-deny"),
             ("core.license-policy", "dev:check-core-license-policy"),
         ):
-            with self.subTest(not_in_full=component):
+            with subtests.test(not_in_full=component):
                 self.write_gates(project, drop_from_full=task)
                 not_full = self.run_cli("gates", project)
-                self.assertNotEqual(not_full.returncode, 0)
-                self.assertIn(component, self.combined(not_full))
-                self.assertIn("full", self.combined(not_full).lower())
+                assert not_full.returncode != 0
+                assert component in self.combined(not_full)
+                assert "full" in self.combined(not_full).lower()
                 check_failed = self.run_cli("check", project)
-                self.assertNotEqual(check_failed.returncode, 0)
-                self.assertIn("GATES:", self.combined(check_failed))
+                assert check_failed.returncode != 0
+                assert "GATES:" in self.combined(check_failed)
 
         self.write_gates(project)
         restored = self.run_cli("gates", project)
-        self.assertEqual(restored.returncode, 0, self.combined(restored))
+        assert restored.returncode == 0, self.combined(restored)
 
     def test_component_selection_and_exclusion(self) -> None:
         individual = self.make_project(
@@ -632,30 +620,30 @@ class RustStackContractTests(unittest.TestCase):
             components=["rust.nextest"],
         )
         sync = self.run_cli("sync", individual)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         for absent in ("rustfmt.toml", "clippy.toml", "deny.toml"):
-            self.assertFalse((individual / absent).exists(), absent)
+            assert not (individual / absent).exists(), absent
         self.assert_thin_devbase(individual)
         individual_manifest = self.manifest(individual)
         individual_keys = set(individual_manifest["check_keys"])
-        self.assertIn("rust.nextest", individual_keys)
+        assert "rust.nextest" in individual_keys
         for absent_key in ("rust.rustfmt", "rust.clippy", "rust.deny"):
-            self.assertNotIn(absent_key, individual_keys)
+            assert absent_key not in individual_keys
         for component in CORE_COMPONENTS:
-            self.assertIn(component, individual_manifest["components"])
-        self.assertIn("rust.nextest", individual_manifest["components"])
+            assert component in individual_manifest["components"]
+        assert "rust.nextest" in individual_manifest["components"]
         for absent_component in ("rust.rustfmt", "rust.clippy", "rust.deny"):
-            self.assertNotIn(absent_component, individual_manifest["components"])
+            assert absent_component not in individual_manifest["components"]
         individual_hooks = self.render_hooks(individual)
-        self.assertNotIn("name: rustfmt", individual_hooks)
+        assert "name: rustfmt" not in individual_hooks
         self.write_gates(
             individual,
             mapping={**CORE_PROFILE_CHECKS, "rust.nextest": "dev:check-rust-nextest"},
         )
         individual_gates = self.run_cli("gates", individual)
-        self.assertEqual(individual_gates.returncode, 0, self.combined(individual_gates))
+        assert individual_gates.returncode == 0, self.combined(individual_gates)
         individual_check = self.run_cli("check", individual)
-        self.assertEqual(individual_check.returncode, 0, self.combined(individual_check))
+        assert individual_check.returncode == 0, self.combined(individual_check)
 
         deny_only = self.make_project(
             name="deny-only",
@@ -663,15 +651,15 @@ class RustStackContractTests(unittest.TestCase):
             components=["rust.deny"],
         )
         deny_sync = self.run_cli("sync", deny_only)
-        self.assertEqual(deny_sync.returncode, 0, self.combined(deny_sync))
-        self.assertTrue((deny_only / "deny.toml").is_file())
-        self.assertFalse((deny_only / "rustfmt.toml").exists())
-        self.assertFalse((deny_only / "clippy.toml").exists())
+        assert deny_sync.returncode == 0, self.combined(deny_sync)
+        assert (deny_only / "deny.toml").is_file()
+        assert not (deny_only / "rustfmt.toml").exists()
+        assert not (deny_only / "clippy.toml").exists()
         self.assert_thin_devbase(deny_only)
         deny_keys = self.check_keys(deny_only)
-        self.assertIn("rust.deny", deny_keys)
+        assert "rust.deny" in deny_keys
         for absent_key in ("rust.rustfmt", "rust.clippy", "rust.nextest"):
-            self.assertNotIn(absent_key, deny_keys)
+            assert absent_key not in deny_keys
 
         excluded = self.make_project(
             name="excluded-deny",
@@ -679,10 +667,10 @@ class RustStackContractTests(unittest.TestCase):
             exclude_components=["rust.deny"],
         )
         excluded_sync = self.run_cli("sync", excluded)
-        self.assertEqual(excluded_sync.returncode, 0, self.combined(excluded_sync))
-        self.assertFalse((excluded / "deny.toml").exists())
-        self.assertTrue((excluded / "rustfmt.toml").is_file())
-        self.assertTrue((excluded / "clippy.toml").is_file())
+        assert excluded_sync.returncode == 0, self.combined(excluded_sync)
+        assert not (excluded / "deny.toml").exists()
+        assert (excluded / "rustfmt.toml").is_file()
+        assert (excluded / "clippy.toml").is_file()
         self.assert_thin_devbase(excluded)
         excluded_manifest = self.manifest(excluded)
         excluded_keys = set(excluded_manifest["check_keys"])
@@ -692,15 +680,15 @@ class RustStackContractTests(unittest.TestCase):
             "rust.nextest",
             "core.license-policy",
         ):
-            self.assertIn(present_key, excluded_keys)
-        self.assertNotIn("rust.deny", excluded_keys)
-        self.assertNotIn("rust.deny", excluded_manifest["components"])
-        self.assertIn("rust.nextest", excluded_manifest["components"])
-        self.assertIn("core.license-policy", excluded_manifest["components"])
-        self.assertNotIn("deny.toml", excluded_manifest["files"])
+            assert present_key in excluded_keys
+        assert "rust.deny" not in excluded_keys
+        assert "rust.deny" not in excluded_manifest["components"]
+        assert "rust.nextest" in excluded_manifest["components"]
+        assert "core.license-policy" in excluded_manifest["components"]
+        assert "deny.toml" not in excluded_manifest["files"]
         excluded_runtime = self.runtime_dir(excluded)
-        self.assertTrue((excluded_runtime / "packs/licenses/license_policy.py").is_file())
-        self.assertFalse((excluded_runtime / "packs/licenses/license-policy.toml").exists())
+        assert (excluded_runtime / "packs/licenses/license_policy.py").is_file()
+        assert not (excluded_runtime / "packs/licenses/license-policy.toml").exists()
         excluded_mapping = {
             key: task
             for key, task in {**CORE_PROFILE_CHECKS, **RUST_CHECK_KEYS}.items()
@@ -708,97 +696,94 @@ class RustStackContractTests(unittest.TestCase):
         }
         self.write_gates(excluded, mapping=excluded_mapping)
         excluded_gates = self.run_cli("gates", excluded)
-        self.assertEqual(excluded_gates.returncode, 0, self.combined(excluded_gates))
+        assert excluded_gates.returncode == 0, self.combined(excluded_gates)
         excluded_check = self.run_cli("check", excluded)
-        self.assertEqual(excluded_check.returncode, 0, self.combined(excluded_check))
+        assert excluded_check.returncode == 0, self.combined(excluded_check)
 
     def test_license_policy_is_not_overridden_by_cargo_deny(self) -> None:
         project = self.make_project(name="license-boundary")
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
 
         checks = tomllib.loads(CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
         deny_check = next(check for check in checks if check["id"] == "deny")
         command = deny_check["command"]
-        self.assertEqual(command, "cargo deny --offline check bans sources")
-        self.assertNotIn("licenses", command)
-        self.assertNotIn("advisories", command)
-        self.assertNotIn("--all-features", command)
+        assert command == "cargo deny --offline check bans sources"
+        assert "licenses" not in command
+        assert "advisories" not in command
+        assert "--all-features" not in command
 
         deny_text = (project / "deny.toml").read_text(encoding="utf-8")
-        self.assertNotIn("[licenses]", deny_text)
-        self.assertNotIn("[advisories]", deny_text)
+        assert "[licenses]" not in deny_text
+        assert "[advisories]" not in deny_text
         deny_config = tomllib.loads(deny_text)
-        self.assertEqual(set(deny_config), {"bans", "sources"})
-        self.assertNotIn("licenses", deny_config)
-        self.assertNotIn("advisories", deny_config)
+        assert set(deny_config) == {"bans", "sources"}
+        assert "licenses" not in deny_config
+        assert "advisories" not in deny_config
 
         core_checks = {
             check["id"]: check
             for check in tomllib.loads(CORE_CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
         }
-        self.assertEqual(core_checks["license-policy"]["component"], "core.license-policy")
-        self.assertEqual(core_checks["license-policy"]["tiers"], ["pre-push", "full"])
-        self.assertEqual(
-            core_checks["license-policy"]["command"],
-            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+        assert core_checks["license-policy"]["component"] == "core.license-policy"
+        assert core_checks["license-policy"]["tiers"] == ["pre-push", "full"]
+        assert (
+            core_checks["license-policy"]["command"]
+            == 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
         )
-        self.assertNotIn("fast", core_checks["license-policy"]["tiers"])
+        assert "fast" not in core_checks["license-policy"]["tiers"]
 
         self.assert_thin_devbase(project)
         manifest = self.manifest(project)
-        self.assertIn("core.license-policy", manifest["components"])
+        assert "core.license-policy" in manifest["components"]
         for absent in (
             ".devbase/packs/licenses/license_policy.py",
             ".devbase/packs/licenses/license-policy.toml",
         ):
-            self.assertNotIn(absent, manifest["files"])
+            assert absent not in manifest["files"]
         runtime = self.runtime_dir(project)
-        self.assertTrue((runtime / "packs/licenses/license_policy.py").is_file())
-        self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
+        assert (runtime / "packs/licenses/license_policy.py").is_file()
+        assert not (runtime / "packs/licenses/license-policy.toml").exists()
         hook_text = self.render_hooks(project)
-        self.assertNotIn("license-policy", hook_text)
+        assert "license-policy" not in hook_text
 
         all_mapping = {**CORE_PROFILE_CHECKS, **RUST_CHECK_KEYS}
         self.write_gates(project, mapping=all_mapping)
         gates = self.run_cli("gates", project)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
+        assert gates.returncode == 0, self.combined(gates)
 
         mapping_without_license = {
             key: task for key, task in all_mapping.items() if key != "core.license-policy"
         }
         self.write_gates(project, mapping=mapping_without_license)
         missing_mapping = self.run_cli("gates", project)
-        self.assertNotEqual(missing_mapping.returncode, 0)
-        self.assertIn("core.license-policy", self.combined(missing_mapping))
+        assert missing_mapping.returncode != 0
+        assert "core.license-policy" in self.combined(missing_mapping)
 
         self.write_gates(project, drop_from_full="dev:check-core-license-policy")
         not_in_full = self.run_cli("gates", project)
-        self.assertNotEqual(not_in_full.returncode, 0)
-        self.assertIn("core.license-policy", self.combined(not_in_full))
-        self.assertIn("full", self.combined(not_in_full).lower())
+        assert not_in_full.returncode != 0
+        assert "core.license-policy" in self.combined(not_in_full)
+        assert "full" in self.combined(not_in_full).lower()
 
-    def test_rustfmt_and_clippy_regression(self) -> None:
+    def test_rustfmt_and_clippy_regression(self, subtests) -> None:
         project = self.make_project(name="regression")
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
 
         checks = {
             check["id"]: check
             for check in tomllib.loads(CHECKS_FILE.read_text(encoding="utf-8"))["checks"]
         }
-        self.assertEqual(checks["rustfmt"]["component"], "rust.rustfmt")
-        self.assertEqual(
-            checks["rustfmt"]["command"],
-            "cargo fmt --all -- --check",
+        assert checks["rustfmt"]["component"] == "rust.rustfmt"
+        assert checks["rustfmt"]["command"] == "cargo fmt --all -- --check"
+        assert checks["rustfmt"]["tiers"] == ["fast", "full"]
+        assert checks["clippy"]["component"] == "rust.clippy"
+        assert (
+            checks["clippy"]["command"]
+            == "cargo clippy --all-targets --all-features -- -D warnings"
         )
-        self.assertEqual(checks["rustfmt"]["tiers"], ["fast", "full"])
-        self.assertEqual(checks["clippy"]["component"], "rust.clippy")
-        self.assertEqual(
-            checks["clippy"]["command"],
-            "cargo clippy --all-targets --all-features -- -D warnings",
-        )
-        self.assertEqual(checks["clippy"]["tiers"], ["pre-push", "full"])
+        assert checks["clippy"]["tiers"] == ["pre-push", "full"]
 
         self.assert_thin_devbase(project)
         fake_bin = self.base / "bin-rust-regression"
@@ -812,46 +797,46 @@ class RustStackContractTests(unittest.TestCase):
                 "cargo clippy --all-targets --all-features -- -D warnings",
             ),
         ):
-            with self.subTest(task=task_name):
+            with subtests.test(task=task_name):
                 log.unlink(missing_ok=True)
                 result = self.run_check(task_name, project, env=check_env)
-                self.assertEqual(result.returncode, 0, self.combined(result))
+                assert result.returncode == 0, self.combined(result)
                 lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-                self.assertIn(command, lines)
-        self.assertTrue((project / "rustfmt.toml").is_file())
-        self.assertTrue((project / "clippy.toml").is_file())
+                assert command in lines
+        assert (project / "rustfmt.toml").is_file()
+        assert (project / "clippy.toml").is_file()
         hook_text = self.render_hooks(project)
-        self.assertIn("name: rustfmt", hook_text)
-        self.assertIn(r"\.rs$", hook_text)
-        self.assertIn("entry: rustfmt --check", hook_text)
+        assert "name: rustfmt" in hook_text
+        assert r"\.rs$" in hook_text
+        assert "entry: rustfmt --check" in hook_text
 
     def test_isolated_offline_sync_check(self) -> None:
         project = self.make_project(name="offline")
         first = self.run_cli("sync", project)
-        self.assertEqual(first.returncode, 0, self.combined(first))
-        self.assertIn("CREATE deny.toml", first.stdout)
-        self.assertIn("CREATE .devbase/manifest.json", first.stdout)
+        assert first.returncode == 0, self.combined(first)
+        assert "CREATE deny.toml" in first.stdout
+        assert "CREATE .devbase/manifest.json" in first.stdout
         self.assert_thin_devbase(project)
         self.runtime_dir(project)
 
         second = self.run_cli("sync", project)
-        self.assertEqual(second.returncode, 0, self.combined(second))
-        self.assertIn("No changes", second.stdout)
+        assert second.returncode == 0, self.combined(second)
+        assert "No changes" in second.stdout
 
         self.write_gates(project)
         gates = self.run_cli("gates", project)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
-        self.assertEqual(gates.stdout.strip(), "ok")
+        assert gates.returncode == 0, self.combined(gates)
+        assert gates.stdout.strip() == "ok"
 
         check = self.run_cli("check", project)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertIn("OK", check.stdout)
+        assert check.returncode == 0, self.combined(check)
+        assert "OK" in check.stdout
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
+        assert shutil.which("prek") is not None, "prek must be installed"
         project = self.make_project(name="staged-hooks")
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         env = fixture_env()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
@@ -865,7 +850,7 @@ class RustStackContractTests(unittest.TestCase):
             result = subprocess.run(
                 command, cwd=project, env=env, capture_output=True, text=True, check=False
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            assert result.returncode == 0, result.stderr
         (project / "sample.rs").write_text("pub fn fixture() {}\n", encoding="utf-8")
         add = subprocess.run(
             ["git", "add", "sample.rs"],
@@ -875,7 +860,7 @@ class RustStackContractTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(add.returncode, 0, add.stderr)
+        assert add.returncode == 0, add.stderr
 
         fake_bin = self.base / "bin-rust-staged"
         log = self.base / "rust-staged-invocations.log"
@@ -890,10 +875,10 @@ class RustStackContractTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(staged.returncode, 0, self.combined(staged))
+        assert staged.returncode == 0, self.combined(staged)
         lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertIn("rustfmt --check sample.rs", lines)
-        self.assertFalse(any("cargo " in line or "nextest" in line for line in lines))
+        assert "rustfmt --check sample.rs" in lines
+        assert not any("cargo " in line or "nextest" in line for line in lines)
 
         self.make_fake_tools(fake_bin, ("rustfmt",), log, exit_code=5)
         log.unlink(missing_ok=True)
@@ -905,12 +890,7 @@ class RustStackContractTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertNotEqual(failure.returncode, 0)
-        self.assertIn(
-            "rustfmt --check sample.rs",
-            log.read_text(encoding="utf-8").splitlines() if log.exists() else [],
+        assert failure.returncode != 0
+        assert "rustfmt --check sample.rs" in (
+            log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

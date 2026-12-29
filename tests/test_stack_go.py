@@ -6,14 +6,15 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
-import unittest
 from pathlib import Path
+
+import pytest
 
 from tests.remote_target import fixture_env
 
@@ -70,11 +71,10 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 
-class GoStackTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-go-test-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name)
+class TestGoStack:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.base = tmp_path
 
     def _git(self, repo: Path, *args: str) -> None:
         subprocess.run(
@@ -208,8 +208,8 @@ class GoStackTests(unittest.TestCase):
 
     def runtime_dir(self, project: Path) -> Path:
         manifest = self.manifest(project)
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        assert manifest["schema_version"] == 3
+        assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
         runtime = (
             self.base
             / "cache"
@@ -217,7 +217,7 @@ class GoStackTests(unittest.TestCase):
             / manifest["base_source"]["commit"]
             / manifest["runtime_sha256"]
         )
-        self.assertTrue(runtime.is_dir(), f"missing verified runtime cache {runtime}")
+        assert runtime.is_dir(), f"missing verified runtime cache {runtime}"
         return runtime
 
     def assert_thin_devbase(self, project: Path) -> None:
@@ -226,11 +226,11 @@ class GoStackTests(unittest.TestCase):
             for path in (project / ".devbase").rglob("*")
             if path.is_file()
         }
-        self.assertLessEqual(entries, {"config.toml", "gates.toml", "manifest.json"})
-        self.assertFalse((project / ".devbase" / "devbase.py").exists())
-        self.assertFalse((project / ".devbase" / "taskfile.yml").exists())
-        self.assertFalse((project / ".devbase" / "lefthook.yml").exists())
-        self.assertFalse((project / ".devbase" / "packs").exists())
+        assert entries <= {"config.toml", "gates.toml", "manifest.json"}
+        assert not (project / ".devbase" / "devbase.py").exists()
+        assert not (project / ".devbase" / "taskfile.yml").exists()
+        assert not (project / ".devbase" / "lefthook.yml").exists()
+        assert not (project / ".devbase" / "packs").exists()
 
     def render_hooks(self, source: Path, project: Path) -> str:
         manifest = self.manifest(project)
@@ -347,9 +347,8 @@ class GoStackTests(unittest.TestCase):
             source, profiles=["core"], components=list(GO_COMPONENTS)
         )
 
-        self.assertEqual(
-            DEVBASE.effective_components(preset_config),
-            DEVBASE.effective_components(explicit_config),
+        assert DEVBASE.effective_components(preset_config) == DEVBASE.effective_components(
+            explicit_config
         )
         preset_checks = [
             (check.key, check.component, check.task_name, check.command, check.tiers)
@@ -361,27 +360,24 @@ class GoStackTests(unittest.TestCase):
             for check in DEVBASE.load_profile_checks(source, ["core"], explicit_config)
             if check.profile == "go"
         ]
-        self.assertEqual(preset_checks, explicit_checks)
-        self.assertEqual(
-            [item[1] for item in preset_checks],
-            list(GO_COMPONENTS),
-        )
+        assert preset_checks == explicit_checks
+        assert [item[1] for item in preset_checks] == list(GO_COMPONENTS)
 
         preset_project = self.make_project(preset_config, name="preset")
         explicit_project = self.make_project(explicit_config, name="explicit")
         for project in (preset_project, explicit_project):
             sync = self.run_cli("sync", project=project)
-            self.assertEqual(sync.returncode, 0, self.combined(sync))
+            assert sync.returncode == 0, self.combined(sync)
 
         preset_manifest = self.manifest(preset_project)
         explicit_manifest = self.manifest(explicit_project)
-        self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-        self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-        self.assertEqual(preset_manifest["check_keys"], explicit_manifest["check_keys"])
-        self.assertEqual(preset_manifest["runtime_sha256"], explicit_manifest["runtime_sha256"])
-        self.assertEqual(preset_manifest["base_fingerprint"], explicit_manifest["base_fingerprint"])
+        assert preset_manifest["components"] == explicit_manifest["components"]
+        assert preset_manifest["files"] == explicit_manifest["files"]
+        assert preset_manifest["check_keys"] == explicit_manifest["check_keys"]
+        assert preset_manifest["runtime_sha256"] == explicit_manifest["runtime_sha256"]
+        assert preset_manifest["base_fingerprint"] == explicit_manifest["base_fingerprint"]
         for component in GO_COMPONENTS:
-            self.assertIn(component, preset_manifest["components"])
+            assert component in preset_manifest["components"]
         for project in (preset_project, explicit_project):
             self.assert_thin_devbase(project)
             runtime = self.runtime_dir(project)
@@ -392,34 +388,34 @@ class GoStackTests(unittest.TestCase):
                 "templates/hooks/go.fmt.yml",
                 "packs/licenses/license_policy.py",
             ):
-                self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
-            self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
+                assert (runtime / runtime_input).is_file(), runtime_input
+            assert not (runtime / "packs/licenses/license-policy.toml").exists()
             for absent in (
                 ".devbase/devbase.py",
                 ".devbase/taskfile.yml",
                 ".devbase/lefthook.yml",
                 ".devbase/packs/licenses/license_policy.py",
             ):
-                self.assertNotIn(absent, self.manifest(project)["files"])
+                assert absent not in self.manifest(project)["files"]
         preset_hooks = self.render_hooks(source, preset_project)
         explicit_hooks = self.render_hooks(source, explicit_project)
-        self.assertEqual(preset_hooks, explicit_hooks)
-        self.assertIn("name: gofmt", preset_hooks)
+        assert preset_hooks == explicit_hooks
+        assert "name: gofmt" in preset_hooks
 
-    def test_go_check_contract_tasks_tiers_and_gates(self) -> None:
+    def test_go_check_contract_tasks_tiers_and_gates(self, subtests) -> None:
         source = self.make_source()
         raw_checks = tomllib.loads(
             (REPO / "stacks" / "go" / "checks.toml").read_text(encoding="utf-8")
         )["checks"]
-        self.assertEqual(len(raw_checks), len(GO_CHECKS))
+        assert len(raw_checks) == len(GO_CHECKS)
         raw_by_key = {f"go.{entry['id']}": entry for entry in raw_checks}
         for key, (component, tool, command, tiers, _task) in GO_CHECKS.items():
-            with self.subTest(check=key):
+            with subtests.test(check=key):
                 entry = raw_by_key[key]
-                self.assertEqual(entry["component"], component)
-                self.assertEqual(entry["tool"], tool)
-                self.assertEqual(entry["command"], command)
-                self.assertEqual(tuple(entry["tiers"]), tiers)
+                assert entry["component"] == component
+                assert entry["tool"] == tool
+                assert entry["command"] == command
+                assert tuple(entry["tiers"]) == tiers
 
         config = self.make_config(source, profiles=["core", "go"])
         checks = {
@@ -427,17 +423,17 @@ class GoStackTests(unittest.TestCase):
             for check in DEVBASE.load_profile_checks(source, ["core", "go"], config)
         }
         for key, (component, tool, command, tiers, task_name) in GO_CHECKS.items():
-            with self.subTest(check=key):
+            with subtests.test(check=key):
                 check = checks[key]
-                self.assertEqual(check.component, component)
-                self.assertEqual(check.tool, tool)
-                self.assertEqual(check.command, command)
-                self.assertEqual(check.tiers, tiers)
-                self.assertEqual(check.task_name, task_name)
+                assert check.component == component
+                assert check.tool == tool
+                assert check.command == command
+                assert check.tiers == tiers
+                assert check.task_name == task_name
 
         project = self.make_project(config, name="go-gates")
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         self.assert_thin_devbase(project)
         self.runtime_dir(project)
         check_keys = self.check_keys(project)
@@ -446,11 +442,11 @@ class GoStackTests(unittest.TestCase):
         self.make_fake_tools(fake_bin, ("go", "gofmt", "staticcheck", "govulncheck"), log)
         check_env = {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
         for key, (_component, _tool, command, _tiers, task_name) in GO_CHECKS.items():
-            with self.subTest(task=key):
-                self.assertIn(key, check_keys)
+            with subtests.test(task=key):
+                assert key in check_keys
                 log.unlink(missing_ok=True)
                 result = self.run_check(task_name, project, source, env=check_env)
-                self.assertEqual(result.returncode, 0, self.combined(result))
+                assert result.returncode == 0, self.combined(result)
                 lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
                 expected_line = {
                     "go.gofmt": "gofmt -l .",
@@ -458,44 +454,44 @@ class GoStackTests(unittest.TestCase):
                     "go.staticcheck": "staticcheck ./...",
                     "go.govulncheck": "govulncheck ./...",
                 }[key]
-                self.assertIn(expected_line, lines)
-                self.assertIsNotNone(command)
+                assert expected_line in lines
+                assert command is not None
         before = log.read_text(encoding="utf-8") if log.exists() else ""
         unknown = self.run_check("dev:check-go-missing", project, source, env=check_env)
-        self.assertNotEqual(unknown.returncode, 0)
-        self.assertIn("dev:check-go-missing", self.combined(unknown))
+        assert unknown.returncode != 0
+        assert "dev:check-go-missing" in self.combined(unknown)
         after = log.read_text(encoding="utf-8") if log.exists() else ""
-        self.assertEqual(after, before)
+        assert after == before
 
         mapping = self.check_mapping(source, ["core", "go"])
         for key, (_component, _tool, _command, _tiers, task_name) in GO_CHECKS.items():
-            self.assertEqual(mapping[key], task_name)
-        self.assertEqual(mapping["core.license-policy"], "dev:check-core-license-policy")
+            assert mapping[key] == task_name
+        assert mapping["core.license-policy"] == "dev:check-core-license-policy"
         self.write_gates(project, mapping)
         gates = self.run_cli("gates", project=project)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
-        self.assertEqual(gates.stdout.strip(), "ok")
+        assert gates.returncode == 0, self.combined(gates)
+        assert gates.stdout.strip() == "ok"
 
         for key, (_component, _tool, _command, _tiers, task_name) in GO_CHECKS.items():
-            with self.subTest(missing_mapping=key):
+            with subtests.test(missing_mapping=key):
                 missing_mapping = {k: v for k, v in mapping.items() if k != key}
                 self.write_gates(project, mapping, profile_checks=missing_mapping)
                 missing = self.run_cli("gates", project=project)
-                self.assertNotEqual(missing.returncode, 0, self.combined(missing))
-                self.assertIn(key, self.combined(missing))
-                self.assertIn("not mapped", self.combined(missing))
+                assert missing.returncode != 0, self.combined(missing)
+                assert key in self.combined(missing)
+                assert "not mapped" in self.combined(missing)
 
-            with self.subTest(missing_full=key):
+            with subtests.test(missing_full=key):
                 bad_full = [task for task in mapping.values() if task != task_name]
                 self.write_gates(project, mapping, full=["unit-test", *bad_full])
                 not_full = self.run_cli("gates", project=project)
-                self.assertNotEqual(not_full.returncode, 0, self.combined(not_full))
-                self.assertIn(key, self.combined(not_full))
-                self.assertIn("missing from full tier", self.combined(not_full))
+                assert not_full.returncode != 0, self.combined(not_full)
+                assert key in self.combined(not_full)
+                assert "missing from full tier" in self.combined(not_full)
 
-    def test_gofmt_failure_cases_through_native_task_and_tiers(self) -> None:
+    def test_gofmt_failure_cases_through_native_task_and_tiers(self, subtests) -> None:
         task_path = shutil.which("task")
-        self.assertIsNotNone(task_path, "task must be installed")
+        assert task_path is not None, "task must be installed"
         assert task_path is not None
         task_bin = Path(task_path).resolve().parent
 
@@ -508,7 +504,7 @@ class GoStackTests(unittest.TestCase):
         )
         project = self.make_project(config, name="gofmt-consumer")
         checks = {check.key: check for check in DEVBASE.load_profile_checks(source, None, config)}
-        self.assertEqual(set(checks), {"core.sync-check", "go.gofmt"})
+        assert set(checks) == {"core.sync-check", "go.gofmt"}
         (project / "taskfile.yml").write_text(
             "version: '3'\nincludes:\n  base:\n    taskfile: '{{.DEVBASE_TASKFILE}}'\n    flatten: true\n"
         )
@@ -551,9 +547,9 @@ class GoStackTests(unittest.TestCase):
         env["DEVBASE_SOURCE"] = str(source)
         env["DEVBASE_TASKFILE"] = str(source / "remote/taskfile.yml")
         for binary in ("git", "python3"):
-            (fake_bin / binary).symlink_to(shutil.which(binary) or self.fail(binary))
+            (fake_bin / binary).symlink_to(shutil.which(binary) or pytest.fail(binary))
         sync = self.run_cli("sync", project=project, env=env)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         cases = (
             ("formatted", "", 0, ()),
             ("unformatted", "main.go\n", 0, ("Failed to run task", "exit status 1")),
@@ -567,7 +563,7 @@ class GoStackTests(unittest.TestCase):
         )
 
         for case_name, diagnostic, exit_code, failure_fragments in cases:
-            with self.subTest(case=case_name):
+            with subtests.test(case=case_name):
                 fake_gofmt = fake_bin / "gofmt"
                 if case_name == "missing-gofmt":
                     fake_gofmt.unlink(missing_ok=True)
@@ -593,7 +589,7 @@ class GoStackTests(unittest.TestCase):
                     )
                     fake_gofmt.chmod(0o755)
                 for route in ("component", "fast", "full"):
-                    with self.subTest(case=case_name, route=route):
+                    with subtests.test(case=case_name, route=route):
                         log.unlink(missing_ok=True)
                         if route == "component":
                             result = subprocess.run(
@@ -607,34 +603,36 @@ class GoStackTests(unittest.TestCase):
                         else:
                             result = self.run_cli(route, project=project, env=env)
                         if not failure_fragments:
-                            self.assertEqual(result.returncode, 0, self.combined(result))
+                            assert result.returncode == 0, self.combined(result)
                         else:
-                            self.assertNotEqual(result.returncode, 0, self.combined(result))
+                            assert result.returncode != 0, self.combined(result)
                             for fragment in failure_fragments:
-                                self.assertIn(fragment, result.stderr, self.combined(result))
+                                assert fragment in result.stderr, self.combined(result)
                             if diagnostic:
-                                self.assertNotIn(diagnostic.strip(), result.stdout)
+                                assert diagnostic.strip() not in result.stdout
                         if case_name == "missing-gofmt":
-                            self.assertFalse(log.exists(), "fake gofmt ran despite missing tool")
+                            assert not log.exists(), "fake gofmt ran despite missing tool"
                         else:
-                            self.assertTrue(log.is_file(), "fake gofmt was not invoked")
-                            self.assertEqual(log.read_text(encoding="utf-8"), "-l .")
+                            assert log.is_file(), "fake gofmt was not invoked"
+                            assert log.read_text(encoding="utf-8") == "-l ."
 
-    def test_gofmt_hook_scope_and_govulncheck_absence_from_hooks_and_prepush(self) -> None:
+    def test_gofmt_hook_scope_and_govulncheck_absence_from_hooks_and_prepush(
+        self, subtests
+    ) -> None:
         hook_path = REPO / "templates" / "hooks" / "go.fmt.yml"
         hook_text = hook_path.read_text(encoding="utf-8")
-        self.assertIn("- id: gofmt", hook_text)
-        self.assertIn(r"\.go$", hook_text)
-        self.assertEqual(hook_text.count("- id:"), 1)
+        assert "- id: gofmt" in hook_text
+        assert r"\.go$" in hook_text
+        assert hook_text.count("- id:") == 1
         run_lines = [line for line in hook_text.splitlines() if line.strip().startswith("entry:")]
-        self.assertEqual(len(run_lines), 1)
-        self.assertIn("gofmt -l", run_lines[0])
-        self.assertIn('"$@"', run_lines[0])
-        self.assertIn("test -z", run_lines[0])
+        assert len(run_lines) == 1
+        assert "gofmt -l" in run_lines[0]
+        assert '"$@"' in run_lines[0]
+        assert "test -z" in run_lines[0]
 
         for component in ("go.vet", "go.staticcheck", "go.govulncheck"):
-            with self.subTest(component=component):
-                self.assertFalse((REPO / "templates" / "hooks" / f"{component}.yml").exists())
+            with subtests.test(component=component):
+                assert not (REPO / "templates" / "hooks" / f"{component}.yml").exists()
 
         source = self.make_source()
         config = self.make_config(source, profiles=["core", "go"])
@@ -642,24 +640,24 @@ class GoStackTests(unittest.TestCase):
             check.key: check
             for check in DEVBASE.load_profile_checks(source, ["core", "go"], config)
         }
-        self.assertEqual(checks["go.govulncheck"].tiers, ("full",))
+        assert checks["go.govulncheck"].tiers == (("full",))
         for tier in ("fast", "pre-push"):
-            self.assertNotIn(tier, checks["go.govulncheck"].tiers)
+            assert tier not in checks["go.govulncheck"].tiers
 
         project = self.make_project(config, name="hook-scope")
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         self.assert_thin_devbase(project)
         rendered = self.render_hooks(source, project)
-        self.assertIn("name: gofmt", rendered)
-        self.assertIn(r"\.go$", rendered)
-        self.assertIn('gofmt -l -- "$@"', rendered)
-        self.assertNotIn("govulncheck", rendered)
-        self.assertNotIn("staticcheck", rendered)
-        self.assertNotIn("go vet", rendered)
-        self.assertNotIn("pre-push", rendered)
+        assert "name: gofmt" in rendered
+        assert r"\.go$" in rendered
+        assert 'gofmt -l -- "$@"' in rendered
+        assert "govulncheck" not in rendered
+        assert "staticcheck" not in rendered
+        assert "go vet" not in rendered
+        assert "pre-push" not in rendered
 
-    def test_go_components_are_selectable_and_excludable(self) -> None:
+    def test_go_components_are_selectable_and_excludable(self, subtests) -> None:
         source = self.make_source()
 
         staticcheck_only = self.make_project(
@@ -667,37 +665,37 @@ class GoStackTests(unittest.TestCase):
             name="staticcheck-only",
         )
         sync = self.run_cli("sync", project=staticcheck_only)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         self.assert_thin_devbase(staticcheck_only)
         keys = self.check_keys(staticcheck_only)
-        self.assertIn("go.staticcheck", keys)
+        assert "go.staticcheck" in keys
         for absent in ("go.gofmt", "go.vet", "go.govulncheck"):
-            self.assertNotIn(absent, keys)
+            assert absent not in keys
         hooks = self.render_hooks(source, staticcheck_only)
-        self.assertNotIn("gofmt", hooks)
+        assert "gofmt" not in hooks
         manifest = self.manifest(staticcheck_only)
-        self.assertIn("go.staticcheck", manifest["components"])
+        assert "go.staticcheck" in manifest["components"]
         for component in ("go.fmt", "go.vet", "go.govulncheck"):
-            self.assertNotIn(component, manifest["components"])
+            assert component not in manifest["components"]
         mapping = self.check_mapping(source, ["core"], components=["go.staticcheck"])
-        self.assertIn("go.staticcheck", mapping)
+        assert "go.staticcheck" in mapping
         for key in ("go.gofmt", "go.vet", "go.govulncheck"):
-            self.assertNotIn(key, mapping)
+            assert key not in mapping
 
         fmt_only = self.make_project(
             self.make_config(source, profiles=["core"], components=["go.fmt"]),
             name="fmt-only",
         )
         sync = self.run_cli("sync", project=fmt_only)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         keys = self.check_keys(fmt_only)
-        self.assertIn("go.gofmt", keys)
-        self.assertNotIn("go.govulncheck", keys)
+        assert "go.gofmt" in keys
+        assert "go.govulncheck" not in keys
         hooks = self.render_hooks(source, fmt_only)
-        self.assertIn("name: gofmt", hooks)
+        assert "name: gofmt" in hooks
 
         for excluded in ("go.fmt", "go.vet", "go.staticcheck", "go.govulncheck"):
-            with self.subTest(excluded=excluded):
+            with subtests.test(excluded=excluded):
                 project = self.make_project(
                     self.make_config(
                         source,
@@ -707,55 +705,54 @@ class GoStackTests(unittest.TestCase):
                     name=f"exclude-{excluded.replace('.', '-')}",
                 )
                 sync = self.run_cli("sync", project=project)
-                self.assertEqual(sync.returncode, 0, self.combined(sync))
+                assert sync.returncode == 0, self.combined(sync)
                 keys = self.check_keys(project)
                 excluded_key = {component: key for key, (component, *_rest) in GO_CHECKS.items()}[
                     excluded
                 ]
-                self.assertNotIn(excluded_key, keys)
+                assert excluded_key not in keys
                 for other in set(GO_CHECKS) - {excluded_key}:
-                    self.assertIn(other, keys)
+                    assert other in keys
                 manifest = self.manifest(project)
-                self.assertNotIn(excluded, manifest["components"])
+                assert excluded not in manifest["components"]
                 mapping = self.check_mapping(source, ["core", "go"], exclude_components=[excluded])
-                self.assertNotIn(excluded, mapping)
+                assert excluded not in mapping
                 if excluded == "go.fmt":
                     hooks = self.render_hooks(source, project)
-                    self.assertNotIn("gofmt", hooks)
+                    assert "gofmt" not in hooks
 
-    def test_go_pins_match_canonical_metadata_and_mise_mirror(self) -> None:
+    def test_go_pins_match_canonical_metadata_and_mise_mirror(self, subtests) -> None:
         canonical = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         mise = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
         canonical_tools = canonical["tools"]
         mise_tools = mise["tools"]
 
         for pin, version in GO_PINS.items():
-            with self.subTest(pin=pin):
-                self.assertEqual(canonical_tools[pin], version)
-                self.assertEqual(mise_tools[pin], version)
+            with subtests.test(pin=pin):
+                assert canonical_tools[pin] == version
+                assert mise_tools[pin] == version
 
-        self.assertTrue("go:golang.org/x/vuln/cmd/govulncheck" in canonical_tools)
+        assert "go:golang.org/x/vuln/cmd/govulncheck" in canonical_tools
         for unbundled in ("gofmt", "go-vet", "vet"):
-            self.assertNotIn(unbundled, canonical_tools)
-            self.assertNotIn(unbundled, mise_tools)
+            assert unbundled not in canonical_tools
+            assert unbundled not in mise_tools
 
         go_tools = canonical["profile_tools"]["go"]
-        self.assertEqual(
-            go_tools,
-            ["go", "staticcheck", "go:golang.org/x/vuln/cmd/govulncheck"],
-        )
+        assert go_tools == ["go", "staticcheck", "go:golang.org/x/vuln/cmd/govulncheck"]
         for tool in go_tools:
-            with self.subTest(profile_tool=tool):
-                self.assertIn(tool, canonical_tools)
-                self.assertIn(tool, mise_tools)
-                self.assertEqual(mise_tools[tool], canonical_tools[tool])
+            with subtests.test(profile_tool=tool):
+                assert tool in canonical_tools
+                assert tool in mise_tools
+                assert mise_tools[tool] == canonical_tools[tool]
 
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["go.fmt"], ("go",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["go.vet"], ("go",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["go.staticcheck"], ("staticcheck",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["go.govulncheck"], ("govulncheck",))
+        assert DEVBASE.COMPONENT_TOOLS["go.fmt"] == (("go",))
+        assert DEVBASE.COMPONENT_TOOLS["go.vet"] == (("go",))
+        assert DEVBASE.COMPONENT_TOOLS["go.staticcheck"] == (("staticcheck",))
+        assert DEVBASE.COMPONENT_TOOLS["go.govulncheck"] == (("govulncheck",))
 
-    def test_go_readme_documents_bundled_tooling_stdlib_and_govulncheck_caveat(self) -> None:
+    def test_go_readme_documents_bundled_tooling_stdlib_and_govulncheck_caveat(
+        self, subtests
+    ) -> None:
         text = (REPO / "stacks" / "go" / "README.md").read_text(encoding="utf-8")
         lowered = text.lower()
         for needle in (
@@ -783,10 +780,10 @@ class GoStackTests(unittest.TestCase):
             "never invoke `govulncheck`",
             "no network access",
         ):
-            with self.subTest(needle=needle):
-                self.assertIn(needle.lower(), lowered)
-        self.assertNotIn("profile.toml", text)
-        self.assertIn("go.govulncheck", text)
+            with subtests.test(needle=needle):
+                assert needle.lower() in lowered
+        assert "profile.toml" not in text
+        assert "go.govulncheck" in text
 
     def test_isolated_fixture_sync_check_and_no_tool_or_network_invocation(self) -> None:
         source = self.make_source()
@@ -823,58 +820,57 @@ class GoStackTests(unittest.TestCase):
         }
 
         sync = self.run_cli("sync", project=project, env=env)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         for expected in (".editorconfig", ".devbase/manifest.json"):
-            self.assertTrue((project / expected).is_file(), expected)
+            assert (project / expected).is_file(), expected
         for absent in (
             ".devbase/devbase.py",
             ".devbase/taskfile.yml",
             ".devbase/lefthook.yml",
             ".devbase/packs",
         ):
-            self.assertFalse((project / absent).exists(), absent)
+            assert not (project / absent).exists(), absent
         self.assert_thin_devbase(project)
         self.runtime_dir(project)
         manifest = self.manifest(project)
-        self.assertEqual(manifest["profiles"], ["core", "go"])
+        assert manifest["profiles"] == ["core", "go"]
         for component in GO_COMPONENTS:
-            self.assertIn(component, manifest["components"])
+            assert component in manifest["components"]
         keys = set(manifest["check_keys"])
         for key in GO_CHECKS:
-            self.assertIn(key, keys)
-        self.assertIn("core.license-policy", keys)
+            assert key in keys
+        assert "core.license-policy" in keys
         hooks = self.render_hooks(source, project)
-        self.assertIn("name: gofmt", hooks)
-        self.assertNotIn("govulncheck", hooks)
-        self.assertNotIn("staticcheck", hooks)
+        assert "name: gofmt" in hooks
+        assert "govulncheck" not in hooks
+        assert "staticcheck" not in hooks
 
         check = self.run_cli("check", project=project, env=env)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertEqual(check.stdout.strip(), "OK")
+        assert check.returncode == 0, self.combined(check)
+        assert check.stdout.strip() == "OK"
 
         dry_run = self.run_cli("sync", "--dry-run", project=project, env=env)
-        self.assertEqual(dry_run.returncode, 0, self.combined(dry_run))
-        self.assertIn("No changes", dry_run.stdout)
+        assert dry_run.returncode == 0, self.combined(dry_run)
+        assert "No changes" in dry_run.stdout
 
         mapping = self.check_mapping(source, ["core", "go"])
         self.write_gates(project, mapping)
         gates = self.run_cli("gates", project=project, env=env)
-        self.assertEqual(gates.returncode, 0, self.combined(gates))
-        self.assertEqual(gates.stdout.strip(), "ok")
+        assert gates.returncode == 0, self.combined(gates)
+        assert gates.stdout.strip() == "ok"
 
-        self.assertFalse(
-            log_path.exists(),
-            log_path.read_text(encoding="utf-8") if log_path.exists() else "",
+        assert not log_path.exists(), (
+            log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         )
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
+        assert shutil.which("prek") is not None, "prek must be installed"
         source = self.make_source()
         project = self.make_project(
             self.make_config(source, profiles=["core", "go"]), name="staged-hooks"
         )
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         env = fixture_env()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
@@ -888,7 +884,7 @@ class GoStackTests(unittest.TestCase):
             result = subprocess.run(
                 command, cwd=project, env=env, capture_output=True, text=True, check=False
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            assert result.returncode == 0, result.stderr
         (project / "sample.go").write_text("package fixture\n", encoding="utf-8")
         add = subprocess.run(
             ["git", "add", "sample.go"],
@@ -898,7 +894,7 @@ class GoStackTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(add.returncode, 0, add.stderr)
+        assert add.returncode == 0, add.stderr
 
         fake_bin = self.base / "bin-go-staged"
         log = self.base / "go-staged-invocations.log"
@@ -915,10 +911,10 @@ class GoStackTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(staged.returncode, 0, self.combined(staged))
+        assert staged.returncode == 0, self.combined(staged)
         lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertIn("gofmt -l -- sample.go", lines)
-        self.assertFalse(
+        assert "gofmt -l -- sample.go" in lines
+        assert not (
             any(
                 "govulncheck" in line or "staticcheck" in line or "go vet" in line for line in lines
             )
@@ -934,12 +930,7 @@ class GoStackTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertNotEqual(failure.returncode, 0)
-        self.assertIn(
-            "gofmt -l -- sample.go",
-            log.read_text(encoding="utf-8").splitlines() if log.exists() else [],
+        assert failure.returncode != 0
+        assert "gofmt -l -- sample.go" in (
+            log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

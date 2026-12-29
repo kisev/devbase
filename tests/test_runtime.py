@@ -9,11 +9,13 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
+
 from scripts import devbase
 from tests import test_remote_includes as fixtures
 
 
-class RuntimeTests(fixtures.GitConsumerFixture):
+class TestRuntime(fixtures.GitConsumerFixture):
     def test_literal_tools_run_directly_after_runtime_checks(self):
         self.project = self.project.rename(self.project.with_name("consumer with spaces"))
         config = self.project / devbase.CONFIG_REL
@@ -23,11 +25,11 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             'exclude_components = ["core.license"]\n'
         )
         self.include()
-        task = shutil.which("task") or self.fail("missing task")
+        task = shutil.which("task") or pytest.fail("missing task")
         tools = self.project.parent / "bin"
         tools.mkdir()
         for name in ("python3", "git"):
-            (tools / name).symlink_to(shutil.which(name) or self.fail(name))
+            (tools / name).symlink_to(shutil.which(name) or pytest.fail(name))
         for name in ("task", "ruff", "tombi"):
             tool = tools / name
             tool.write_text(
@@ -54,7 +56,7 @@ class RuntimeTests(fixtures.GitConsumerFixture):
                 text=True,
                 timeout=30,
             )
-            self.assertEqual(bool(result.returncode), error, result.stderr)
+            assert bool(result.returncode) == error, result.stderr
             return result
 
         for name, args in (
@@ -62,18 +64,18 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             ("docs-tombi-format", "tombi format --check --offline ."),
         ):
             result = invoke(name)
-            self.assertIn("tool stdout", result.stdout)
-            self.assertIn("tool stderr", result.stderr)
-            self.assertEqual(trace.read_text(), f"{tools}/{args} {self.project} sentinel\n")
-        self.assertIn("tool stderr", invoke("python-ruff-check", 17, True).stderr)
-        self.assertIn("unselected", invoke("python-ty", error=True).stderr)
-        self.assertEqual(trace.read_text(), "")
+            assert "tool stdout" in result.stdout
+            assert "tool stderr" in result.stderr
+            assert trace.read_text() == f"{tools}/{args} {self.project} sentinel\n"
+        assert "tool stderr" in invoke("python-ruff-check", 17, True).stderr
+        assert "unselected" in invoke("python-ty", error=True).stderr
+        assert trace.read_text() == ""
         (tools / "ruff").unlink()
-        self.assertIn("ruff", invoke("python-ruff-check", error=True).stderr)
-        self.assertEqual(trace.read_text(), "")
+        assert "ruff" in invoke("python-ruff-check", error=True).stderr
+        assert trace.read_text() == ""
         (self.runtime() / "stacks/docs/checks.toml").write_text("broken")
-        self.assertIn("dev:setup", invoke("docs-tombi-format", error=True).stderr)
-        self.assertEqual(trace.read_text(), "")
+        assert "dev:setup" in invoke("docs-tombi-format", error=True).stderr
+        assert trace.read_text() == ""
 
     def runtime(self):
         manifest = json.loads((self.project / devbase.MANIFEST_REL).read_bytes())
@@ -88,7 +90,7 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         engine = root / "scripts/devbase.py"
         engine.write_text("open('executed', 'w').close()\n")
         self.run_tool("task", "--offline", "dev:check", fail=True, error="task dev:setup")
-        self.assertFalse(marker.exists())
+        assert not marker.exists()
         with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
             out.write("Upstream changed\n")
         self.run_tool("git", "commit", "-qam", "test: advance main again", cwd=self.base)
@@ -111,20 +113,20 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             fail=True,
             error="refusing to replace DevBase runtime with unknown or unsafe content",
         )
-        self.assertTrue(adapter.is_symlink())
-        self.assertEqual(adapter.resolve(), adapter_target.resolve())
-        self.assertEqual(adapter_target.read_bytes(), adapter_target_bytes)
-        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
-        self.assertFalse(marker.exists())
+        assert adapter.is_symlink()
+        assert adapter.resolve() == adapter_target.resolve()
+        assert adapter_target.read_bytes() == adapter_target_bytes
+        assert manifest.read_bytes() == manifest_before_refusal
+        assert not marker.exists()
 
         # The fixture acts as the cache owner: remove the known-path symlink explicitly, then retry.
         adapter.unlink()
         self.run_tool("task", "dev:setup")
-        self.assertFalse(adapter.is_symlink())
-        self.assertTrue(stat.S_ISREG(adapter.lstat().st_mode))
-        self.assertEqual(adapter.read_bytes(), adapter_bytes)
-        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
-        self.assertFalse(marker.exists())
+        assert not adapter.is_symlink()
+        assert stat.S_ISREG(adapter.lstat().st_mode)
+        assert adapter.read_bytes() == adapter_bytes
+        assert manifest.read_bytes() == manifest_before_refusal
+        assert not marker.exists()
         extra = root / "unexpected.py"
         extra.symlink_to(engine)
         extra_target_bytes = engine.read_bytes()
@@ -135,21 +137,21 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             fail=True,
             error="refusing to replace DevBase runtime with unknown or unsafe content",
         )
-        self.assertTrue(extra.is_symlink())
-        self.assertEqual(extra.resolve(), engine.resolve())
-        self.assertEqual(engine.read_bytes(), extra_target_bytes)
-        self.assertEqual(manifest.read_bytes(), manifest_before_refusal)
-        self.assertFalse(marker.exists())
+        assert extra.is_symlink()
+        assert extra.resolve() == engine.resolve()
+        assert engine.read_bytes() == extra_target_bytes
+        assert manifest.read_bytes() == manifest_before_refusal
+        assert not marker.exists()
         shutil.rmtree(root)
         self.run_tool("task", "--offline", "dev:check", fail=True, error="task dev:setup")
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         self.run_tool("task", "--offline", "dev:setup", fail=True)
-        self.assertFalse(root.exists())
-        self.assertEqual((self.project / devbase.MANIFEST_REL).read_bytes(), old)
+        assert not root.exists()
+        assert (self.project / devbase.MANIFEST_REL).read_bytes() == old
         self.env["GIT_ALLOW_PROTOCOL"] = "file"
         self.run_tool("task", "dev:setup")
-        self.assertTrue(engine.is_file())
-        self.assertEqual((self.project / devbase.MANIFEST_REL).read_bytes(), old)
+        assert engine.is_file()
+        assert (self.project / devbase.MANIFEST_REL).read_bytes() == old
         self.run_tool("task", "--offline", "dev:check-core-license-policy")
         self.run_tool("task", "--offline", "dev:check-python-ty", fail=True, error="unselected")
 
@@ -184,15 +186,15 @@ class RuntimeTests(fixtures.GitConsumerFixture):
             list(pool.map(publish, projects))
         lock = root.parent / f".{root.name}.lock"
         lock_info = lock.lstat()
-        self.assertTrue(stat.S_ISREG(lock_info.st_mode))
-        self.assertEqual(lock_info.st_nlink, 1)
+        assert stat.S_ISREG(lock_info.st_mode)
+        assert lock_info.st_nlink == 1
         if hasattr(os, "getuid"):
-            self.assertEqual(lock_info.st_uid, os.getuid())
-        self.assertFalse(lock_info.st_mode & 0o077)
-        self.assertEqual({path.name for path in root.parent.iterdir()}, {root.name, lock.name})
+            assert lock_info.st_uid == os.getuid()
+        assert not lock_info.st_mode & 0o077
+        assert {path.name for path in root.parent.iterdir()} == {root.name, lock.name}
         self.run_tool("task", "--offline", "dev:check")
 
-    def test_migration_protects_modified_legacy_files_even_with_force(self):
+    def test_migration_protects_modified_legacy_files_even_with_force(self, subtests):
         self.include()
         path = self.project / devbase.MANIFEST_REL
         manifest = json.loads(path.read_bytes())
@@ -215,18 +217,18 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         path.write_text(json.dumps(manifest))
         old = path.read_bytes()
         for name in (".devbase/devbase.py", ".devbase/packs/licenses/license-policy.toml"):
-            with self.subTest(path=name):
+            with subtests.test(path=name):
                 edited = self.project / name
                 edited.write_bytes(b"edited")
                 self.run_tool(
                     "task", "dev:sync", "--", "--resolve", "overwrite", fail=True, error="CONFLICT"
                 )
-                self.assertEqual(path.read_bytes(), old)
-                self.assertEqual(edited.read_bytes(), b"edited")
+                assert path.read_bytes() == old
+                assert edited.read_bytes() == b"edited"
                 edited.write_bytes(b"old")
         self.run_tool("task", "dev:sync")
-        self.assertFalse(any((self.project / name).exists() for name in devbase.RETIRED))
-        self.assertEqual(unrelated.read_bytes(), b"mine")
+        assert not any((self.project / name).exists() for name in devbase.RETIRED)
+        assert unrelated.read_bytes() == b"mine"
 
     def test_default_gates_pass_tombi_on_first_commit(self):
         config = self.project / devbase.CONFIG_REL

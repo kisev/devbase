@@ -11,6 +11,10 @@ inputs:
     description: Verify that devbase sync would make no changes
     required: false
     default: "true"
+  prepare-tests:
+    description: Prepare locked tools for projects declaring the devbase-tests dependency group
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -163,3 +167,19 @@ runs:
           echo "run task dev:sync and commit the reviewed result." >&2
           exit 1
         fi
+    - name: Prepare locked Python test dependencies
+      if: ${{ inputs.prepare-tests == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -I -B - <<'PY'
+        import subprocess
+        import tomllib
+        from pathlib import Path
+
+        project = Path("pyproject.toml")
+        if project.is_file():
+            groups = tomllib.loads(project.read_text(encoding="utf-8")).get("dependency-groups", {})
+            if "devbase-tests" in groups:
+                subprocess.run(["uv", "sync", "--locked"], check=True)
+        PY

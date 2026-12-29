@@ -188,9 +188,11 @@ docs, links, language switches and identical fenced blocks. The docs `mdformat` 
 `skills/**` so mdformat 1.0.0 on Python 3.12 preserves YAML frontmatter, while markdownlint still validates the Markdown
 and all gates stay intact. No test invokes `npx` or the network.
 
+Prepare the development dependencies with `uv sync --locked` before going offline.
+
 ```bash
-python3 -m unittest tests.test_devbase_skill -v
-python3 -m unittest tests.test_docs_examples -v
+uv run --locked --offline pytest tests/test_devbase_skill.py
+uv run --locked --offline pytest tests/test_docs_examples.py
 task fast
 task pre-push
 task full

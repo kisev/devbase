@@ -332,14 +332,14 @@ The DevBase-owned task mapping is:
 | `dev:check-python-ruff-check` | `fast`, `pre-push`, `full` | `ruff check .` |
 | `dev:check-python-ruff-format` | `fast`, `pre-push`, `full` | `ruff format --check .` |
 | `dev:check-python-ty` | `fast`, `pre-push`, `full` | `ty check .` |
-| `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
+| `test` | `pre-push`, `full` | `uv run --locked --offline pytest` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
 `task fast` is the inner-loop gate. It runs `devbase-check`, `prek-validate`, selected docs and python component
 checks, and mandatory CI checks `dev:check-ci-actionlint`/`dev:check-ci-zizmor`. It does not run the license policy
 check.
 
-`task pre-push` adds unit tests, OpenSpec validation and `dev:check-core-license-policy` to the fast checks.
+`task pre-push` adds the pytest suite, OpenSpec validation and `dev:check-core-license-policy` to the fast checks.
 
 `task full` is the complete merge gate: fast, license policy, tests and OpenSpec validation. It remains mandatory before
 merge.

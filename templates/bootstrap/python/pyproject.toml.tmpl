@@ -11,3 +11,13 @@ dependencies = []
 
 [tool.uv]
 package = false
+python-preference = "only-system"
+
+[dependency-groups]
+dev = [{ include-group = "devbase-tests" }]
+devbase-tests = ["pytest==9.2.0", "pytest-xdist==3.9.0"]
+
+[tool.pytest.ini_options]
+addopts = "-n 2"
+testpaths = ["tests"]
+pythonpath = ["src"]

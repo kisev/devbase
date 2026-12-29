@@ -87,7 +87,7 @@ In the DevBase checkout, run this acceptance probe explicitly with both provider
 Normal test discovery uses controlled fixtures so a scanner outage cannot veto the build.
 
 ```bash
-python3 -m unittest tests.test_pack_license.InventoryProbe.probe_installed_providers -v
+uv run --locked --offline pytest -n 0 tests/probe_license.py
 ```
 
 ## Updating the OSADL snapshot

@@ -48,3 +48,11 @@ Before running Task, [inspect the entrypoint and tools](docs/en/reference/cli.md
 - [stacks](docs/en/reference/stacks.md) · [CLI](docs/en/reference/cli.md) · [CI](docs/en/reference/ci.md)
 - [skill](docs/en/reference/skill.md) · [SKILL.md](skills/devbase/SKILL.md) · [changelog](CHANGELOG.md)
 - [AGENTS.md](AGENTS.md) · `openspec-verify-change` · `opsx verify` · npx skills
+
+## Testing DevBase
+
+From this checkout, run `mise install` and activate mise. Run `uv sync --locked` before the first check and after
+changes to `uv.lock`. This prepares pytest and pytest-xdist for both type checking and offline tests.
+
+Run `task test` for the parallel suite or `uv run --locked --offline pytest -n 0` for serial debugging.
+Use [`task full`](docs/en/how-to/dogfood-devbase.md) for merge verification.

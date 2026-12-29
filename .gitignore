@@ -15,3 +15,5 @@ __pycache__/
 /.claude/skills/openspec-sync-specs
 /.claude/skills/openspec-update-change
 /.claude/skills/openspec-verify-change
+
+.venv/

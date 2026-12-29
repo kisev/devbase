@@ -50,9 +50,11 @@ staticcheck = "2026.2.2"
 
 - `python.ty` uses `ty = "1.5.0"`. Its generated `ty.toml` configures Python 3.12 and excludes `.devbase/`.
 - `python.uv` pins `uv = "0.14.0"` (mise registry, Apache-2.0 OR MIT).
-- `python.pytest` pins `"pipx:pytest" = "9.2.0"` (pipx backend, MIT).
+- `"pipx:pytest" = "9.2.0"` is the optional standalone pytest pin (pipx backend, MIT).
+- DevBase and the Python starter use a single uv environment with pytest 9.2.0 and pytest-xdist 3.9.0
+  (both MIT). Run `uv sync --locked` with the mise Python active before type checking or testing.
 - Preferred guidance is `uv`/`ruff`/`ty`/pytest.
-- Starter projects stay standard-library only.
+- The starter CLI uses only the standard library.
 - Pytest stays out of `fast` and commit hooks.
 
 ### Node and TypeScript

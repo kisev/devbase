@@ -9,6 +9,13 @@ components materialize no artifacts, runtime tasks or hook jobs. No declarative 
 fragment exists: the profile, components and artifact destinations live in `scripts/devbase.py`, `stacks/ci/checks.toml`,
 `stacks/ci/files/` and `templates/hooks/ci.*.yml`.
 
+## Test dependencies in Python projects
+
+DevBase and new Python starters declare a `devbase-tests` dependency group in `pyproject.toml` and include it
+in `dev`. CI runs `uv sync --locked` during setup before offline checks. Even an independent `fast` job needs
+the test imports for `ty`. Only `pre-push` and `full` run pytest. A stale lock fails setup.
+Projects without this group keep their existing setup.
+
 ## Components and mandatory checks
 
 | Component | Artifacts and checks | Hook jobs |

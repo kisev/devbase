@@ -10,11 +10,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "packs/licenses/license_policy.py"
@@ -35,57 +36,23 @@ def populate_demo(root):
     )
 
 
-class InventoryProbe(unittest.TestCase):
-    def probe_installed_providers(self):
-        """Explicit acceptance probe. Ordinary discovery must work without either provider."""
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            populate_demo(root)
-
-            def run():
-                return subprocess.run(
-                    [sys.executable, "-IB", SCRIPT, "licenses", "--project", root],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=100,
-                ).stdout
-
-            report = run()
-            self.assertIn("Coverage: incomplete", report)
-            self.assertIn("development tool ruff", report)
-            self.assertIn("Compatibility: OSADL", report)
-            self.assertIn("via jq-", report)
-            self.assertIn("Project: MIT source: LICENSE", report)
-            problems = set()
-            reverse = pack.matrix_row("GPL-3.0-only", problems)
-            self.assertEqual(reverse["MIT"]["compatibility"], "Yes")
-            self.assertFalse(problems)
-            self.assertIn("input-c@1.0.0 LicenseRef-Probe", report)
-            self.assertIn("BUILD_TOOL_OF] tool use", report)
-            self.assertIn("STATIC_LINK] compatible", report)
-            self.assertIn("STATIC_LINK] conflict", report)
-            (root / "LICENSE").unlink()
-            unknown = run()
-            self.assertIn("missing or ambiguous project grant", unknown)
-            self.assertNotIn("] conflict", unknown)
-
+class TestInventoryProbe:
     def test_inventory_and_release_evidence_are_distinct(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             populate_demo(root)
             evidence = json.loads((root / "release.spdx.json").read_text())
             packages = {p["SPDXID"]: p for p in evidence["packages"]}
-            self.assertEqual(
-                packages["SPDXRef-B"]["licenseConcluded"],
-                packages["SPDXRef-Tool"]["licenseConcluded"],
+            assert (
+                packages["SPDXRef-B"]["licenseConcluded"]
+                == packages["SPDXRef-Tool"]["licenseConcluded"]
             )
-            self.assertEqual(
-                {r["relationshipType"] for r in evidence["relationships"]},
-                {"STATIC_LINK", "BUILD_TOOL_OF"},
-            )
-            self.assertIn("ruff", (root / "mise.toml").read_text())
-            self.assertNotIn("ruff", (root / "package-lock.json").read_text())
+            assert {r["relationshipType"] for r in evidence["relationships"]} == {
+                "STATIC_LINK",
+                "BUILD_TOOL_OF",
+            }
+            assert "ruff" in (root / "mise.toml").read_text()
+            assert "ruff" not in (root / "package-lock.json").read_text()
 
 
 def result(*pkgs, source="package-lock.json"):
@@ -97,11 +64,10 @@ def result(*pkgs, source="package-lock.json"):
     }
 
 
-class AdvisoryTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+class TestAdvisory:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path):
+        self.root = tmp_path
         populate_demo(self.root)
         self.data: dict[str, Any] = {
             "Trivy": {"Version": "0.77.0"},
@@ -120,14 +86,14 @@ class AdvisoryTests(unittest.TestCase):
     def report(self):
         stream = io.StringIO()
         with redirect_stdout(stream):
-            self.assertEqual(pack.main(["licenses", "--project", str(self.root)]), 0)
+            assert pack.main(["licenses", "--project", str(self.root)]) == 0
         return stream.getvalue()
 
     def sample(self):
         def row(project, _problems):
             if not project:
                 return {}
-            self.assertEqual(project, "MIT")
+            assert project == "MIT"
             return {
                 "MIT": {"compatibility": "Same"},
                 "GPL-3.0-only": {"compatibility": "No"},
@@ -143,31 +109,27 @@ class AdvisoryTests(unittest.TestCase):
         ):
             return self.report()
 
-    def test_expressions_are_unknown_even_for_an_exact_matrix_key(self):
+    def test_expressions_are_unknown_even_for_an_exact_matrix_key(self, subtests):
         for expression in (
             "Apache-2.0 OR MIT",
             "GPL-3.0-only AND MIT",
             "GPL-2.0-only WITH Classpath-exception-2.0",
         ):
-            with self.subTest(expression=expression):
+            with subtests.test(expression=expression):
                 self.data["Results"][1] = result(("probe", expression))
                 report = self.sample()
-                self.assertIn("distribution unknown] unknown", report)
-                self.assertIn("Coverage: incomplete", report)
-                self.assertEqual(pack.matrix_row(expression, set()), {})
+                assert "distribution unknown] unknown" in report
+                assert "Coverage: incomplete" in report
+                assert pack.matrix_row(expression, set()) == {}
         self.data["Results"][1] = result(("probe", "BlueOak-1.0.0"))
-        self.assertIn("if combined: compatible", self.sample())
+        assert "if combined: compatible" in self.sample()
 
     def test_snapshot_identity_and_direction(self):
         data = gzip.decompress(pack.MATRIX.read_bytes())
-        self.assertEqual(hashlib.sha256(data).hexdigest(), pack.MATRIX_SHA256)
+        assert hashlib.sha256(data).hexdigest() == pack.MATRIX_SHA256
         rows = {r["name"]: r["compatibilities"] for r in json.loads(data)["licenses"]}
-        self.assertEqual(
-            next(p["compatibility"] for p in rows["MIT"] if p["name"] == "GPL-3.0-only"), "No"
-        )
-        self.assertEqual(
-            next(p["compatibility"] for p in rows["GPL-3.0-only"] if p["name"] == "MIT"), "Yes"
-        )
+        assert next(p["compatibility"] for p in rows["MIT"] if p["name"] == "GPL-3.0-only") == "No"
+        assert next(p["compatibility"] for p in rows["GPL-3.0-only"] if p["name"] == "MIT") == "Yes"
 
     def test_scoped_report_and_ignored_legacy_settings(self):
         config = self.root / ".devbase/config.toml"
@@ -191,9 +153,9 @@ class AdvisoryTests(unittest.TestCase):
             "development tool ruff",
             "Coverage: incomplete",
         ):
-            self.assertIn(value, text)
-        self.assertNotIn("DENIED", text)
-        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+            assert value in text
+        assert "DENIED" not in text
+        assert before == {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
     def test_same_input_reclassified_as_build_tool(self):
         data = json.loads(self.release.read_text())
@@ -204,8 +166,8 @@ class AdvisoryTests(unittest.TestCase):
         }
         self.release.write_text(json.dumps(data))
         text = self.sample()
-        self.assertNotIn("conflict", text)
-        self.assertEqual(text.count("BUILD_TOOL_OF] tool use"), 2)
+        assert "conflict" not in text
+        assert text.count("BUILD_TOOL_OF] tool use") == 2
 
     def test_build_tool_role_does_not_hide_unassessed_expression(self):
         expression = "GPL-2.0-only WITH Classpath-exception-2.0"
@@ -221,16 +183,16 @@ class AdvisoryTests(unittest.TestCase):
         (self.root / "mise.toml").unlink()
         self.data["Results"][1] = result(("private-test-tool", expression))
         report = self.sample()
-        self.assertIn("BUILD_TOOL_OF] unknown", report)
-        self.assertIn("Coverage: incomplete", report)
+        assert "BUILD_TOOL_OF] unknown" in report
+        assert "Coverage: incomplete" in report
 
     def test_invalid_release_identity_cannot_establish_a_conflict(self):
         data = json.loads(self.release.read_text())
         data["packages"][0]["name"] = None
         self.release.write_text(json.dumps(data))
         report = self.sample()
-        self.assertIn("invalid release.spdx.json", report)
-        self.assertNotIn("STATIC_LINK] conflict", report)
+        assert "invalid release.spdx.json" in report
+        assert "STATIC_LINK] conflict" not in report
 
     def test_tool_can_also_have_an_unsupported_release_role(self):
         data = json.loads(self.release.read_text())
@@ -243,21 +205,21 @@ class AdvisoryTests(unittest.TestCase):
         )
         self.release.write_text(json.dumps(data))
         report = self.sample()
-        self.assertIn("unsupported release relationship: DYNAMIC_LINK", report)
-        self.assertIn("tool use documented; distribution unverified", report)
-        self.assertIn("Coverage: incomplete", report)
+        assert "unsupported release relationship: DYNAMIC_LINK" in report
+        assert "tool use documented; distribution unverified" in report
+        assert "Coverage: incomplete" in report
 
     def test_stale_release_or_unobserved_terms_do_not_decide_distribution(self):
         data = json.loads(self.release.read_text())
         data["packages"][0]["licenseConcluded"] = "Apache-2.0"
         self.release.write_text(json.dumps(data))
         text = self.sample()
-        self.assertIn("grant mismatch", text)
-        self.assertIn("if combined: conflict", text)
+        assert "grant mismatch" in text
+        assert "if combined: conflict" in text
         self.data["Results"].pop(0)
         text = self.sample()
-        self.assertIn("missing or ambiguous project grant", text)
-        self.assertNotIn("conflict", text)
+        assert "missing or ambiguous project grant" in text
+        assert "conflict" not in text
 
     def test_duplicates_keep_paths_and_targets_without_assuming_release(self):
         records = []
@@ -267,36 +229,36 @@ class AdvisoryTests(unittest.TestCase):
             records.append(row)
         self.data["Results"][1:] = records
         text = self.sample()
-        self.assertEqual(text.count("if combined: conflict"), 1)
-        self.assertEqual(text.count("/package-lock.json ("), 31)
-        self.assertIn("arm64", text)
-        self.assertIn("x64", text)
-        self.assertIn("ambiguous release mapping", text)
+        assert text.count("if combined: conflict") == 1
+        assert text.count("/package-lock.json (") == 31
+        assert "arm64" in text
+        assert "x64" in text
+        assert "ambiguous release mapping" in text
 
     def test_invalid_packages_keep_valid_findings(self):
         self.data["Results"] += [None, {"Target": "bad", "Packages": [None]}]
         (self.root / "bun.lock").touch()
         text = self.sample()
-        self.assertIn("invalid package record", text)
-        self.assertIn("unsupported Bun", text)
-        self.assertIn("STATIC_LINK] conflict", text)
+        assert "invalid package record" in text
+        assert "unsupported Bun" in text
+        assert "STATIC_LINK] conflict" in text
 
-    def test_missing_or_damaged_snapshot_preserves_inventory(self):
+    def test_missing_or_damaged_snapshot_preserves_inventory(self, subtests):
         damaged = self.root / "bad.gz"
         for raw in (None, b"broken", gzip.compress(b'{"licenses":[]}')):
             if raw is not None:
                 damaged.write_bytes(raw)
             with (
-                self.subTest(raw=raw),
+                subtests.test(raw=raw),
                 patch.object(pack, "MATRIX", damaged),
                 patch.object(pack, "scan", return_value=self.data),
             ):
                 text = self.report()
-                self.assertIn("OSADL snapshot missing or invalid", text)
-                self.assertIn("input-b@1.0.0", text)
-                self.assertIn("Coverage: incomplete", text)
+                assert "OSADL snapshot missing or invalid" in text
+                assert "input-b@1.0.0" in text
+                assert "Coverage: incomplete" in text
 
-    def test_missing_or_failed_jq_does_not_veto_or_leak_output(self):
+    def test_missing_or_failed_jq_does_not_veto_or_leak_output(self, subtests):
         with (
             patch.object(pack, "scan", return_value=self.data),
             patch.dict(os.environ, PATH=str(self.root)),
@@ -311,19 +273,19 @@ class AdvisoryTests(unittest.TestCase):
                         + "\n"
                     )
                     tool.chmod(0o755)
-                with self.subTest(body=body):
+                with subtests.test(body=body):
                     text = self.report()
-                    self.assertIn("jq unavailable", text)
-                    self.assertIn("input-b@1.0.0", text)
-                    self.assertNotIn("private\n", text)
-                    self.assertIn("Coverage: incomplete", text)
-                    self.assertNotIn("] conflict", text)
+                    assert "jq unavailable" in text
+                    assert "input-b@1.0.0" in text
+                    assert "private\n" not in text
+                    assert "Coverage: incomplete" in text
+                    assert "] conflict" not in text
 
-    def test_scanner_errors_stay_visible_without_leaking_diagnostics(self):
+    def test_scanner_errors_stay_visible_without_leaking_diagnostics(self, subtests):
         with patch.dict(
             os.environ, PATH=str(self.root), TRIVY_SERVER="invalid", TRIVY_CONFIG="invalid"
         ):
-            self.assertIn("Trivy unavailable", self.report())
+            assert "Trivy unavailable" in self.report()
             tool = self.root / "trivy"
             for body, reason in [
                 ("echo private >&2; exit 7", "Trivy exited 7"),
@@ -332,7 +294,7 @@ class AdvisoryTests(unittest.TestCase):
                 ("exec /bin/sleep 3", "Trivy timeout"),
             ]:
                 with (
-                    self.subTest(reason=reason),
+                    subtests.test(reason=reason),
                     patch.object(pack, "TIMEOUT", 0.5),
                     patch.object(pack, "MAX_JSON", 8),
                 ):
@@ -341,15 +303,15 @@ class AdvisoryTests(unittest.TestCase):
                     )
                     tool.chmod(0o755)
                     text = self.report()
-                    self.assertIn(reason, text)
-                    self.assertNotIn("private", text)
-                    self.assertIn("missing inventory: package-lock.json", text)
-                    self.assertIn("incomplete", text)
+                    assert reason in text
+                    assert "private" not in text
+                    assert "missing inventory: package-lock.json" in text
+                    assert "incomplete" in text
 
     def test_cancellation_is_not_an_audit_warning(self):
         with (
             patch.object(pack, "scan", side_effect=KeyboardInterrupt),
-            self.assertRaises(KeyboardInterrupt),
+            pytest.raises(KeyboardInterrupt),
         ):
             self.report()
 
@@ -361,5 +323,5 @@ class AdvisoryTests(unittest.TestCase):
             capture_output=True,
             check=True,
         )
-        self.assertIn("Trivy unavailable", proc.stdout)
-        self.assertIn("advisory", proc.stdout)
+        assert "Trivy unavailable" in proc.stdout
+        assert "advisory" in proc.stdout

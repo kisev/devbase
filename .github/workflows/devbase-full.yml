@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Setup DevBase
         uses: $/.github/actions/devbase-setup
+        with:
+          prepare-tests: "true"
       - name: Provision Trivy database for selected full checks
         shell: bash
         run: |

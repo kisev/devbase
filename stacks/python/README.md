@@ -19,16 +19,18 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 ## Preferred stack guidance
 
 Use `uv` for Python environments, lockfiles and command execution (`uv sync`, `uv lock --check`, `uv run`), `ruff` for
-linting and formatting, `ty` for type checking, and `pytest` for tests when the project adopts it. Keep starter projects
-standard-library only (`argparse`/`unittest`) with no third-party runtime dependency; opt into the `python.pytest`
-component when a project adds pytest. The canonical pins are `uv = "0.14.0"` and `"pipx:pytest" = "9.2.0"`; they are
-mirrored in `mise.toml` and read from `core/tools.toml`.
+linting and formatting, `ty` for type checking and `pytest` for tests. The Python starter includes `python.pytest`.
+Mise supplies Python and `uv = "0.14.0"`. Run `uv sync --locked` to prepare pytest 9.2.0 and pytest-xdist 3.9.0
+from the project's `uv.lock`. Both packages are development dependencies. The standalone
+`"pipx:pytest" = "9.2.0"` pin in `core/tools.toml` remains available to other projects.
+
+The starter's `task test` delegates to `dev:check-python-pytest` and runs in parallel offline.
+Use `uv run --locked --offline pytest -n 0` for serial debugging. Existing consumers keep their own test options.
 
 Rejected higher-sprawl alternatives: avoid duplicate environment/lockfile managers (`Poetry`, Conda, `pip-tools`)
 alongside `uv`, a second lint/format stack (`Black`, `isort`, `Flake8`, `Pylint`) alongside `ruff`, another type checker
 (`mypy`, `pyright`) alongside `ty`, and a second test runner or test stack alongside `pytest`. Keep one tool per role:
-prefer `uv`/`ruff`/`ty`/`pytest` where selected, and avoid third-party runtime dependencies for standard-library starters
-(`argparse`/`unittest`).
+prefer `uv`/`ruff`/`ty`/`pytest` where selected, and avoid third-party runtime dependencies for the `argparse` CLI.
 
 ## Executable checks
 
@@ -62,7 +64,7 @@ hook snippet. Every required check maps to at least one tier and to `full`; proj
   `pyproject.toml` or `uv.lock` is staged. The canonical pin is `uv = "0.14.0"`.
 - `python.pytest` (component `python.pytest`): manages no pytest configuration; project-specific pytest settings stay
   project-owned. The `pytest` check runs `uv run pytest` in `pre-push`/`full`, stays out of `fast` and has no hook. The
-  canonical pin is `"pipx:pytest" = "9.2.0"`.
+  standalone catalog pin is `"pipx:pytest" = "9.2.0"`.
 
 ## Hook jobs
 

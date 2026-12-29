@@ -11,10 +11,21 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.bootstrap_checks import (
+    assert_commit_rule,
+    assert_no_secrets,
+    assert_yaml_structure,
+    combined,
+    expand_tasks,
+    offline_env,
+    run_command,
+    snapshot_tree,
+    task_block,
+    task_calls,
+)
 from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
@@ -222,19 +233,6 @@ EXPECTED_BUNDLE_ICONS = [
     "icons/icon.icns",
     "icons/icon.ico",
 ]
-CONVENTIONAL_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-)
 BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
 FULL_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ALLOWED_PLACEHOLDERS = {
@@ -245,66 +243,6 @@ ALLOWED_PLACEHOLDERS = {
 }
 PLACEHOLDER_RE = re.compile(r"@@[^@\r\n]*@@")
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
-SECRET_PATTERNS = [
-    ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
-    ("github_token", re.compile("gh" + "[pousr]_" + r"[A-Za-z0-9]{20,}")),
-    ("gitlab_token", re.compile("glpat" + "-" + r"[A-Za-z0-9_-]{20,}")),
-    ("openai_style_key", re.compile("sk" + "-" + r"[A-Za-z0-9]{20,}")),
-    ("slack_token", re.compile("xox" + "[baprs]" + "-" + r"[A-Za-z0-9-]{10,}")),
-    ("npm_token", re.compile("npm" + "_" + r"[A-Za-z0-9]{20,}")),
-    ("private_key", re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY-----")),
-]
-
-
-def offline_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    unreachable = "http://127.0.0.1:9"
-    for key in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        env[key] = unreachable
-    env["NO_PROXY"] = ""
-    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        env.pop(key, None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return env
-
-
-def run_command(
-    command: list[str],
-    cwd: Path,
-    env: dict[str, str] | None = None,
-    timeout: int = 120,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or offline_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-
-
-def combined(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stdout or "") + (proc.stderr or "")
-
-
-def snapshot_tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
 
 
 def render_args(
@@ -348,106 +286,7 @@ def render_tauri(
     )
 
 
-def task_block(taskfile_text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(taskfile_text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = taskfile_text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
-
-
-def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
-    visited = set() if seen is None else seen
-    if task_name in visited:
-        return visited
-    visited.add(task_name)
-    try:
-        block = task_block(taskfile_text, task_name)
-    except AssertionError:
-        return visited
-    for called in task_calls(block):
-        if re.search(rf"(?m)^  {re.escape(called)}:\s*$", taskfile_text):
-            expand_tasks(taskfile_text, called, visited)
-        else:
-            visited.add(called)
-    return visited
-
-
-def assert_commit_rule(test: unittest.TestCase, text: str, path: Path) -> None:
-    flat = re.sub(r"\s+", " ", text).lower()
-    test.assertIn("conventional commits 1.0.0", flat, f"missing rule in {path}")
-    test.assertIn("<type>[optional scope]: <description>", text, f"missing header in {path}")
-    for commit_type in CONVENTIONAL_TYPES:
-        test.assertIn(f"`{commit_type}`", text, f"missing commit type {commit_type!r} in {path}")
-    for needle in (
-        "optional scope",
-        "imperative",
-        "english",
-        "optional body",
-        "footer",
-        "breaking change",
-        "secrets",
-        "history rewriting",
-        "documented convention",
-    ):
-        test.assertIn(needle, flat, f"missing {needle!r} in {path}")
-    test.assertIn("`!`", text, f"missing ! breaking marker in {path}")
-    test.assertIn("`BREAKING CHANGE:`", text, f"missing BREAKING CHANGE footer in {path}")
-    test.assertTrue(
-        "operator" in flat or "оператор" in flat,
-        f"missing operator-command rule in {path}",
-    )
-
-
-def assert_yaml_structure(
-    test: unittest.TestCase, path: Path, root_keys: tuple[str, ...] = ()
-) -> None:
-    """Assert standard-library structural validity of the YAML subset used by templates."""
-    text = path.read_text(encoding="utf-8")
-    test.assertTrue(text.strip(), f"empty YAML file: {path}")
-    test.assertTrue(text.endswith("\n"), f"YAML file must end with a newline: {path}")
-    root_seen: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.lstrip(" ")
-        test.assertNotIn(
-            "\t",
-            line[: len(line) - len(stripped)],
-            f"tab indentation in {path}:{number}",
-        )
-        test.assertEqual(line, line.rstrip(), f"trailing whitespace in {path}:{number}")
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(stripped)
-        test.assertEqual(indent % 2, 0, f"invalid YAML indentation in {path}:{number}")
-        if indent == 0:
-            match = re.match(r"^([A-Za-z0-9_.-]+):(?:\s|$)", stripped)
-            test.assertIsNotNone(match, f"invalid top-level YAML key in {path}:{number}")
-            assert match is not None
-            root_seen.append(match.group(1))
-        else:
-            test.assertTrue(
-                stripped.startswith("- ")
-                or re.match(r"^[A-Za-z0-9_.-]+:(?:\s|$)", stripped) is not None,
-                f"invalid indented YAML entry in {path}:{number}: {line!r}",
-            )
-    for key in root_keys:
-        test.assertIn(key, root_seen, f"missing top-level YAML key {key!r} in {path}")
-    test.assertEqual(len(root_seen), len(set(root_seen)), f"duplicate top-level YAML key in {path}")
-
-
-def assert_no_secrets(test: unittest.TestCase, path: Path, text: str) -> None:
-    for name, pattern in SECRET_PATTERNS:
-        test.assertIsNone(pattern.search(text), f"secret pattern {name} matched in {path}")
-
-
-def assert_no_stale_contracts(test: unittest.TestCase, text: str, where: str) -> None:
+def assert_no_stale_contracts(text: str, where: str) -> None:
     lowered = text.lower()
     for stale in (
         "core.secrets",
@@ -459,7 +298,7 @@ def assert_no_stale_contracts(test: unittest.TestCase, text: str, where: str) ->
         "core/license-policy.toml",
         "schema_version = 2",
     ):
-        test.assertNotIn(stale, lowered, f"stale reference {stale!r} in {where}")
+        assert stale not in lowered, f"stale reference {stale!r} in {where}"
 
 
 def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
@@ -516,28 +355,27 @@ def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
     return source, commit
 
 
-class TauriTemplateStaticTests(unittest.TestCase):
+class TestTauriTemplateStatic:
     def test_template_tree_is_complete_non_empty_and_agent_free(self) -> None:
-        self.assertTrue(TEMPLATE_DIR.is_dir(), f"missing template tree: {TEMPLATE_DIR}")
+        assert TEMPLATE_DIR.is_dir(), f"missing template tree: {TEMPLATE_DIR}"
         actual = {
             path.relative_to(TEMPLATE_DIR).as_posix()
             for path in TEMPLATE_DIR.rglob("*")
             if path.is_file()
         }
-        self.assertEqual(actual, TEMPLATE_FILES)
-        self.assertNotIn("AGENTS.md", actual)
-        self.assertFalse(
-            (REPO / "templates" / "agents" / "tauri-rust-gui.md").exists(),
-            "template must inherit the Rust agent without a dedicated Tauri agent file",
+        assert actual == TEMPLATE_FILES
+        assert "AGENTS.md" not in actual
+        assert not (REPO / "templates" / "agents" / "tauri-rust-gui.md").exists(), (
+            "template must inherit the Rust agent without a dedicated Tauri agent file"
         )
         metadata = tomllib.loads((TEMPLATE_DIR / ".bootstrap.toml").read_text(encoding="utf-8"))
-        self.assertEqual(metadata, {"schema_version": 1, "agent": "rust"})
+        assert metadata == {"schema_version": 1, "agent": "rust"}
         for relative in sorted(TEMPLATE_FILES):
             path = TEMPLATE_DIR / relative
             text = path.read_text(encoding="utf-8")
-            self.assertTrue(text.strip(), f"empty template file: {path}")
-            self.assertFalse(path.is_symlink(), f"template file is a symlink: {path}")
-            self.assertNotIn("rune", path.name.lower(), f"Rune implementation file: {path}")
+            assert text.strip(), f"empty template file: {path}"
+            assert not path.is_symlink(), f"template file is a symlink: {path}"
+            assert "rune" not in path.name.lower(), f"Rune implementation file: {path}"
 
     def test_placeholders_secrets_and_stale_contracts_are_absent(self) -> None:
         for path in sorted(TEMPLATE_DIR.rglob("*")):
@@ -545,27 +383,25 @@ class TauriTemplateStaticTests(unittest.TestCase):
                 continue
             text = path.read_text(encoding="utf-8")
             for token in PLACEHOLDER_RE.findall(text):
-                self.assertIn(
-                    token,
-                    ALLOWED_PLACEHOLDERS,
-                    f"unknown placeholder {token} in {path.relative_to(REPO)}",
+                assert token in ALLOWED_PLACEHOLDERS, (
+                    f"unknown placeholder {token} in {path.relative_to(REPO)}"
                 )
-            assert_no_secrets(self, path, text)
-            assert_no_stale_contracts(self, text, str(path))
+            assert_no_secrets(path, text)
+            assert_no_stale_contracts(text, str(path))
             if path.relative_to(TEMPLATE_DIR).as_posix() == "README.md.tmpl":
                 continue
             lowered = text.lower()
-            self.assertNotIn("rune", lowered, f"Rune implementation reference in {path}")
-            self.assertNotIn("electron", lowered, f"Electron reference in {path}")
-            self.assertNotIn("vitepress", lowered, f"VitePress reference in {path}")
+            assert "rune" not in lowered, f"Rune implementation reference in {path}"
+            assert "electron" not in lowered, f"Electron reference in {path}"
+            assert "vitepress" not in lowered, f"VitePress reference in {path}"
 
     def test_icons_directory_contains_only_generation_readme(self) -> None:
         icons = TEMPLATE_DIR / "src-tauri" / "icons"
-        self.assertEqual(sorted(path.name for path in icons.iterdir()), ["README.md"])
+        assert sorted(path.name for path in icons.iterdir()) == ["README.md"]
         for path in TEMPLATE_DIR.rglob("*"):
             if not path.is_file():
                 continue
-            self.assertNotIn(path.suffix.lower(), (".png", ".ico", ".icns", ".jpg", ".jpeg"))
+            assert path.suffix.lower() not in ((".png", ".ico", ".icns", ".jpg", ".jpeg"))
         icon_note = (icons / "README.md").read_text(encoding="utf-8")
         for needle in (
             "tauri -- icon",
@@ -579,11 +415,11 @@ class TauriTemplateStaticTests(unittest.TestCase):
             "secrets",
             "never place secrets",
         ):
-            self.assertIn(needle, icon_note)
+            assert needle in icon_note
         for forbidden in ("bun.lock", "bun.lockb"):
-            self.assertFalse((TEMPLATE_DIR / forbidden).exists())
+            assert not (TEMPLATE_DIR / forbidden).exists()
 
-    def test_json_toml_and_yaml_templates_parse(self) -> None:
+    def test_json_toml_and_yaml_templates_parse(self, subtests) -> None:
         for relative in (
             "package.json.tmpl",
             "package-lock.json",
@@ -591,7 +427,7 @@ class TauriTemplateStaticTests(unittest.TestCase):
             "src-tauri/tauri.conf.json.tmpl",
             "src-tauri/capabilities/default.json",
         ):
-            with self.subTest(json=relative):
+            with subtests.test(json=relative):
                 json.loads((TEMPLATE_DIR / relative).read_text(encoding="utf-8"))
         for relative in (
             ".bootstrap.toml",
@@ -603,10 +439,9 @@ class TauriTemplateStaticTests(unittest.TestCase):
             "mise.toml.tmpl",
             "src-tauri/Cargo.toml",
         ):
-            with self.subTest(toml=relative):
+            with subtests.test(toml=relative):
                 tomllib.loads((TEMPLATE_DIR / relative).read_text(encoding="utf-8"))
         assert_yaml_structure(
-            self,
             TEMPLATE_DIR / "taskfile.yml.tmpl",
             ("version", "includes", "tasks"),
         )
@@ -614,127 +449,116 @@ class TauriTemplateStaticTests(unittest.TestCase):
     def test_mise_pins_match_canonical_without_bun_electron_or_vitepress(self) -> None:
         raw_mise_text = (TEMPLATE_DIR / "mise.toml.tmpl").read_text(encoding="utf-8")
         raw_mise = tomllib.loads(raw_mise_text)
-        self.assertEqual(raw_mise["tools"], EXPECTED_TOOLS)
+        assert raw_mise["tools"] == EXPECTED_TOOLS
         canonical = tomllib.loads(CANONICAL_TOOLS.read_text(encoding="utf-8"))
         for tool, version in EXPECTED_TOOLS.items():
-            self.assertEqual(canonical["tools"][tool], version, f"canonical pin drift for {tool}")
+            assert canonical["tools"][tool] == version, f"canonical pin drift for {tool}"
         profile_tool_names = {
             tool for tools in canonical["profile_tools"].values() for tool in tools
         }
-        self.assertNotIn("npm:@tauri-apps/cli", profile_tool_names)
+        assert "npm:@tauri-apps/cli" not in profile_tool_names
         lowered = raw_mise_text.lower()
         for forbidden in ("bun", "electron", "vitepress"):
-            self.assertNotIn(forbidden, lowered)
-            self.assertFalse(
-                any(forbidden in str(tool).lower() for tool in raw_mise["tools"]),
-                f"{forbidden} pin present",
+            assert forbidden not in lowered
+            assert not any(forbidden in str(tool).lower() for tool in raw_mise["tools"]), (
+                f"{forbidden} pin present"
             )
 
 
-class TauriTemplateRenderTests(unittest.TestCase):
+class TestTauriTemplateRender:
     def test_render_is_deterministic_offline_with_no_placeholders_or_secrets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             listed = run_command([sys.executable, str(BOOTSTRAP_SCRIPT), "list"], REPO)
-            self.assertEqual(listed.returncode, 0, combined(listed))
-            self.assertIn("tauri-rust-gui", listed.stdout.splitlines())
-            self.assertNotIn("_common", listed.stdout.splitlines())
+            assert listed.returncode == 0, combined(listed)
+            assert "tauri-rust-gui" in listed.stdout.splitlines()
+            assert "_common" not in listed.stdout.splitlines()
 
             first = root / "first"
             second = root / "second"
             proc_one = render_tauri(first)
             proc_two = render_tauri(second)
-            self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-            self.assertEqual(proc_two.returncode, 0, combined(proc_two))
-            self.assertEqual(snapshot_tree(first), snapshot_tree(second))
+            assert proc_one.returncode == 0, combined(proc_one)
+            assert proc_two.returncode == 0, combined(proc_two)
+            assert snapshot_tree(first) == snapshot_tree(second)
 
             rendered_paths = set(snapshot_tree(first))
-            self.assertEqual(rendered_paths, EXPECTED_RENDERED_FILES)
-            self.assertFalse(any(path.endswith(".tmpl") for path in rendered_paths))
-            self.assertNotIn("AGENTS.md.tmpl", rendered_paths)
-            self.assertNotIn(".bootstrap.toml", rendered_paths)
-            self.assertNotIn(".devbase/manifest.json", rendered_paths)
+            assert rendered_paths == EXPECTED_RENDERED_FILES
+            assert not any(path.endswith(".tmpl") for path in rendered_paths)
+            assert "AGENTS.md.tmpl" not in rendered_paths
+            assert ".bootstrap.toml" not in rendered_paths
+            assert ".devbase/manifest.json" not in rendered_paths
             for forbidden in ("bun.lock", "bun.lockb"):
-                self.assertFalse((first / forbidden).exists())
-            self.assertFalse((first / "node_modules").exists())
-            self.assertFalse((first / "target").exists())
+                assert not (first / forbidden).exists()
+            assert not (first / "node_modules").exists()
+            assert not (first / "target").exists()
 
             for relative in sorted(rendered_paths):
                 path = first / relative
                 text = path.read_text(encoding="utf-8")
-                self.assertNotIn("@@", text, f"unresolved placeholder in {path}")
-                assert_no_secrets(self, path, text)
-                assert_no_stale_contracts(self, text, str(path))
+                assert "@@" not in text, f"unresolved placeholder in {path}"
+                assert_no_secrets(path, text)
+                assert_no_stale_contracts(text, str(path))
                 if relative == "README.md" or relative.startswith("docs/"):
                     continue
                 lowered = text.lower()
-                self.assertNotIn("rune", lowered, f"Rune implementation reference in {relative}")
-                self.assertNotIn("electron", lowered, f"Electron reference in {relative}")
-                self.assertNotIn("vitepress", lowered, f"VitePress reference in {relative}")
+                assert "rune" not in lowered, f"Rune implementation reference in {relative}"
+                assert "electron" not in lowered, f"Electron reference in {relative}"
+                assert "vitepress" not in lowered, f"VitePress reference in {relative}"
 
-            self.assertIn(
-                "Tauri 2 is the default Rust GUI stack",
-                (first / "README.md").read_text(encoding="utf-8"),
+            assert "Tauri 2 is the default Rust GUI stack" in (first / "README.md").read_text(
+                encoding="utf-8"
             )
-            self.assertIn(
-                "Copyright (c) 2026 Sample Holder",
-                (first / "README.md").read_text(encoding="utf-8"),
+            assert "Copyright (c) 2026 Sample Holder" in (first / "README.md").read_text(
+                encoding="utf-8"
             )
-            self.assertIn(
-                "Rune is a future stack to revisit later", (first / "README.md").read_text()
-            )
+            assert "Rune is a future stack to revisit later" in (first / "README.md").read_text()
 
-    def test_package_json_lockfile_and_frontend_contract(self) -> None:
+    def test_package_json_lockfile_and_frontend_contract(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             proc = render_tauri(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             package_raw = (project / "package.json").read_text(encoding="utf-8")
             package = json.loads(package_raw)
-            self.assertEqual(package["name"], "sample-project")
-            self.assertEqual(package["version"], "0.1.0")
-            self.assertIs(package["private"], True)
-            self.assertEqual(package["type"], "module")
-            self.assertEqual(package["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
-            self.assertEqual(package["scripts"], EXPECTED_SCRIPTS)
-            self.assertEqual(package["devDependencies"], EXPECTED_DEV_DEPENDENCIES)
-            self.assertNotIn("dependencies", package)
-            self.assertNotIn("bun", package_raw.lower())
-            self.assertNotIn("electron", package_raw.lower())
-            self.assertNotIn("vitepress", package_raw.lower())
+            assert package["name"] == "sample-project"
+            assert package["version"] == "0.1.0"
+            assert package["private"] is True
+            assert package["type"] == "module"
+            assert package["engines"] == {"node": "26.15.1", "npm": ">=10.0.0 <12"}
+            assert package["scripts"] == EXPECTED_SCRIPTS
+            assert package["devDependencies"] == EXPECTED_DEV_DEPENDENCIES
+            assert "dependencies" not in package
+            assert "bun" not in package_raw.lower()
+            assert "electron" not in package_raw.lower()
+            assert "vitepress" not in package_raw.lower()
             canonical = tomllib.loads(CANONICAL_TOOLS.read_text(encoding="utf-8"))["tools"]
-            self.assertEqual(
-                package["devDependencies"]["@tauri-apps/cli"],
-                canonical["npm:@tauri-apps/cli"],
-            )
-            self.assertEqual(package["devDependencies"]["oxfmt"], canonical["npm:oxfmt"])
-            self.assertEqual(package["devDependencies"]["oxlint"], canonical["npm:oxlint"])
-            self.assertEqual(package["devDependencies"]["typescript"], canonical["npm:typescript"])
-            self.assertEqual(package["devDependencies"]["vitest"], canonical["npm:vitest"])
-            self.assertEqual(package["engines"]["node"], canonical["node"])
+            assert package["devDependencies"]["@tauri-apps/cli"] == canonical["npm:@tauri-apps/cli"]
+            assert package["devDependencies"]["oxfmt"] == canonical["npm:oxfmt"]
+            assert package["devDependencies"]["oxlint"] == canonical["npm:oxlint"]
+            assert package["devDependencies"]["typescript"] == canonical["npm:typescript"]
+            assert package["devDependencies"]["vitest"] == canonical["npm:vitest"]
+            assert package["engines"]["node"] == canonical["node"]
 
             lock = json.loads((project / "package-lock.json").read_text(encoding="utf-8"))
-            self.assertEqual(lock["lockfileVersion"], 3)
-            self.assertEqual(lock["name"], "sample-project")
-            self.assertEqual(lock["version"], "0.1.0")
+            assert lock["lockfileVersion"] == 3
+            assert lock["name"] == "sample-project"
+            assert lock["version"] == "0.1.0"
             root_package = lock["packages"][""]
-            self.assertEqual(root_package["name"], "sample-project")
-            self.assertEqual(root_package["version"], "0.1.0")
-            self.assertEqual(root_package["devDependencies"], EXPECTED_DEV_DEPENDENCIES)
-            self.assertNotIn("overrides", package)
-            self.assertFalse(any("node_modules/lightningcss" in key for key in lock["packages"]))
-            self.assertEqual(root_package["engines"], {"node": "26.15.1", "npm": ">=10.0.0 <12"})
+            assert root_package["name"] == "sample-project"
+            assert root_package["version"] == "0.1.0"
+            assert root_package["devDependencies"] == EXPECTED_DEV_DEPENDENCIES
+            assert "overrides" not in package
+            assert not any("node_modules/lightningcss" in key for key in lock["packages"])
+            assert root_package["engines"] == {"node": "26.15.1", "npm": ">=10.0.0 <12"}
             for name, version in EXPECTED_DEV_DEPENDENCIES.items():
-                with self.subTest(locked_package=name):
-                    self.assertEqual(
-                        lock["packages"][f"node_modules/{name}"]["version"],
-                        version,
-                    )
+                with subtests.test(locked_package=name):
+                    assert lock["packages"][f"node_modules/{name}"]["version"] == version
             lock_text = (project / "package-lock.json").read_text(encoding="utf-8").lower()
             for forbidden in ("bun", "electron", "vitepress"):
-                self.assertNotIn(forbidden, lock_text)
+                assert forbidden not in lock_text
 
             tsconfig = json.loads((project / "tsconfig.json").read_text(encoding="utf-8"))
             options = tsconfig["compilerOptions"]
@@ -746,15 +570,15 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "isolatedModules",
                 "verbatimModuleSyntax",
             ):
-                with self.subTest(tsconfig_flag=flag):
-                    self.assertIs(options.get(flag), True)
-            self.assertIn("DOM", options["lib"])
-            self.assertIn("DOM.Iterable", options["lib"])
-            self.assertEqual(options["target"], "ES2022")
-            self.assertEqual(options["module"], "ESNext")
-            self.assertEqual(options["moduleResolution"], "Bundler")
-            self.assertIn("src/**/*.ts", tsconfig["include"])
-            self.assertIn("vite.config.ts", tsconfig["include"])
+                with subtests.test(tsconfig_flag=flag):
+                    assert options.get(flag) is True
+            assert "DOM" in options["lib"]
+            assert "DOM.Iterable" in options["lib"]
+            assert options["target"] == "ES2022"
+            assert options["module"] == "ESNext"
+            assert options["moduleResolution"] == "Bundler"
+            assert "src/**/*.ts" in tsconfig["include"]
+            assert "vite.config.ts" in tsconfig["include"]
 
             vite_config = (project / "vite.config.ts").read_text(encoding="utf-8")
             for needle in (
@@ -768,7 +592,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 'outDir: "dist"',
                 "emptyOutDir: true",
             ):
-                self.assertIn(needle, vite_config)
+                assert needle in vite_config
 
             index_html = (project / "index.html").read_text(encoding="utf-8")
             for needle in (
@@ -777,7 +601,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 'src="/src/main.ts"',
                 "Tauri 2 Rust GUI starter",
             ):
-                self.assertIn(needle, index_html)
+                assert needle in index_html
 
             main_ts = (project / "src/main.ts").read_text(encoding="utf-8")
             for needle in (
@@ -789,7 +613,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 'button.type = "button"',
                 'button.textContent = "Greet"',
             ):
-                self.assertIn(needle, main_ts)
+                assert needle in main_ts
 
             test_ts = (project / "src/main.test.ts").read_text(encoding="utf-8")
             for needle in (
@@ -802,51 +626,51 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "Hello, DevBase from sample-project!",
                 "expect(",
             ):
-                self.assertIn(needle, test_ts)
+                assert needle in test_ts
 
             for relative in ("package.json", "tsconfig.json", "src/main.ts", "src/main.test.ts"):
                 text = (project / relative).read_text(encoding="utf-8").lower()
-                self.assertIsNone(re.search(r"\bbun\b", text), relative)
-                self.assertNotIn("electron", text)
-                self.assertNotIn("vitepress", text)
+                assert re.search(r"\bbun\b", text) is None, relative
+                assert "electron" not in text
+                assert "vitepress" not in text
 
     def test_tauri_rust_workspace_configuration_and_capabilities(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             proc = render_tauri(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             workspace = tomllib.loads((project / "Cargo.toml").read_text(encoding="utf-8"))
-            self.assertEqual(workspace["workspace"]["resolver"], "2")
-            self.assertEqual(workspace["workspace"]["members"], ["src-tauri"])
+            assert workspace["workspace"]["resolver"] == "2"
+            assert workspace["workspace"]["members"] == ["src-tauri"]
 
             cargo_text = (project / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
             cargo = tomllib.loads(cargo_text)
             package = cargo["package"]
-            self.assertEqual(package["name"], "sample-project")
-            self.assertEqual(package["version"], "0.1.0")
-            self.assertEqual(package["edition"], "2021")
-            self.assertEqual(str(package["rust-version"]), "1.88")
-            self.assertEqual(package["license"], "MIT")
-            self.assertIs(package["publish"], False)
-            self.assertIn("sample-project", package["description"])
-            self.assertEqual(cargo["lib"]["name"], "tauri_app_lib")
-            self.assertEqual(set(cargo["lib"]["crate-type"]), {"cdylib", "rlib", "staticlib"})
-            self.assertEqual(set(cargo["dependencies"]), {"tauri"})
-            self.assertEqual(cargo["dependencies"]["tauri"]["version"], "2.13.1")
-            self.assertEqual(set(cargo["build-dependencies"]), {"tauri-build"})
-            self.assertEqual(cargo["build-dependencies"]["tauri-build"]["version"], "2.8.1")
-            self.assertNotIn("rune", cargo_text.lower())
-            self.assertNotIn("electron", cargo_text.lower())
+            assert package["name"] == "sample-project"
+            assert package["version"] == "0.1.0"
+            assert package["edition"] == "2021"
+            assert str(package["rust-version"]) == "1.88"
+            assert package["license"] == "MIT"
+            assert package["publish"] is False
+            assert "sample-project" in package["description"]
+            assert cargo["lib"]["name"] == "tauri_app_lib"
+            assert set(cargo["lib"]["crate-type"]) == {"cdylib", "rlib", "staticlib"}
+            assert set(cargo["dependencies"]) == {"tauri"}
+            assert cargo["dependencies"]["tauri"]["version"] == "2.13.1"
+            assert set(cargo["build-dependencies"]) == {"tauri-build"}
+            assert cargo["build-dependencies"]["tauri-build"]["version"] == "2.8.1"
+            assert "rune" not in cargo_text.lower()
+            assert "electron" not in cargo_text.lower()
 
             build_rs = (project / "src-tauri" / "build.rs").read_text(encoding="utf-8")
-            self.assertIn("fn main()", build_rs)
-            self.assertIn("tauri_build::build()", build_rs)
+            assert "fn main()" in build_rs
+            assert "tauri_build::build()" in build_rs
 
             main_rs = (project / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
-            self.assertIn("windows_subsystem", main_rs)
-            self.assertIn("tauri_app_lib::run()", main_rs)
+            assert "windows_subsystem" in main_rs
+            assert "tauri_app_lib::run()" in main_rs
             lib_rs = (project / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
             for needle in (
                 "pub fn greeting(name: &str) -> String",
@@ -857,42 +681,42 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "fn greets_named_user",
                 "fn falls_back_for_blank_name",
             ):
-                self.assertIn(needle, lib_rs)
-            self.assertGreaterEqual(lib_rs.count("#[test]"), 2)
+                assert needle in lib_rs
+            assert lib_rs.count("#[test]") >= 2
 
             tauri_conf = json.loads(
                 (project / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(tauri_conf["$schema"], "https://schema.tauri.app/config/2")
-            self.assertEqual(tauri_conf["productName"], "sample-project")
-            self.assertEqual(tauri_conf["version"], "0.1.0")
-            self.assertIn("sample-project", tauri_conf["identifier"])
+            assert tauri_conf["$schema"] == "https://schema.tauri.app/config/2"
+            assert tauri_conf["productName"] == "sample-project"
+            assert tauri_conf["version"] == "0.1.0"
+            assert "sample-project" in tauri_conf["identifier"]
             build = tauri_conf["build"]
-            self.assertEqual(build["beforeDevCommand"], "npm run dev")
-            self.assertEqual(build["devUrl"], "http://127.0.0.1:1420")
-            self.assertEqual(build["beforeBuildCommand"], "npm run build")
-            self.assertEqual(build["frontendDist"], "../dist")
+            assert build["beforeDevCommand"] == "npm run dev"
+            assert build["devUrl"] == "http://127.0.0.1:1420"
+            assert build["beforeBuildCommand"] == "npm run build"
+            assert build["frontendDist"] == "../dist"
             app = tauri_conf["app"]
-            self.assertIs(app["withGlobalTauri"], False)
-            self.assertEqual(len(app["windows"]), 1)
-            self.assertEqual(app["windows"][0]["label"], "main")
-            self.assertEqual(app["windows"][0]["title"], "sample-project")
-            self.assertIsNone(app["security"]["csp"])
+            assert app["withGlobalTauri"] is False
+            assert len(app["windows"]) == 1
+            assert app["windows"][0]["label"] == "main"
+            assert app["windows"][0]["title"] == "sample-project"
+            assert app["security"]["csp"] is None
             bundle = tauri_conf["bundle"]
-            self.assertIs(bundle["active"], True)
-            self.assertEqual(bundle["targets"], "all")
-            self.assertEqual(bundle["icon"], EXPECTED_BUNDLE_ICONS)
+            assert bundle["active"] is True
+            assert bundle["targets"] == "all"
+            assert bundle["icon"] == EXPECTED_BUNDLE_ICONS
 
             capabilities = json.loads(
                 (project / "src-tauri" / "capabilities" / "default.json").read_text(
                     encoding="utf-8"
                 )
             )
-            self.assertEqual(capabilities["$schema"], "../gen/schemas/desktop-schema.json")
-            self.assertEqual(capabilities["identifier"], "default")
-            self.assertEqual(capabilities["windows"], ["main"])
-            self.assertEqual(capabilities["permissions"], ["core:default"])
-            self.assertTrue(capabilities["description"])
+            assert capabilities["$schema"] == "../gen/schemas/desktop-schema.json"
+            assert capabilities["identifier"] == "default"
+            assert capabilities["windows"] == ["main"]
+            assert capabilities["permissions"] == ["core:default"]
+            assert capabilities["description"]
 
             icon_note = (project / "src-tauri" / "icons" / "README.md").read_text(encoding="utf-8")
             for needle in (
@@ -905,58 +729,58 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "TAURI_SIGNING_PRIVATE_KEY",
                 "never place secrets",
             ):
-                self.assertIn(needle, icon_note)
+                assert needle in icon_note
 
     def test_config_gates_taskfile_and_mise_match_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             proc = render_tauri(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             config_raw = (project / ".devbase" / "config.toml").read_text(encoding="utf-8")
             config = tomllib.loads(config_raw)
-            self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "rust", "typescript"])
-            self.assertEqual(config["devbase"]["components"], [])
-            self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertNotIn("source", config["devbase"])
-            self.assertEqual(config["devbase"]["extensions"], [])
-            self.assertNotIn("spdx", config_raw.lower())
-            self.assertNotIn("spdx", config["license"])
-            self.assertEqual(config["license"]["copyright_holder"], "Sample Holder")
-            self.assertEqual(config["license"]["copyright_year"], "2026")
-            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
-            self.assertEqual(config["overrides"]["exclude"], [])
-            self.assertEqual(config["overrides"]["excluded_tools"], [])
-            self.assertEqual(config["overrides"]["paths"], {"oxlint": [], "oxfmt": []})
+            assert config["devbase"]["profiles"] == ["core", "ci", "rust", "typescript"]
+            assert config["devbase"]["components"] == []
+            assert config["devbase"]["exclude_components"] == []
+            assert "source" not in config["devbase"]
+            assert config["devbase"]["extensions"] == []
+            assert "spdx" not in config_raw.lower()
+            assert "spdx" not in config["license"]
+            assert config["license"]["copyright_holder"] == "Sample Holder"
+            assert config["license"]["copyright_year"] == "2026"
+            assert set(config["license"]) == {"copyright_holder", "copyright_year"}
+            assert config["overrides"]["exclude"] == []
+            assert config["overrides"]["excluded_tools"] == []
+            assert config["overrides"]["paths"] == {"oxlint": [], "oxfmt": []}
 
             gates_raw = (project / ".devbase" / "gates.toml").read_text(encoding="utf-8")
             gates = tomllib.loads(gates_raw)
-            self.assertEqual(gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
-            self.assertEqual(set(gates["required"]), REQUIRED_TASKS)
-            self.assertEqual(set(gates["fast"]), FAST_TASKS)
-            self.assertEqual(set(gates["pre-push"]), PRE_PUSH_TASKS)
-            self.assertEqual(set(gates["full"]), FULL_TASKS)
-            self.assertNotIn("dev:check-core-license-policy", gates["fast"])
+            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
+            assert set(gates["required"]) == REQUIRED_TASKS
+            assert set(gates["fast"]) == FAST_TASKS
+            assert set(gates["pre-push"]) == PRE_PUSH_TASKS
+            assert set(gates["full"]) == FULL_TASKS
+            assert "dev:check-core-license-policy" not in gates["fast"]
             for tier in ("required", "pre-push", "full"):
-                self.assertIn("dev:check-core-license-policy", gates[tier])
+                assert "dev:check-core-license-policy" in gates[tier]
             for tier in ("required", "fast", "pre-push", "full"):
                 for ci_task in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
-                    self.assertIn(ci_task, gates[tier])
-            self.assertNotIn("test", gates["fast"])
+                    assert ci_task in gates[tier]
+            assert "test" not in gates["fast"]
             for tier in ("required", "pre-push", "full"):
-                self.assertIn("test", gates[tier])
+                assert "test" in gates[tier]
             for task_name in REQUIRED_TASKS:
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
             for absent in (
                 "dev:check-rust-clippy",
                 "dev:check-rust-nextest",
                 "dev:check-rust-deny",
                 "dev:check-typescript-vitest",
             ):
-                self.assertNotIn(absent, gates["fast"])
+                assert absent not in gates["fast"]
             for stale in (
                 "core.secrets",
                 "core.vulnerabilities",
@@ -964,39 +788,37 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "dev:check-core-secrets",
                 "dev:check-core-vulnerabilities",
             ):
-                self.assertNotIn(stale, gates_raw)
-                self.assertNotIn(stale, config_raw)
+                assert stale not in gates_raw
+                assert stale not in config_raw
 
             mise_text = (project / "mise.toml").read_text(encoding="utf-8")
             mise = tomllib.loads(mise_text)
-            self.assertEqual(mise["tools"], EXPECTED_TOOLS)
+            assert mise["tools"] == EXPECTED_TOOLS
             canonical = tomllib.loads(CANONICAL_TOOLS.read_text(encoding="utf-8"))["tools"]
             for tool, version in EXPECTED_TOOLS.items():
-                self.assertEqual(canonical[tool], version, f"canonical pin drift for {tool}")
-            self.assertNotIn("bun", mise_text.lower())
-            self.assertNotIn("electron", mise_text.lower())
-            self.assertNotIn("vitepress", mise_text.lower())
+                assert canonical[tool] == version, f"canonical pin drift for {tool}"
+            assert "bun" not in mise_text.lower()
+            assert "electron" not in mise_text.lower()
+            assert "vitepress" not in mise_text.lower()
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn(
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
-                taskfile,
+            assert (
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
+                in taskfile
             )
-            self.assertIn("flatten: true", taskfile)
-            self.assertNotIn(".devbase/taskfile.yml", taskfile)
-            self.assertNotIn("remotes:", taskfile)
-            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn(
-                "prek validate-config .pre-commit-config.yaml",
-                task_block(taskfile, "prek-validate"),
+            assert "flatten: true" in taskfile
+            assert ".devbase/taskfile.yml" not in taskfile
+            assert "remotes:" not in taskfile
+            assert "task --offline dev:check" in task_block(taskfile, "devbase-check")
+            assert "prek validate-config .pre-commit-config.yaml" in task_block(
+                taskfile, "prek-validate"
             )
             test_block = task_block(taskfile, "test")
-            self.assertIn("npm test", test_block)
-            self.assertIn("cargo nextest run", test_block)
-            self.assertIn("npm run tauri -- dev", task_block(taskfile, "dev"))
-            self.assertIn("npm run tauri -- build", task_block(taskfile, "build"))
-            self.assertEqual(
-                task_calls(task_block(taskfile, "fast")),
+            assert "npm test" in test_block
+            assert "cargo nextest run" in test_block
+            assert "npm run tauri -- dev" in task_block(taskfile, "dev")
+            assert "npm run tauri -- build" in task_block(taskfile, "build")
+            assert task_calls(task_block(taskfile, "fast")) == (
                 {
                     "devbase-check",
                     "prek-validate",
@@ -1006,10 +828,9 @@ class TauriTemplateRenderTests(unittest.TestCase):
                     "dev:check-typescript-oxlint",
                     "dev:check-typescript-oxfmt-format",
                     "dev:check-typescript-tsc",
-                },
+                }
             )
-            self.assertEqual(
-                task_calls(task_block(taskfile, "pre-push")),
+            assert task_calls(task_block(taskfile, "pre-push")) == (
                 {
                     "fast",
                     "test",
@@ -1018,10 +839,9 @@ class TauriTemplateRenderTests(unittest.TestCase):
                     "dev:check-rust-nextest",
                     "dev:check-rust-deny",
                     "dev:check-typescript-vitest",
-                },
+                }
             )
-            self.assertEqual(
-                task_calls(task_block(taskfile, "full")),
+            assert task_calls(task_block(taskfile, "full")) == (
                 {
                     "fast",
                     "test",
@@ -1030,7 +850,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                     "dev:check-rust-nextest",
                     "dev:check-rust-deny",
                     "dev:check-typescript-vitest",
-                },
+                }
             )
             fast_expanded = expand_tasks(taskfile, "fast")
             for absent in (
@@ -1041,12 +861,12 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "dev:check-rust-deny",
                 "dev:check-typescript-vitest",
             ):
-                self.assertNotIn(absent, fast_expanded)
+                assert absent not in fast_expanded
             full_expanded = expand_tasks(taskfile, "full")
             for task_name in REQUIRED_TASKS:
-                self.assertIn(task_name, full_expanded)
+                assert task_name in full_expanded
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, full_expanded)
+                assert task_name in full_expanded
             lowered_taskfile = taskfile.lower()
             for forbidden in (
                 "core.secrets",
@@ -1056,36 +876,35 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "vitepress",
                 "electron",
             ):
-                self.assertNotIn(forbidden, lowered_taskfile)
-            self.assertIsNone(re.search(r"\bbun\b", lowered_taskfile))
+                assert forbidden not in lowered_taskfile
+            assert re.search(r"\bbun\b", lowered_taskfile) is None
 
             nextest = tomllib.loads((project / ".config" / "nextest.toml").read_text())
-            self.assertEqual(nextest["profile"]["default"], {"fail-fast": True, "retries": 0})
-            self.assertEqual(nextest["profile"]["ci"], {"fail-fast": False, "retries": 1})
+            assert nextest["profile"]["default"] == {"fail-fast": True, "retries": 0}
+            assert nextest["profile"]["ci"] == {"fail-fast": False, "retries": 1}
 
             deny_bytes = (project / "deny.toml").read_bytes()
-            self.assertEqual(deny_bytes, DENY_STACK_TEMPLATE.read_bytes())
+            assert deny_bytes == DENY_STACK_TEMPLATE.read_bytes()
             deny = tomllib.loads(deny_bytes.decode("utf-8"))
-            self.assertEqual(set(deny), {"bans", "sources"})
-            self.assertNotIn("licenses", deny)
-            self.assertNotIn("advisories", deny)
-            self.assertEqual(deny["bans"], {"multiple-versions": "warn", "wildcards": "allow"})
-            self.assertEqual(
-                deny["sources"],
+            assert set(deny) == {"bans", "sources"}
+            assert "licenses" not in deny
+            assert "advisories" not in deny
+            assert deny["bans"] == {"multiple-versions": "warn", "wildcards": "allow"}
+            assert deny["sources"] == (
                 {
                     "unknown-registry": "deny",
                     "unknown-git": "deny",
                     "allow-registry": ["https://github.com/rust-lang/crates.io-index"],
                     "allow-git": [],
-                },
+                }
             )
 
-    def test_readme_agent_and_docs_surface_tauri_guidance_and_commit_rule(self) -> None:
+    def test_readme_agent_and_docs_surface_tauri_guidance_and_commit_rule(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             proc = render_tauri(project, devbase_source="/srv/devbase-checkout")
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             readme_path = project / "README.md"
             agent_path = project / "AGENTS.md"
@@ -1102,16 +921,16 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 (en_path, en),
                 (ru_path, ru),
             ):
-                assert_commit_rule(self, text, path)
-                assert_no_secrets(self, path, text)
-                assert_no_stale_contracts(self, text, str(path))
+                assert_commit_rule(text, path)
+                assert_no_secrets(path, text)
+                assert_no_stale_contracts(text, str(path))
 
             for line in readme.splitlines():
-                self.assertLessEqual(len(line), 120, f"long README line: {line}")
+                assert len(line) <= 120, f"long README line: {line}"
             for line in agents.splitlines():
-                self.assertLessEqual(len(line), 120, f"long AGENTS line: {line}")
+                assert len(line) <= 120, f"long AGENTS line: {line}"
 
-            self.assertIn("# sample-project", readme)
+            assert "# sample-project" in readme
             readme_flat = re.sub(r"\s+", " ", readme)
             for needle in (
                 "Tauri 2 is the default Rust GUI stack",
@@ -1170,8 +989,8 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "templates/agents/rust.md",
                 "Conventional Commits 1.0.0",
             ):
-                with self.subTest(readme_needle=needle):
-                    self.assertIn(needle, readme_flat)
+                with subtests.test(readme_needle=needle):
+                    assert needle in readme_flat
             for forbidden in (
                 "JavaScriptCore",
                 "WebKit",
@@ -1180,35 +999,33 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "greeting command",
                 "exact Cargo resolution",
             ):
-                with self.subTest(forbidden_readme=forbidden):
-                    self.assertNotIn(forbidden, readme)
+                with subtests.test(forbidden_readme=forbidden):
+                    assert forbidden not in readme
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             quick_lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            self.assertEqual(quick_lines[0], "task dev:setup -- --target-commit <full-sha>")
-            self.assertNotIn("task dev:sync", quick_lines)
-            self.assertIn("npm ci", quick_lines)
-            self.assertIn("npm run tauri -- dev", quick_lines)
-            self.assertNotIn("DEVBASE_SOURCE", readme)
-            self.assertIn("https://github.com/kisev/devbase.git", readme_flat)
+            assert quick_lines[0] == "task dev:setup -- --target-commit <full-sha>"
+            assert "task dev:sync" not in quick_lines
+            assert "npm ci" in quick_lines
+            assert "npm run tauri -- dev" in quick_lines
+            assert "DEVBASE_SOURCE" not in readme
+            assert "https://github.com/kisev/devbase.git" in readme_flat
 
-            self.assertEqual(
-                [line for line in agents.splitlines() if line.startswith("# ")],
-                ["# DevBase core agent rules"],
-            )
-            self.assertIn("# DevBase core agent rules", agents)
-            self.assertIn("## Rust project agent rules", agents)
-            self.assertNotIn("\n# Rust project agent rules", agents)
-            self.assertNotIn("TypeScript agent rules", agents)
-            self.assertNotIn("Tauri agent rules", agents)
-            self.assertLess(
-                agents.index("# DevBase core agent rules"),
-                agents.index("## Rust project agent rules"),
+            assert [line for line in agents.splitlines() if line.startswith("# ")] == [
+                "# DevBase core agent rules"
+            ]
+            assert "# DevBase core agent rules" in agents
+            assert "## Rust project agent rules" in agents
+            assert "\n# Rust project agent rules" not in agents
+            assert "TypeScript agent rules" not in agents
+            assert "Tauri agent rules" not in agents
+            assert agents.index("# DevBase core agent rules") < agents.index(
+                "## Rust project agent rules"
             )
             core_part, rust_part = agents.split("## Rust project agent rules", 1)
-            self.assertTrue(core_part.endswith("\n\n"), "agent sections need one blank line")
-            self.assertTrue(rust_part.strip())
-            self.assertIn("Project: `sample-project`.", agents)
+            assert core_part.endswith("\n\n"), "agent sections need one blank line"
+            assert rust_part.strip()
+            assert "Project: `sample-project`." in agents
             for needle in (
                 "cargo nextest run",
                 "cargo deny --offline check bans sources",
@@ -1219,40 +1036,40 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 "conventional commits 1.0.0",
                 "secrets",
             ):
-                self.assertIn(needle, rust_part.lower(), f"Rust agent missing {needle!r}")
+                assert needle in rust_part.lower(), f"Rust agent missing {needle!r}"
             chooser = (project / "CHANGELOG.md").read_text(encoding="utf-8")
-            self.assertIn("(changelog/en.md)", chooser)
-            self.assertIn("(changelog/ru.md)", chooser)
+            assert "(changelog/en.md)" in chooser
+            assert "(changelog/ru.md)" in chooser
             en_changelog = (project / "changelog/en.md").read_text(encoding="utf-8")
             ru_changelog = (project / "changelog/ru.md").read_text(encoding="utf-8")
-            self.assertIn("(ru.md)", en_changelog)
-            self.assertIn("(en.md)", ru_changelog)
+            assert "(ru.md)" in en_changelog
+            assert "(en.md)" in ru_changelog
             for changelog_text in (en_changelog, ru_changelog):
-                self.assertIn("## [Unreleased]", changelog_text)
-                self.assertIn("### Added", changelog_text)
-            self.assertIn("multilingual changelog", agents)
-            self.assertIn("changelog/en.md", agents)
-            self.assertIn("changelog/ru.md", agents)
-            self.assertIn("new required gate", agents)
+                assert "## [Unreleased]" in changelog_text
+                assert "### Added" in changelog_text
+            assert "multilingual changelog" in agents
+            assert "changelog/en.md" in agents
+            assert "changelog/ru.md" in agents
+            assert "new required gate" in agents
 
-    def test_rendered_yaml_files_have_stdlib_structure(self) -> None:
+    def test_rendered_yaml_files_have_stdlib_structure(self, subtests) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             proc = render_tauri(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             for relative, root_keys in {
                 "taskfile.yml": ("version", "includes", "tasks"),
                 ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
             }.items():
                 path = project / relative
-                with self.subTest(yaml=relative):
-                    assert_yaml_structure(self, path, root_keys)
+                with subtests.test(yaml=relative):
+                    assert_yaml_structure(path, root_keys)
 
 
-class TauriFixtureTests(unittest.TestCase):
+class TestTauriFixture:
     def test_documented_quick_start_initial_setup_runs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("git"), "git must be installed for the offline fixture")
+        assert shutil.which("git") is not None, "git must be installed for the offline fixture"
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1265,15 +1082,15 @@ class TauriFixtureTests(unittest.TestCase):
                 cwd=source,
                 devbase_source=str(source),
             )
-            self.assertEqual(render.returncode, 0, combined(render))
+            assert render.returncode == 0, combined(render)
             readme = (project / "README.md").read_text(encoding="utf-8")
             quick_start = readme.split("## Quick start", 1)[1].split("```bash", 1)[1]
             quick_start = quick_start.split("```", 1)[0]
             lines = [line.strip() for line in quick_start.splitlines() if line.strip()]
-            self.assertEqual(lines[0], "task dev:setup -- --target-commit <full-sha>")
-            self.assertEqual(lines[1], "npm ci")
+            assert lines[0] == "task dev:setup -- --target-commit <full-sha>"
+            assert lines[1] == "npm ci"
             subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
-            self.assertNotIn("DEVBASE_SOURCE", readme)
+            assert "DEVBASE_SOURCE" not in readme
             caller_before = (project / ".github/workflows/ci.yml").read_bytes()
             env.pop("CI", None)
             env.update(
@@ -1284,26 +1101,24 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(setup.returncode, 0, combined(setup))
+            assert setup.returncode == 0, combined(setup)
             hook = project / ".git/hooks/pre-commit"
-            self.assertTrue(os.access(hook, os.X_OK))
-            self.assertIn("prek", hook.read_text())
-            self.assertTrue((project / ".pre-commit-config.yaml").is_file())
+            assert os.access(hook, os.X_OK)
+            assert "prek" in hook.read_text()
+            assert (project / ".pre-commit-config.yaml").is_file()
             for relative in (
                 ".devbase/manifest.json",
                 ".github/workflows/devbase-fast.yml",
                 ".github/workflows/devbase-pre-push.yml",
                 ".github/workflows/devbase-full.yml",
             ):
-                self.assertTrue((project / relative).is_file(), f"missing {relative}")
-            self.assertEqual(
-                (project / ".github/workflows/ci.yml").read_bytes(),
-                caller_before,
-                "project-owned CI caller must stay unchanged",
+                assert (project / relative).is_file(), f"missing {relative}"
+            assert (project / ".github/workflows/ci.yml").read_bytes() == caller_before, (
+                "project-owned CI caller must stay unchanged"
             )
 
-    def test_isolated_fixture_sync_check_gates_and_dry_run_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("git"), "git must be installed for the offline fixture")
+    def test_isolated_fixture_sync_check_gates_and_dry_run_offline(self, subtests) -> None:
+        assert shutil.which("git") is not None, "git must be installed for the offline fixture"
         env = offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1316,12 +1131,13 @@ class TauriFixtureTests(unittest.TestCase):
                 cwd=source,
                 devbase_source=str(source),
             )
-            self.assertEqual(render.returncode, 0, combined(render))
-            self.assertEqual(set(snapshot_tree(project)), EXPECTED_RENDERED_FILES)
+            assert render.returncode == 0, combined(render)
+            assert set(snapshot_tree(project)) == EXPECTED_RENDERED_FILES
             project_owned_before = snapshot_tree(project)
             deny_before = (project / "deny.toml").read_bytes()
-            self.assertEqual(
-                deny_before, (source / "stacks" / "rust" / "files" / "deny.toml.tmpl").read_bytes()
+            assert (
+                deny_before
+                == (source / "stacks" / "rust" / "files" / "deny.toml.tmpl").read_bytes()
             )
 
             sync = run_command(
@@ -1339,77 +1155,71 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(sync.returncode, 0, combined(sync))
-            self.assertNotIn("CONFLICT", combined(sync))
-            self.assertNotIn("conflict", combined(sync).lower())
+            assert sync.returncode == 0, combined(sync)
+            assert "CONFLICT" not in combined(sync)
+            assert "conflict" not in combined(sync).lower()
 
             for relative, content in project_owned_before.items():
-                self.assertEqual(
-                    (project / relative).read_bytes(),
-                    content,
-                    f"project-owned file changed during sync: {relative}",
+                assert (project / relative).read_bytes() == content, (
+                    f"project-owned file changed during sync: {relative}"
                 )
-            self.assertEqual((project / "deny.toml").read_bytes(), deny_before)
+            assert (project / "deny.toml").read_bytes() == deny_before
 
             expected_after = (
                 EXPECTED_MANAGED_FILES
                 | {".devbase/manifest.json", ".pre-commit-config.yaml"}
                 | set(project_owned_before)
             )
-            self.assertEqual(set(snapshot_tree(project)), expected_after)
+            assert set(snapshot_tree(project)) == expected_after
             for destination in sorted(EXPECTED_MANAGED_FILES):
-                self.assertTrue(
-                    (project / destination).is_file(), f"missing synced file {destination}"
-                )
+                assert (project / destination).is_file(), f"missing synced file {destination}"
 
             manifest = json.loads(
                 (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"config.toml", "gates.toml", "manifest.json"},
-            )
-            self.assertEqual(
-                manifest["base_source"],
-                {"url": BASE_SOURCE_URL, "commit": commit},
-            )
-            self.assertEqual(manifest["base_revision"], commit)
-            self.assertRegex(manifest["base_fingerprint"], r"^[0-9a-f]{64}$")
-            self.assertNotEqual(manifest["base_fingerprint"], commit)
-            self.assertEqual(manifest["profiles"], ["core", "rust", "ci", "typescript"])
-            self.assertEqual(manifest["components"], EXPECTED_COMPONENTS)
-            self.assertEqual(set(manifest["files"]), EXPECTED_MANAGED_FILES)
-            self.assertNotIn("core.secrets", manifest["components"])
-            self.assertNotIn("core.vulnerabilities", manifest["components"])
-            self.assertIn("ci.actionlint", manifest["components"])
-            self.assertIn("ci.zizmor", manifest["components"])
-            self.assertIn("ci.github", manifest["components"])
-            self.assertIn(".github/workflows/devbase-fast.yml", manifest["files"])
-            self.assertIn(".github/workflows/devbase-docs-site.yml", manifest["files"])
-            self.assertIn(".github/actions/devbase-setup/action.yml", manifest["files"])
-            self.assertNotIn(".github/workflows/ci.yml", manifest["files"])
+            assert manifest["schema_version"] == 3
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "config.toml",
+                "gates.toml",
+                "manifest.json",
+            }
+            assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
+            assert manifest["base_revision"] == commit
+            assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
+            assert manifest["base_fingerprint"] != commit
+            assert manifest["profiles"] == ["core", "rust", "ci", "typescript"]
+            assert manifest["components"] == EXPECTED_COMPONENTS
+            assert set(manifest["files"]) == EXPECTED_MANAGED_FILES
+            assert "core.secrets" not in manifest["components"]
+            assert "core.vulnerabilities" not in manifest["components"]
+            assert "ci.actionlint" in manifest["components"]
+            assert "ci.zizmor" in manifest["components"]
+            assert "ci.github" in manifest["components"]
+            assert ".github/workflows/devbase-fast.yml" in manifest["files"]
+            assert ".github/workflows/devbase-docs-site.yml" in manifest["files"]
+            assert ".github/actions/devbase-setup/action.yml" in manifest["files"]
+            assert ".github/workflows/ci.yml" not in manifest["files"]
             deny_entry = manifest["files"]["deny.toml"]
-            self.assertEqual(deny_entry["source"], "stacks/rust/files/deny.toml.tmpl")
-            self.assertEqual(deny_entry["tool"], "cargo-deny")
-            self.assertEqual(
-                deny_entry["sha256"],
-                hashlib.sha256((project / "deny.toml").read_bytes()).hexdigest(),
+            assert deny_entry["source"] == "stacks/rust/files/deny.toml.tmpl"
+            assert deny_entry["tool"] == "cargo-deny"
+            assert (
+                deny_entry["sha256"]
+                == hashlib.sha256((project / "deny.toml").read_bytes()).hexdigest()
             )
-            self.assertEqual(
-                manifest["files"][".oxlintrc.json"]["source"],
-                "stacks/typescript/files/.oxlintrc.json.tmpl",
+            assert (
+                manifest["files"][".oxlintrc.json"]["source"]
+                == "stacks/typescript/files/.oxlintrc.json.tmpl"
             )
-            self.assertEqual(
-                manifest["files"][".oxfmtrc.json"]["source"],
-                "stacks/typescript/files/.oxfmtrc.json.tmpl",
+            assert (
+                manifest["files"][".oxfmtrc.json"]["source"]
+                == "stacks/typescript/files/.oxfmtrc.json.tmpl"
             )
-            self.assertEqual(manifest["files"]["LICENSE"]["source"], "packs/licenses/LICENSE.tmpl")
+            assert manifest["files"]["LICENSE"]["source"] == "packs/licenses/LICENSE.tmpl"
 
             license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            self.assertTrue(license_text.startswith("MIT License\n\n"))
-            self.assertIn("Copyright (c) 2026 Sample Holder\n", license_text)
+            assert license_text.startswith("MIT License\n\n")
+            assert "Copyright (c) 2026 Sample Holder\n" in license_text
 
             config = devbase.load_config(project / ".devbase/config.toml")
             commands = {
@@ -1441,8 +1251,8 @@ class TauriFixtureTests(unittest.TestCase):
                     'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
                 ),
             ):
-                with self.subTest(task=task_name):
-                    self.assertIn(command, commands[task_name])
+                with subtests.test(task=task_name):
+                    assert command in commands[task_name]
             for absent in (
                 "dev:check-core-secrets",
                 "dev:check-core-vulnerabilities",
@@ -1450,7 +1260,7 @@ class TauriFixtureTests(unittest.TestCase):
                 "dev:check-go-",
                 "dev:check-docs-",
             ):
-                self.assertNotIn(absent, "\n".join(commands))
+                assert absent not in "\n".join(commands)
 
             hooks = (project / ".pre-commit-config.yaml").read_text()
             for needle in (
@@ -1464,7 +1274,7 @@ class TauriFixtureTests(unittest.TestCase):
                 "id: oxlint",
                 "entry: oxlint",
             ):
-                self.assertIn(needle, hooks)
+                assert needle in hooks
             for absent in (
                 "id: nextest",
                 "id: deny",
@@ -1474,13 +1284,13 @@ class TauriFixtureTests(unittest.TestCase):
                 "id: python-",
                 "id: gofmt",
             ):
-                self.assertNotIn(absent, hooks)
+                assert absent not in hooks
 
             oxlint = json.loads((project / ".oxlintrc.json").read_text(encoding="utf-8"))
-            self.assertIn("typescript", oxlint["plugins"])
-            self.assertEqual(oxlint["ignorePatterns"], [])
+            assert "typescript" in oxlint["plugins"]
+            assert oxlint["ignorePatterns"] == []
             oxfmt = json.loads((project / ".oxfmtrc.json").read_text(encoding="utf-8"))
-            self.assertEqual(oxfmt["printWidth"], 100)
+            assert oxfmt["printWidth"] == 100
 
             for relative in (
                 ".devbase/config.toml",
@@ -1493,13 +1303,13 @@ class TauriFixtureTests(unittest.TestCase):
             ):
                 lowered = (project / relative).read_text(encoding="utf-8").lower()
                 for stale in ("core.secrets", "core.vulnerabilities", "spdx"):
-                    self.assertNotIn(stale, lowered, f"stale {stale!r} in {relative}")
+                    assert stale not in lowered, f"stale {stale!r} in {relative}"
 
             for relative in sorted(project.rglob("*")):
                 if not path_is_file(relative):
                     continue
                 text = relative.read_text(encoding="utf-8", errors="ignore")
-                assert_no_secrets(self, relative, text)
+                assert_no_secrets(relative, text)
 
             after_sync = snapshot_tree(project)
             repeat = run_command(
@@ -1517,9 +1327,9 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(repeat.returncode, 0, combined(repeat))
-            self.assertIn("No changes", repeat.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert repeat.returncode == 0, combined(repeat)
+            assert "No changes" in repeat.stdout
+            assert snapshot_tree(project) == after_sync
 
             check = run_command(
                 [
@@ -1536,9 +1346,9 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(check.returncode, 0, combined(check))
-            self.assertEqual(check.stdout.strip(), "OK")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert check.returncode == 0, combined(check)
+            assert check.stdout.strip() == "OK"
+            assert snapshot_tree(project) == after_sync
 
             dry_run = run_command(
                 [
@@ -1556,9 +1366,9 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(dry_run.returncode, 0, combined(dry_run))
-            self.assertIn("No changes", dry_run.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert dry_run.returncode == 0, combined(dry_run)
+            assert "No changes" in dry_run.stdout
+            assert snapshot_tree(project) == after_sync
 
             pinned = run_command(
                 [
@@ -1573,9 +1383,9 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(pinned.returncode, 0, combined(pinned))
-            self.assertIn("No changes", pinned.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert pinned.returncode == 0, combined(pinned)
+            assert "No changes" in pinned.stdout
+            assert snapshot_tree(project) == after_sync
 
             gates = run_command(
                 [
@@ -1592,14 +1402,10 @@ class TauriFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(gates.returncode, 0, combined(gates))
-            self.assertEqual(gates.stdout.strip(), "ok")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert gates.returncode == 0, combined(gates)
+            assert gates.stdout.strip() == "ok"
+            assert snapshot_tree(project) == after_sync
 
 
 def path_is_file(path: Path) -> bool:
     return path.is_file()
-
-
-if __name__ == "__main__":
-    unittest.main()

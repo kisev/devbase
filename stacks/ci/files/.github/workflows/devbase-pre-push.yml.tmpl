@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Setup DevBase
         uses: @@CI_SETUP@@
+        with:
+          prepare-tests: "true"
       - name: Run pre-push gate
         shell: bash
         run: |

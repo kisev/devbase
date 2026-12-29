@@ -10,8 +10,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
@@ -42,11 +43,10 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 
-class BaseSourceTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-base-source-test-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name)
+class TestBaseSource:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.base = tmp_path
 
     # -- fixture helpers -------------------------------------------------
 
@@ -207,7 +207,7 @@ class BaseSourceTests(unittest.TestCase):
 
     def sync_local(self, project: Path) -> None:
         proc = self.run_cli("sync", project=project)
-        self.assertEqual(proc.returncode, 0, self.combined(proc))
+        assert proc.returncode == 0, self.combined(proc)
 
     def manifest(self, project: Path) -> dict:
         return json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
@@ -215,12 +215,12 @@ class BaseSourceTests(unittest.TestCase):
     def ci_checkout(self, source_repo: Path, manifest: dict, name: str) -> Path:
         """Local stand-in for the CI composite/setup exact-commit checkout contract."""
         base_source = manifest["base_source"]
-        self.assertEqual(base_source["url"], BASE_SOURCE_URL)
-        self.assertTrue(base_source["url"].startswith("https://"))
-        self.assertNotIn("@", base_source["url"])
-        self.assertNotIn("token", base_source["url"].lower())
+        assert base_source["url"] == BASE_SOURCE_URL
+        assert base_source["url"].startswith("https://")
+        assert "@" not in base_source["url"]
+        assert "token" not in base_source["url"].lower()
         commit = base_source["commit"]
-        self.assertRegex(commit, FULL_COMMIT_RE)
+        assert re.search(FULL_COMMIT_RE, commit) is not None
         checkout = self.base / name
         clone = subprocess.run(
             ["git", "clone", "-q", "--no-hardlinks", str(source_repo), str(checkout)],
@@ -229,10 +229,10 @@ class BaseSourceTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(clone.returncode, 0, clone.stdout + clone.stderr)
+        assert clone.returncode == 0, clone.stdout + clone.stderr
         checkout_proc = self._git(checkout, "checkout", "-q", "--detach", commit)
-        self.assertEqual(checkout_proc.returncode, 0, checkout_proc.stdout + checkout_proc.stderr)
-        self.assertEqual(self.head(checkout), commit)
+        assert checkout_proc.returncode == 0, checkout_proc.stdout + checkout_proc.stderr
+        assert self.head(checkout) == commit
         return checkout
 
     # -- manifest schema and loader tests --------------------------------
@@ -245,21 +245,18 @@ class BaseSourceTests(unittest.TestCase):
 
         manifest_text = (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
         manifest = json.loads(manifest_text)
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertEqual(
-            manifest["base_source"],
-            {"url": BASE_SOURCE_URL, "commit": commit},
-        )
-        self.assertEqual(manifest["base_revision"], commit)
-        self.assertRegex(manifest["base_source"]["commit"], FULL_COMMIT_RE)
-        self.assertRegex(manifest["base_fingerprint"], r"^[0-9a-f]{64}$")
-        self.assertEqual(DEVBASE.serialize_manifest(manifest), manifest_text)
+        assert manifest["schema_version"] == 3
+        assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
+        assert manifest["base_revision"] == commit
+        assert re.search(FULL_COMMIT_RE, manifest["base_source"]["commit"]) is not None
+        assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
+        assert DEVBASE.serialize_manifest(manifest) == manifest_text
         loaded = DEVBASE.load_manifest(project)
-        self.assertEqual(loaded["schema_version"], 3)
-        self.assertEqual(loaded["base_source"], manifest["base_source"])
+        assert loaded["schema_version"] == 3
+        assert loaded["base_source"] == manifest["base_source"]
         check = self.run_cli("check", project=project)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertIn("OK", check.stdout)
+        assert check.returncode == 0, self.combined(check)
+        assert "OK" in check.stdout
 
     def test_loader_reads_legacy_v2_as_outdated_and_sync_upgrades(self) -> None:
         source = self.make_source()
@@ -274,24 +271,24 @@ class BaseSourceTests(unittest.TestCase):
         before = self.snapshot(project)
 
         loaded = DEVBASE.load_manifest(project)
-        self.assertEqual(loaded["schema_version"], 2)
-        self.assertNotIn("base_source", loaded)
+        assert loaded["schema_version"] == 2
+        assert "base_source" not in loaded
 
         check = self.run_cli("check", project=project)
-        self.assertNotEqual(check.returncode, 0)
+        assert check.returncode != 0
         output = self.combined(check)
-        self.assertIn("OUTDATED .devbase/manifest.json", output)
-        self.assertIn("base_source", output)
-        self.assertIn("3", output)
-        self.assertEqual(self.snapshot(project), before)
+        assert "OUTDATED .devbase/manifest.json" in output
+        assert "base_source" in output
+        assert "3" in output
+        assert self.snapshot(project) == before
 
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         upgraded = self.manifest(project)
-        self.assertEqual(upgraded["schema_version"], 3)
-        self.assertEqual(upgraded["base_source"], {"url": BASE_SOURCE_URL, "commit": commit})
+        assert upgraded["schema_version"] == 3
+        assert upgraded["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
         ok = self.run_cli("check", project=project)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
     def test_legacy_v2_manifest_fails_closed_for_pinned_ci_sync(self) -> None:
         source = self.make_source()
@@ -309,47 +306,48 @@ class BaseSourceTests(unittest.TestCase):
 
         for command in ("check", "sync"):
             proc = self.run_cli(command, project=project, devbase=checkout)
-            self.assertNotEqual(proc.returncode, 0)
+            assert proc.returncode != 0
             output = self.combined(proc)
-            self.assertIn("base_source", output)
-            self.assertEqual(self.snapshot(project), before)
+            assert "base_source" in output
+            assert self.snapshot(project) == before
 
-    def test_unknown_manifest_schema_versions_fail_closed_naming_path_and_version(self) -> None:
+    def test_unknown_manifest_schema_versions_fail_closed_naming_path_and_version(
+        self, subtests
+    ) -> None:
         source = self.make_source()
         project = self.make_project(source)
         self.sync_local(project)
         manifest_path = project / ".devbase" / "manifest.json"
         original = manifest_path.read_text(encoding="utf-8")
         for version in (0, 4, 99, "3", None):
-            with self.subTest(version=version):
+            with subtests.test(version=version):
                 manifest = json.loads(original)
                 manifest["schema_version"] = version
                 manifest_path.write_text(DEVBASE.serialize_manifest(manifest), encoding="utf-8")
                 before = self.snapshot(project)
-                with self.assertRaises(DEVBASE.DevbaseError) as context:
+                with pytest.raises(DEVBASE.DevbaseError) as context:
                     DEVBASE.load_manifest(project)
-                message = str(context.exception)
-                self.assertIn(str(manifest_path), message)
-                self.assertIn("unsupported schema_version", message)
-                self.assertIn(repr(version), message)
+                message = str(context.value)
+                assert str(manifest_path) in message
+                assert "unsupported schema_version" in message
+                assert repr(version) in message
                 check = self.run_cli("check", project=project)
-                self.assertNotEqual(check.returncode, 0)
-                self.assertIn("unsupported schema_version", self.combined(check))
+                assert check.returncode != 0
+                assert "unsupported schema_version" in self.combined(check)
                 sync = self.run_cli("sync", project=project)
-                self.assertNotEqual(sync.returncode, 0)
-                self.assertIn("unsupported schema_version", self.combined(sync))
-                self.assertEqual(self.snapshot(project), before)
+                assert sync.returncode != 0
+                assert "unsupported schema_version" in self.combined(sync)
+                assert self.snapshot(project) == before
         manifest_path.write_text(original, encoding="utf-8")
 
-    def test_base_source_validation_rejects_moving_refs_and_non_public_urls(self) -> None:
+    def test_base_source_validation_rejects_moving_refs_and_non_public_urls(self, subtests) -> None:
         valid = {"url": BASE_SOURCE_URL, "commit": "a" * 40}
-        self.assertEqual(DEVBASE.validate_base_source(valid, "manifest"), valid)
-        self.assertEqual(
+        assert DEVBASE.validate_base_source(valid, "manifest") == valid
+        assert (
             DEVBASE.validate_base_source(
                 {"url": valid["url"], "commit": "0123456789abcdef" * 2 + "01234567"}, "manifest"
-            ),
-            {"url": valid["url"], "commit": "0123456789abcdef" * 2 + "01234567"},
-        )
+            )
+        ) == {"url": valid["url"], "commit": "0123456789abcdef" * 2 + "01234567"}
         invalid_commits = (
             "main",
             "HEAD",
@@ -362,14 +360,14 @@ class BaseSourceTests(unittest.TestCase):
             None,
         )
         for commit in invalid_commits:
-            with self.subTest(commit=commit):
-                with self.assertRaises(DEVBASE.DevbaseError) as context:
+            with subtests.test(commit=commit):
+                with pytest.raises(DEVBASE.DevbaseError) as context:
                     DEVBASE.validate_base_source(
                         {"url": BASE_SOURCE_URL, "commit": commit}, "manifest"
                     )
-                message = str(context.exception)
-                self.assertIn("base_source.commit", message)
-                self.assertIn("40-character lowercase", message)
+                message = str(context.value)
+                assert "base_source.commit" in message
+                assert "40-character lowercase" in message
         token_url = "https://x-access-" + "token:placeholder@github.com/kisev/devbase.git"
         invalid_urls = (
             token_url,
@@ -379,12 +377,14 @@ class BaseSourceTests(unittest.TestCase):
             "",
         )
         for url in invalid_urls:
-            with self.subTest(url=url):
-                with self.assertRaises(DEVBASE.DevbaseError) as context:
+            with subtests.test(url=url):
+                with pytest.raises(DEVBASE.DevbaseError) as context:
                     DEVBASE.validate_base_source({"url": url, "commit": "a" * 40}, "manifest")
-                self.assertIn("base_source.url", str(context.exception))
+                assert "base_source.url" in str(context.value)
 
-    def test_manifest_with_moving_ref_or_token_url_fails_closed_before_writes(self) -> None:
+    def test_manifest_with_moving_ref_or_token_url_fails_closed_before_writes(
+        self, subtests
+    ) -> None:
         source = self.make_source()
         project = self.make_project(source)
         self.sync_local(project)
@@ -397,19 +397,19 @@ class BaseSourceTests(unittest.TestCase):
             ("uppercase", {"commit": "A" * 40}),
             ("token-url", {"url": "https://user:pass@github.com/kisev/devbase.git"}),
         ):
-            with self.subTest(case=label):
+            with subtests.test(case=label):
                 manifest = json.loads(original)
                 manifest["base_source"].update(patch)
                 manifest_path.write_text(DEVBASE.serialize_manifest(manifest), encoding="utf-8")
                 before = self.snapshot(project)
-                with self.assertRaises(DEVBASE.DevbaseError) as context:
+                with pytest.raises(DEVBASE.DevbaseError) as context:
                     DEVBASE.load_manifest(project)
-                self.assertIn(str(manifest_path), str(context.exception))
+                assert str(manifest_path) in str(context.value)
                 for command in ("check", "sync"):
                     proc = self.run_cli(command, project=project)
-                    self.assertNotEqual(proc.returncode, 0)
-                    self.assertIn("invalid manifest", self.combined(proc))
-                    self.assertEqual(self.snapshot(project), before)
+                    assert proc.returncode != 0
+                    assert "invalid manifest" in self.combined(proc)
+                    assert self.snapshot(project) == before
         manifest_path.write_text(original, encoding="utf-8")
 
     # -- tag resolution and moving refs ----------------------------------
@@ -418,7 +418,7 @@ class BaseSourceTests(unittest.TestCase):
         source = self.make_source()
         first = self.head(source)
         self._git(source, "tag", "-a", "-m", "release 1.2.3", "1.2.3")
-        self.assertEqual(DEVBASE.resolve_source_commit(source, "1.2.3"), first)
+        assert DEVBASE.resolve_source_commit(source, "1.2.3") == first
         second = self.commit_change(
             source,
             "stacks/core/files/.editorconfig.tmpl",
@@ -426,22 +426,22 @@ class BaseSourceTests(unittest.TestCase):
             "second commit",
         )
         self._git(source, "tag", "-f", "-a", "-m", "moved tag", "1.2.3", second)
-        self.assertEqual(DEVBASE.resolve_source_commit(source, "1.2.3"), second)
+        assert DEVBASE.resolve_source_commit(source, "1.2.3") == second
 
         self._git(source, "checkout", "-q", "--detach", "1.2.3")
         project = self.make_project(source)
         self.sync_local(project)
         manifest_text = (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
         manifest = json.loads(manifest_text)
-        self.assertEqual(manifest["base_source"]["commit"], second)
-        self.assertNotIn("1.2.3", manifest_text)
-        self.assertNotIn("main", manifest["base_source"]["commit"])
+        assert manifest["base_source"]["commit"] == second
+        assert "1.2.3" not in manifest_text
+        assert "main" not in manifest["base_source"]["commit"]
 
         third = self.commit_change(source, "notes.txt", "moving tag target\n", "third commit")
         self._git(source, "tag", "-f", "-a", "-m", "moved tag again", "1.2.3", third)
-        self.assertEqual(DEVBASE.resolve_source_commit(source, "1.2.3"), third)
+        assert DEVBASE.resolve_source_commit(source, "1.2.3") == third
         unchanged = self.manifest(project)
-        self.assertEqual(unchanged["base_source"]["commit"], second)
+        assert unchanged["base_source"]["commit"] == second
 
     # -- fingerprint verification and fail-closed behavior ----------------
 
@@ -460,15 +460,15 @@ class BaseSourceTests(unittest.TestCase):
         before = self.snapshot(project)
 
         check = self.run_cli("check", project=project)
-        self.assertNotEqual(check.returncode, 0)
+        assert check.returncode != 0
         output = self.combined(check)
-        self.assertIn("STALE_BASE recorded", output)
-        self.assertIn(recorded, output)
+        assert "STALE_BASE recorded" in output
+        assert recorded in output
         match = re.search(r"STALE_BASE recorded [0-9a-f]{64} current ([0-9a-f]{64})", output)
-        self.assertIsNotNone(match, output)
+        assert match is not None, output
         assert match is not None
-        self.assertNotEqual(match.group(1), recorded)
-        self.assertEqual(self.snapshot(project), before)
+        assert match.group(1) != recorded
+        assert self.snapshot(project) == before
 
     def test_pinned_ci_check_sync_fail_closed_on_fingerprint_mismatch_before_writes(self) -> None:
         source = self.make_source()
@@ -478,8 +478,8 @@ class BaseSourceTests(unittest.TestCase):
         old_commit = manifest["base_source"]["commit"]
         old_fingerprint = manifest["base_fingerprint"]
         old_checkout = self.ci_checkout(source, manifest, "ci-old")
-        self.assertEqual(self.run_cli("check", project=project, devbase=old_checkout).returncode, 0)
-        self.assertEqual(self.run_cli("sync", project=project, devbase=old_checkout).returncode, 0)
+        assert self.run_cli("check", project=project, devbase=old_checkout).returncode == 0
+        assert self.run_cli("sync", project=project, devbase=old_checkout).returncode == 0
 
         new_commit = self.commit_change(
             source,
@@ -487,7 +487,7 @@ class BaseSourceTests(unittest.TestCase):
             "root = true\n# newer base\n",
             "newer base",
         )
-        self.assertNotEqual(new_commit, old_commit)
+        assert new_commit != old_commit
         newer_manifest = {
             "base_source": {"url": BASE_SOURCE_URL, "commit": new_commit},
         }
@@ -495,42 +495,42 @@ class BaseSourceTests(unittest.TestCase):
         before = self.snapshot(project)
 
         check = self.run_cli("check", project=project, devbase=newer_checkout)
-        self.assertNotEqual(check.returncode, 0)
+        assert check.returncode != 0
         check_output = self.combined(check)
-        self.assertIn(f"STALE_BASE recorded {old_fingerprint} current ", check_output)
+        assert f"STALE_BASE recorded {old_fingerprint} current " in check_output
         current_match = re.search(
             r"STALE_BASE recorded [0-9a-f]{64} current ([0-9a-f]{64})", check_output
         )
-        self.assertIsNotNone(current_match, check_output)
+        assert current_match is not None, check_output
         assert current_match is not None
         new_fingerprint = current_match.group(1)
-        self.assertNotEqual(new_fingerprint, old_fingerprint)
-        self.assertEqual(self.snapshot(project), before)
+        assert new_fingerprint != old_fingerprint
+        assert self.snapshot(project) == before
 
         sync = self.run_cli("sync", project=project, devbase=newer_checkout)
-        self.assertNotEqual(sync.returncode, 0)
+        assert sync.returncode != 0
         sync_output = self.combined(sync)
-        self.assertIn("base fingerprint mismatch", sync_output)
-        self.assertIn(old_fingerprint, sync_output)
-        self.assertIn(new_fingerprint, sync_output)
-        self.assertEqual(self.snapshot(project), before)
+        assert "base fingerprint mismatch" in sync_output
+        assert old_fingerprint in sync_output
+        assert new_fingerprint in sync_output
+        assert self.snapshot(project) == before
 
         # Local explicit sync applies the reviewed update; then the exact new CI checkout matches.
         local_sync = self.run_cli("sync", project=project)
-        self.assertEqual(local_sync.returncode, 0, self.combined(local_sync))
+        assert local_sync.returncode == 0, self.combined(local_sync)
         updated = self.manifest(project)
-        self.assertEqual(updated["base_source"]["commit"], new_commit)
-        self.assertEqual(updated["base_fingerprint"], new_fingerprint)
+        assert updated["base_source"]["commit"] == new_commit
+        assert updated["base_fingerprint"] == new_fingerprint
         before_new = self.snapshot(project)
         check_new = self.run_cli("check", project=project, devbase=newer_checkout)
-        self.assertEqual(check_new.returncode, 0, self.combined(check_new))
+        assert check_new.returncode == 0, self.combined(check_new)
         sync_new = self.run_cli("sync", project=project, devbase=newer_checkout)
-        self.assertEqual(sync_new.returncode, 0, self.combined(sync_new))
-        self.assertIn("No changes", sync_new.stdout)
-        self.assertEqual(self.snapshot(project), before_new)
+        assert sync_new.returncode == 0, self.combined(sync_new)
+        assert "No changes" in sync_new.stdout
+        assert self.snapshot(project) == before_new
         stale_check = self.run_cli("check", project=project, devbase=old_checkout)
-        self.assertNotEqual(stale_check.returncode, 0)
-        self.assertIn("STALE_BASE", self.combined(stale_check))
+        assert stale_check.returncode != 0
+        assert "STALE_BASE" in self.combined(stale_check)
 
     def test_pinned_checkout_commit_mismatch_fails_closed_even_with_matching_fingerprint(
         self,
@@ -541,35 +541,35 @@ class BaseSourceTests(unittest.TestCase):
         manifest = self.manifest(project)
         old_commit = manifest["base_source"]["commit"]
         new_commit = self.commit_change(source, "notes.txt", "same content inputs\n", "head only")
-        self.assertNotEqual(new_commit, old_commit)
+        assert new_commit != old_commit
         checkout = self.ci_checkout(source, manifest, "ci-head-only")
         # The checkout is at the new commit, but the manifest pins the old commit.
         self._git(checkout, "checkout", "-q", "--detach", new_commit)
         before = self.snapshot(project)
 
         check = self.run_cli("check", project=project, devbase=checkout)
-        self.assertNotEqual(check.returncode, 0)
+        assert check.returncode != 0
         output = self.combined(check)
-        self.assertIn("BASE_SOURCE_COMMIT", output)
-        self.assertIn(old_commit, output)
-        self.assertIn(new_commit, output)
-        self.assertEqual(self.snapshot(project), before)
+        assert "BASE_SOURCE_COMMIT" in output
+        assert old_commit in output
+        assert new_commit in output
+        assert self.snapshot(project) == before
 
         sync = self.run_cli("sync", project=project, devbase=checkout)
-        self.assertNotEqual(sync.returncode, 0)
+        assert sync.returncode != 0
         output = self.combined(sync)
-        self.assertIn("base_source.commit mismatch", output)
-        self.assertIn(old_commit, output)
-        self.assertIn(new_commit, output)
-        self.assertEqual(self.snapshot(project), before)
+        assert "base_source.commit mismatch" in output
+        assert old_commit in output
+        assert new_commit in output
+        assert self.snapshot(project) == before
 
         # Local explicit sync may keep the old pin with unchanged content (no-op).
         local_check = self.run_cli("check", project=project)
-        self.assertEqual(local_check.returncode, 0, self.combined(local_check))
+        assert local_check.returncode == 0, self.combined(local_check)
         local_sync = self.run_cli("sync", project=project)
-        self.assertEqual(local_sync.returncode, 0, self.combined(local_sync))
-        self.assertIn("No changes", local_sync.stdout)
-        self.assertEqual(self.snapshot(project), before)
+        assert local_sync.returncode == 0, self.combined(local_sync)
+        assert "No changes" in local_sync.stdout
+        assert self.snapshot(project) == before
 
     def test_pinned_ci_sync_clean_state_is_noop_success(self) -> None:
         source = self.make_source()
@@ -580,11 +580,11 @@ class BaseSourceTests(unittest.TestCase):
         before = self.snapshot(project)
 
         sync = self.run_cli("sync", project=project, devbase=checkout)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("No changes", sync.stdout)
-        self.assertEqual(self.snapshot(project), before)
+        assert sync.returncode == 0, self.combined(sync)
+        assert "No changes" in sync.stdout
+        assert self.snapshot(project) == before
 
-    def test_pinned_ci_sync_fails_closed_on_drift_without_writes(self) -> None:
+    def test_pinned_ci_sync_fails_closed_on_drift_without_writes(self, subtests) -> None:
         source = self.make_source()
         project = self.make_project(source)
         self.sync_local(project)
@@ -597,35 +597,35 @@ class BaseSourceTests(unittest.TestCase):
         managed.write_text("root = true\n# hand edit\n", encoding="utf-8")
         before = self.snapshot(project)
         for extra in ((), ("--dry-run",)):
-            with self.subTest(case="modified", extra=extra):
+            with subtests.test(case="modified", extra=extra):
                 sync = self.run_cli("sync", *extra, project=project, devbase=checkout)
-                self.assertNotEqual(sync.returncode, 0)
+                assert sync.returncode != 0
                 output = self.combined(sync)
-                self.assertIn(error, output)
-                self.assertIn("run dev:check and fix drift", output)
-                self.assertIn("explicit local sync/update flow", output)
-                self.assertEqual(self.snapshot(project), before)
+                assert error in output
+                assert "run dev:check and fix drift" in output
+                assert "explicit local sync/update flow" in output
+                assert self.snapshot(project) == before
 
         managed.write_bytes(clean_content)
         managed.unlink()
         before = self.snapshot(project)
         sync = self.run_cli("sync", project=project, devbase=checkout)
-        self.assertNotEqual(sync.returncode, 0)
-        self.assertIn(error, self.combined(sync))
-        self.assertEqual(self.snapshot(project), before)
+        assert sync.returncode != 0
+        assert error in self.combined(sync)
+        assert self.snapshot(project) == before
 
         managed.write_bytes(clean_content)
         manifest_path = project / ".devbase" / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=4) + "\n", encoding="utf-8")
         before = self.snapshot(project)
         sync = self.run_cli("sync", project=project, devbase=checkout)
-        self.assertNotEqual(sync.returncode, 0)
-        self.assertIn(error, self.combined(sync))
-        self.assertEqual(self.snapshot(project), before)
+        assert sync.returncode != 0
+        assert error in self.combined(sync)
+        assert self.snapshot(project) == before
 
         local_sync = self.run_cli("sync", project=project)
-        self.assertEqual(local_sync.returncode, 0, self.combined(local_sync))
-        self.assertIn("UPDATE .devbase/manifest.json", local_sync.stdout)
+        assert local_sync.returncode == 0, self.combined(local_sync)
+        assert "UPDATE .devbase/manifest.json" in local_sync.stdout
 
     def test_local_explicit_sync_updates_fingerprint_and_source_commit(self) -> None:
         source = self.make_source()
@@ -638,22 +638,21 @@ class BaseSourceTests(unittest.TestCase):
             "root = true\n# explicit update\n",
             "content update",
         )
-        self.assertNotEqual(new_commit, old["base_source"]["commit"])
+        assert new_commit != old["base_source"]["commit"]
         check = self.run_cli("check", project=project)
-        self.assertNotEqual(check.returncode, 0)
-        self.assertIn("STALE_BASE", self.combined(check))
+        assert check.returncode != 0
+        assert "STALE_BASE" in self.combined(check)
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         updated = self.manifest(project)
-        self.assertEqual(updated["base_source"]["commit"], new_commit)
-        self.assertEqual(updated["base_revision"], new_commit)
-        self.assertNotEqual(updated["base_fingerprint"], old["base_fingerprint"])
-        self.assertEqual(
-            (project / ".editorconfig").read_text(encoding="utf-8"),
-            "root = true\n# explicit update\n",
-        )
+        assert updated["base_source"]["commit"] == new_commit
+        assert updated["base_revision"] == new_commit
+        assert updated["base_fingerprint"] != old["base_fingerprint"]
+        assert (project / ".editorconfig").read_text(
+            encoding="utf-8"
+        ) == "root = true\n# explicit update\n"
         ok = self.run_cli("check", project=project)
-        self.assertEqual(ok.returncode, 0, self.combined(ok))
+        assert ok.returncode == 0, self.combined(ok)
 
     def test_local_self_hosted_source_dot_content_fingerprint_semantics(self) -> None:
         source = self.make_source()
@@ -661,25 +660,25 @@ class BaseSourceTests(unittest.TestCase):
         DEVBASE.dump_config(config, source / ".devbase" / "config.toml")
         first_commit = self.head(source)
         sync = self.run_cli("sync", project=source)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
+        assert sync.returncode == 0, self.combined(sync)
         manifest_path = source / ".devbase" / "manifest.json"
         manifest_before = manifest_path.read_bytes()
         manifest = self.manifest(source)
-        self.assertEqual(manifest["base_source"]["commit"], first_commit)
-        self.assertEqual(manifest["base_revision"], first_commit)
+        assert manifest["base_source"]["commit"] == first_commit
+        assert manifest["base_revision"] == first_commit
 
         self._git(source, "add", "-A")
         self._git(source, "commit", "-q", "-m", "commit generated files")
         second_commit = self.head(source)
-        self.assertNotEqual(first_commit, second_commit)
+        assert first_commit != second_commit
         check = self.run_cli("check", project=source)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertNotIn("STALE_BASE", check.stdout)
-        self.assertEqual(manifest_path.read_bytes(), manifest_before)
+        assert check.returncode == 0, self.combined(check)
+        assert "STALE_BASE" not in check.stdout
+        assert manifest_path.read_bytes() == manifest_before
         repeat = self.run_cli("sync", project=source)
-        self.assertEqual(repeat.returncode, 0, self.combined(repeat))
-        self.assertIn("No changes", repeat.stdout)
-        self.assertEqual(manifest_path.read_bytes(), manifest_before)
+        assert repeat.returncode == 0, self.combined(repeat)
+        assert "No changes" in repeat.stdout
+        assert manifest_path.read_bytes() == manifest_before
 
     def test_offline_manifest_only_check_is_rejected(self) -> None:
         source = self.make_source()
@@ -691,14 +690,14 @@ class BaseSourceTests(unittest.TestCase):
         before = self.snapshot(project)
 
         check = self.run_cli("check", project=project)
-        self.assertNotEqual(check.returncode, 0)
+        assert check.returncode != 0
         output = self.combined(check).lower()
-        self.assertIn("devbase source not found", output)
-        self.assertIn("base drift", output)
-        self.assertIn("fingerprint verification", output)
-        self.assertIn("local base checkout", output)
-        self.assertIn("manifest-only check", output)
-        self.assertEqual(self.snapshot(project), before)
+        assert "devbase source not found" in output
+        assert "base drift" in output
+        assert "fingerprint verification" in output
+        assert "local base checkout" in output
+        assert "manifest-only check" in output
+        assert self.snapshot(project) == before
 
     # -- CI setup contract and hooks -------------------------------------
 
@@ -708,11 +707,11 @@ class BaseSourceTests(unittest.TestCase):
         self.sync_local(project)
         manifest = self.manifest(project)
         base_source = manifest["base_source"]
-        self.assertEqual(base_source["url"], BASE_SOURCE_URL)
-        self.assertTrue(base_source["url"].startswith("https://"))
-        self.assertNotIn("@", base_source["url"])
-        self.assertNotRegex(base_source["url"], r"(?i)token|password|secret")
-        self.assertRegex(base_source["commit"], FULL_COMMIT_RE)
+        assert base_source["url"] == BASE_SOURCE_URL
+        assert base_source["url"].startswith("https://")
+        assert "@" not in base_source["url"]
+        assert re.search(r"(?i)token|password|secret", base_source["url"]) is None
+        assert re.search(FULL_COMMIT_RE, base_source["commit"]) is not None
 
         # Configure an unreachable network remote on the local fixture; CI/local checkout
         # operations in the fixture must still work without any network access.
@@ -726,29 +725,30 @@ class BaseSourceTests(unittest.TestCase):
         )
         # The config source now points at the newer source, while --devbase points at exact old commit.
         old_check = self.run_cli("check", project=project, devbase=old_checkout)
-        self.assertEqual(old_check.returncode, 0, self.combined(old_check))
+        assert old_check.returncode == 0, self.combined(old_check)
         old_sync = self.run_cli("sync", project=project, devbase=old_checkout)
-        self.assertEqual(old_sync.returncode, 0, self.combined(old_sync))
-        self.assertIn("No changes", old_sync.stdout)
+        assert old_sync.returncode == 0, self.combined(old_sync)
+        assert "No changes" in old_sync.stdout
         # Without --devbase (local source at the newer commit), check reports drift and explicit sync updates.
         local_check = self.run_cli("check", project=project)
-        self.assertNotEqual(local_check.returncode, 0)
-        self.assertIn("STALE_BASE", self.combined(local_check))
+        assert local_check.returncode != 0
+        assert "STALE_BASE" in self.combined(local_check)
         local_sync = self.run_cli("sync", project=project)
-        self.assertEqual(local_sync.returncode, 0, self.combined(local_sync))
+        assert local_sync.returncode == 0, self.combined(local_sync)
         updated = self.manifest(project)
-        self.assertEqual(updated["base_source"]["commit"], new_commit)
+        assert updated["base_source"]["commit"] == new_commit
 
         new_checkout = self.ci_checkout(source, updated, "ci-cache-new")
-        self.assertEqual(self.head(new_checkout), new_commit)
+        assert self.head(new_checkout) == new_commit
         check = self.run_cli("check", project=project, devbase=new_checkout)
-        self.assertEqual(check.returncode, 0, self.combined(check))
+        assert check.returncode == 0, self.combined(check)
         sync = self.run_cli("sync", project=project, devbase=new_checkout)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("No changes", sync.stdout)
+        assert sync.returncode == 0, self.combined(sync)
+        assert "No changes" in sync.stdout
 
     def test_ci_direct_cli_rejects_missing_incomplete_foreign_pair_before_source_or_writes(
         self,
+        subtests,
     ) -> None:
         source = self.make_source()
         project = self.make_project(source, source_value=f"../{source.name}")
@@ -809,15 +809,17 @@ class BaseSourceTests(unittest.TestCase):
             ),
         )
         for label, env, devbase, extra, error in cases:
-            with self.subTest(label=label):
+            with subtests.test(label=label):
                 proc = self.run_cli(
                     "sync", *extra, project=project, devbase=devbase, env={"CI": "true", **env}
                 )
-                self.assertNotEqual(proc.returncode, 0, self.combined(proc))
-                self.assertIn(error, self.combined(proc))
-                self.assertEqual(self.snapshot(project), before)
+                assert proc.returncode != 0, self.combined(proc)
+                assert error in self.combined(proc)
+                assert self.snapshot(project) == before
 
-    def test_ci_direct_cli_pinned_sync_clean_noop_drift_and_template_change_no_writes(self) -> None:
+    def test_ci_direct_cli_pinned_sync_clean_noop_drift_and_template_change_no_writes(
+        self, subtests
+    ) -> None:
         source = self.make_source()
         project = self.make_project(source)
         self.sync_local(project)
@@ -828,36 +830,36 @@ class BaseSourceTests(unittest.TestCase):
         }
         before = self.snapshot(project)
         for extra in ((), ("--resolve", "overwrite"), ("--dry-run",)):
-            with self.subTest(clean_extra=extra):
+            with subtests.test(clean_extra=extra):
                 sync = self.run_cli("sync", *extra, project=project, devbase=source, env=pair)
-                self.assertEqual(sync.returncode, 0, self.combined(sync))
-                self.assertEqual(sync.stdout, "No changes\n")
-                self.assertEqual(self.snapshot(project), before)
+                assert sync.returncode == 0, self.combined(sync)
+                assert sync.stdout == "No changes\n"
+                assert self.snapshot(project) == before
         check = self.run_cli("check", project=project, devbase=source, env=pair)
-        self.assertEqual(check.returncode, 0, self.combined(check))
-        self.assertIn("OK", check.stdout)
-        self.assertEqual(self.snapshot(project), before)
+        assert check.returncode == 0, self.combined(check)
+        assert "OK" in check.stdout
+        assert self.snapshot(project) == before
 
         managed = project / ".editorconfig"
         managed.write_text("root = true\n# local drift\n", encoding="utf-8")
         drift_before = self.snapshot(project)
         for extra in ((), ("--resolve", "overwrite"), ("--dry-run",)):
-            with self.subTest(extra=extra):
+            with subtests.test(extra=extra):
                 sync = self.run_cli("sync", *extra, project=project, devbase=source, env=pair)
-                self.assertNotEqual(sync.returncode, 0, self.combined(sync))
-                self.assertIn("pinned CI sync requires a clean no-op state", self.combined(sync))
-                self.assertEqual(self.snapshot(project), drift_before)
+                assert sync.returncode != 0, self.combined(sync)
+                assert "pinned CI sync requires a clean no-op state" in self.combined(sync)
+                assert self.snapshot(project) == drift_before
 
         managed.write_bytes(before[".editorconfig"])
         template = source / "stacks" / "core" / "files" / ".editorconfig.tmpl"
         template.write_text(template.read_text(encoding="utf-8") + "# changed template\n")
         template_before = self.snapshot(project)
         sync = self.run_cli("sync", project=project, devbase=source, env=pair)
-        self.assertNotEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("base fingerprint mismatch", self.combined(sync))
-        self.assertEqual(self.snapshot(project), template_before)
+        assert sync.returncode != 0, self.combined(sync)
+        assert "base fingerprint mismatch" in self.combined(sync)
+        assert self.snapshot(project) == template_before
 
-    def test_ci_direct_cli_setup_is_rejected_without_writes(self) -> None:
+    def test_ci_direct_cli_setup_is_rejected_without_writes(self, subtests) -> None:
         source = self.make_source()
         project = self.make_project(source)
         self.sync_local(project)
@@ -868,9 +870,9 @@ class BaseSourceTests(unittest.TestCase):
         }
         before = self.snapshot(project)
         setup = self.run_cli("setup", project=project, devbase=source, env=pair)
-        self.assertNotEqual(setup.returncode, 0, self.combined(setup))
-        self.assertIn("CI setup is disabled; run dev:setup locally", self.combined(setup))
-        self.assertEqual(self.snapshot(project), before)
+        assert setup.returncode != 0, self.combined(setup)
+        assert "CI setup is disabled; run dev:setup locally" in self.combined(setup)
+        assert self.snapshot(project) == before
 
         fresh = self.base / "ci-setup-fresh"
         fresh.mkdir()
@@ -879,10 +881,10 @@ class BaseSourceTests(unittest.TestCase):
             ("missing-pair", {"CI": "true"}),
             ("verified-pair", pair),
         ):
-            with self.subTest(label=label):
+            with subtests.test(label=label):
                 setup = self.run_cli("setup", project=fresh, devbase=source, env=env)
-                self.assertNotEqual(setup.returncode, 0, self.combined(setup))
-                self.assertEqual(self.snapshot(fresh), fresh_before)
+                assert setup.returncode != 0, self.combined(setup)
+                assert self.snapshot(fresh) == fresh_before
 
     def test_hooks_and_engine_do_not_fetch_base_source(self) -> None:
         source = self.make_source()
@@ -890,7 +892,7 @@ class BaseSourceTests(unittest.TestCase):
         project = self.make_project(source)
         self.sync_local(project)
         hooks = (project / ".pre-commit-config.yaml").read_text()
-        self.assertIn("repo: local", hooks)
+        assert "repo: local" in hooks
         for forbidden in (
             "base_source",
             "git fetch",
@@ -901,18 +903,14 @@ class BaseSourceTests(unittest.TestCase):
             "https://",
             "remotes:",
         ):
-            self.assertNotIn(forbidden, hooks)
+            assert forbidden not in hooks
         before = self.snapshot(project)
         check = self.run_cli("check", project=project)
-        self.assertEqual(check.returncode, 0, self.combined(check))
+        assert check.returncode == 0, self.combined(check)
         sync = self.run_cli("sync", project=project)
-        self.assertEqual(sync.returncode, 0, self.combined(sync))
-        self.assertIn("No changes", sync.stdout)
-        self.assertEqual(self.snapshot(project), before)
+        assert sync.returncode == 0, self.combined(sync)
+        assert "No changes" in sync.stdout
+        assert self.snapshot(project) == before
         # No git remote fetch is triggered by the engine; remote stays unchanged/unfetched.
         remotes = self._git(source, "remote", "-v").stdout
-        self.assertIn(BASE_SOURCE_URL, remotes)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert BASE_SOURCE_URL in remotes

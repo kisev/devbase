@@ -12,6 +12,9 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- **Breaking**. DevBase and new Python projects now run pytest in parallel with pytest-xdist.
+  Run `uv sync --locked` before `task fast` or `task test`. For serial debugging, run
+  `uv run --locked --offline pytest -n 0`. Existing projects keep their test settings.
 - **Breaking**. [Migrate from Lefthook](../docs/en/how-to/update-base.md) to prek 0.6.2 before setup.
   Projects own `.pre-commit-config.yaml`. The hook launcher, `dev:hook`, `dev:hook-check` and `dev:staged` are gone.
   Staged Tombi runs lint and format only. The optional uv schema check remains in `fast` and `full`.

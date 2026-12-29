@@ -244,8 +244,9 @@ and generative LLM/OCR review out of commit hooks.
 
 ## Tool admission
 
-Every new or retained tool pin uses an explicit backend identifier in `core/tools.toml` and mirrored `mise.toml`, with
-a verified permissive/allow-tier license. Examples include mise registry, aqua, npm, pipx and go backends.
+Mirror selected tool pins from `core/tools.toml` in `mise.toml` with explicit backend identifiers and a verified
+permissive/allow-tier license. Examples include mise registry, aqua, npm, pipx and go backends.
+DevBase and the Python starter keep pytest and pytest-xdist together in the project's `uv.lock`.
 
 `dev:check` compares exact string or table `version` pins of three ASCII numeric components with `core/tools.toml`.
 Mismatches print non-fatal `TOOL_DRIFT`; non-comparable forms such as ranges, `latest`, incomplete versions and other

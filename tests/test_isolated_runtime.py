@@ -2,29 +2,31 @@
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import threading
 import time
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from scripts import devbase
 from tests import test_remote_includes as fixtures
 
 
-@unittest.skipUnless(sys.platform == "linux", "Linux Task cache isolation")
-class IsolatedRuntime(fixtures.GitConsumerFixture):
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux Task cache isolation")
+class TestIsolatedRuntime(fixtures.GitConsumerFixture):
     upstream_format = "sha256"
 
-    def setUp(self):
-        super().setUp()
-        self.assertEqual(self.include(), self.main)
+    @pytest.fixture(autouse=True)
+    def prepare(self, git_consumer):
+        assert self.include() == self.main
         self.helper = self.base / "scripts/task_isolated.py"
         self.manifest = self.project / ".devbase/manifest.json"
         cache = Path(self.env["XDG_CACHE_HOME"])
@@ -152,12 +154,12 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         with ThreadPoolExecutor(max_workers=2) as pool:
             for _ in range(4):
                 check = pool.submit(self.run_tool, sys.executable, self.helper, "dev:check")
-                self.assertIn(str(self.project), push_task())
+                assert str(self.project) in push_task()
                 check.result()
-        self.assertIn("git rev-parse --show-toplevel", trace.read_text())
-        self.assertNotRegex(trace.read_text(), r"git (clone|fetch|ls-remote|remote-https)\b")
-        self.assertEqual(self.manifest.read_bytes(), before)
-        self.assertFalse(list(self.project.parent.glob("devbase-task-*")))
+        assert "git rev-parse --show-toplevel" in trace.read_text()
+        assert re.search(r"git (clone|fetch|ls-remote|remote-https)\b", trace.read_text()) is None
+        assert self.manifest.read_bytes() == before
+        assert not list(self.project.parent.glob("devbase-task-*"))
 
     def test_runtime_checks_still_apply(self):
         def rejected():
@@ -176,24 +178,24 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         engine = self.runtime / "scripts/devbase.py"
         engine.write_text("open('executed', 'w').close()\n")
         rejected()
-        self.assertFalse(marker.exists())
+        assert not marker.exists()
         shutil.rmtree(self.runtime)
         rejected()
-        self.assertFalse(self.runtime.exists())
+        assert not self.runtime.exists()
 
     def test_isolated_sync_publishes_to_original_cache(self):
         shutil.rmtree(self.runtime)
         self.run_tool(sys.executable, self.helper, "dev:sync")
-        self.assertTrue(self.runtime.is_dir())
+        assert self.runtime.is_dir()
         self.run_tool("task", "--offline", "dev:check")
 
     def test_valid_runtime_is_reused_without_mutation(self):
-        self.assertTrue(self.cache_matches())
+        assert self.cache_matches()
         before = self.snapshot_runtime()
         self.publish_runtime(restore=False)
         self.publish_runtime(restore=True)
-        self.assertEqual(self.snapshot_runtime(), before)
-        self.assertTrue(self.cache_matches())
+        assert self.snapshot_runtime() == before
+        assert self.cache_matches()
 
     def test_unknown_attachment_is_preserved_and_recovery_refuses(self):
         engine = self.runtime / "scripts/devbase.py"
@@ -203,12 +205,12 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         unknown.write_bytes(unknown_bytes)
         before = self.snapshot_runtime()
 
-        with self.assertRaises(devbase.DevbaseError):
+        with pytest.raises(devbase.DevbaseError):
             self.publish_runtime(restore=True)
 
-        self.assertEqual(self.snapshot_runtime(), before)
-        self.assertEqual(unknown.read_bytes(), unknown_bytes)
-        self.assertFalse(self.cache_matches())
+        assert self.snapshot_runtime() == before
+        assert unknown.read_bytes() == unknown_bytes
+        assert not self.cache_matches()
 
     def test_runtime_links_and_symlink_key_are_not_replaced(self):
         external = self.project.parent / "owner14-external.bin"
@@ -216,19 +218,19 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         link = self.runtime / "owner14-link"
         link.symlink_to(external)
         before = self.snapshot_runtime()
-        with self.assertRaises(devbase.DevbaseError):
+        with pytest.raises(devbase.DevbaseError):
             self.publish_runtime(restore=True)
-        self.assertEqual(self.snapshot_runtime(), before)
-        self.assertEqual(external.read_bytes(), b"external owner data")
+        assert self.snapshot_runtime() == before
+        assert external.read_bytes() == b"external owner data"
 
         link.unlink()
         hardlink = self.runtime / "owner14-hardlink"
         os.link(external, hardlink)
         before = self.snapshot_runtime()
-        with self.assertRaises(devbase.DevbaseError):
+        with pytest.raises(devbase.DevbaseError):
             self.publish_runtime(restore=True)
-        self.assertEqual(self.snapshot_runtime(), before)
-        self.assertEqual(external.read_bytes(), b"external owner data")
+        assert self.snapshot_runtime() == before
+        assert external.read_bytes() == b"external owner data"
 
         hardlink.unlink()
         shutil.rmtree(self.runtime)
@@ -236,10 +238,10 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         outside.mkdir(mode=0o700)
         (outside / "keep").write_text("preserve", encoding="utf-8")
         self.runtime.symlink_to(outside, target_is_directory=True)
-        with self.assertRaises(devbase.DevbaseError):
+        with pytest.raises(devbase.DevbaseError):
             self.publish_runtime(restore=True)
-        self.assertTrue(self.runtime.is_symlink())
-        self.assertEqual((outside / "keep").read_text(encoding="utf-8"), "preserve")
+        assert self.runtime.is_symlink()
+        assert (outside / "keep").read_text(encoding="utf-8") == "preserve"
 
     def test_atomic_exchange_interruption_keeps_key_and_retry_recovers(self):
         engine = self.runtime / "scripts/devbase.py"
@@ -248,27 +250,27 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         damaged = self.snapshot_runtime()
         before = self.run_child_publish("die-before-exchange")
-        self.assertEqual(before.returncode, 80, before.stdout + before.stderr)
-        self.assertEqual(self.snapshot_runtime(), damaged)
-        self.assertFalse(self.cache_matches())
+        assert before.returncode == 80, before.stdout + before.stderr
+        assert self.snapshot_runtime() == damaged
+        assert not self.cache_matches()
 
         # A separate process must acquire the lock released by the terminated writer.
         retry_before = self.run_child_publish("normal", timeout=10)
-        self.assertEqual(retry_before.returncode, 0, retry_before.stdout + retry_before.stderr)
-        self.assertTrue(self.cache_matches())
-        self.assertEqual(engine.read_bytes(), original)
+        assert retry_before.returncode == 0, retry_before.stdout + retry_before.stderr
+        assert self.cache_matches()
+        assert engine.read_bytes() == original
 
         engine.write_text("damaged known runtime again\n", encoding="utf-8")
         after = self.run_child_publish("die-after-exchange")
-        self.assertEqual(after.returncode, 81, after.stdout + after.stderr)
-        self.assertTrue(self.runtime.is_dir())
-        self.assertTrue(self.cache_matches())
+        assert after.returncode == 81, after.stdout + after.stderr
+        assert self.runtime.is_dir()
+        assert self.cache_matches()
         after_crash = self.snapshot_runtime()
-        self.assertEqual(engine.read_bytes(), original)
+        assert engine.read_bytes() == original
 
         retry_after = self.run_child_publish("normal", timeout=10)
-        self.assertEqual(retry_after.returncode, 0, retry_after.stdout + retry_after.stderr)
-        self.assertEqual(self.snapshot_runtime(), after_crash)
+        assert retry_after.returncode == 0, retry_after.stdout + retry_after.stderr
+        assert self.snapshot_runtime() == after_crash
 
     def test_concurrent_restore_writers_and_reader_see_no_missing_key(self):
         engine = self.runtime / "scripts/devbase.py"
@@ -279,9 +281,9 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
             encoding="utf-8",
         )
         refused = self.run_guarded_task()
-        self.assertNotEqual(refused.returncode, 0, refused.stdout + refused.stderr)
-        self.assertIn("Missing or invalid DevBase runtime", refused.stderr)
-        self.assertFalse(marker.exists())
+        assert refused.returncode != 0, refused.stdout + refused.stderr
+        assert "Missing or invalid DevBase runtime" in refused.stderr
+        assert not marker.exists()
 
         exchange_entered = threading.Event()
         allow_exchange_return = threading.Event()
@@ -332,43 +334,38 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         ):
             first.start()
             try:
-                self.assertTrue(exchange_entered.wait(5), "first writer did not reach exchange")
+                assert exchange_entered.wait(5), "first writer did not reach exchange"
                 second.start()
-                self.assertTrue(second_requested_lock.wait(5), "second writer did not request lock")
-                self.assertEqual(acquired, ["owner14-writer-1"])
-                self.assertTrue(self.runtime.is_dir())
-                self.assertTrue(self.cache_matches())
+                assert second_requested_lock.wait(5), "second writer did not request lock"
+                assert acquired == ["owner14-writer-1"]
+                assert self.runtime.is_dir()
+                assert self.cache_matches()
 
                 # This invokes the real remote Task wrapper and its validation
                 # immediately before it launches the runtime engine.
                 during_exchange = self.run_guarded_task()
-                self.assertEqual(
-                    during_exchange.returncode,
-                    0,
-                    during_exchange.stdout + during_exchange.stderr,
+                assert during_exchange.returncode == 0, (
+                    during_exchange.stdout + during_exchange.stderr
                 )
-                self.assertFalse(marker.exists())
-                self.assertTrue(first.is_alive(), "writer released lock before reader finished")
-                self.assertFalse(
-                    second_acquired_lock.is_set(),
-                    "second writer acquired the lock before the reader finished",
+                assert not marker.exists()
+                assert first.is_alive(), "writer released lock before reader finished"
+                assert not second_acquired_lock.is_set(), (
+                    "second writer acquired the lock before the reader finished"
                 )
             finally:
                 allow_exchange_return.set()
                 first.join(timeout=8)
                 if second.ident is not None:
                     second.join(timeout=8)
-            self.assertFalse(first.is_alive(), "first writer did not stop in bounded time")
-            self.assertFalse(second.is_alive(), "second writer did not stop in bounded time")
+            assert not first.is_alive(), "first writer did not stop in bounded time"
+            assert not second.is_alive(), "second writer did not stop in bounded time"
 
-        self.assertEqual(errors, [])
-        self.assertEqual(
-            acquired.count("owner14-writer-1") + acquired.count("owner14-writer-2"),
-            2,
-            acquired,
+        assert errors == []
+        assert acquired.count("owner14-writer-1") + acquired.count("owner14-writer-2") == 2, (
+            acquired
         )
-        self.assertTrue(self.cache_matches())
-        self.assertFalse(marker.exists())
+        assert self.cache_matches()
+        assert not marker.exists()
 
     def test_inventory_permission_error_refuses_without_losing_unknown_data(self):
         unknown = self.runtime / "scripts/owner14-hidden.bin"
@@ -389,23 +386,22 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         try:
             with (
                 mock.patch.object(devbase.os, "scandir", side_effect=fail_scandir),
-                self.assertRaisesRegex(
-                    devbase.DevbaseError,
-                    "cannot enumerate runtime cache directory",
+                pytest.raises(
+                    devbase.DevbaseError, match="cannot enumerate runtime cache directory"
                 ),
             ):
                 self.publish_runtime(restore=True)
         finally:
             protected_directory.chmod(0o700)
 
-        self.assertEqual(self.runtime.stat().st_ino, runtime_inode)
-        self.assertEqual(unknown.read_bytes(), unknown_bytes)
+        assert self.runtime.stat().st_ino == runtime_inode
+        assert unknown.read_bytes() == unknown_bytes
         copies = [
             path
             for path in self.runtime.parent.rglob("*")
             if path.is_file() and not path.is_symlink() and path.read_bytes() == unknown_bytes
         ]
-        self.assertEqual(copies, [unknown])
+        assert copies == [unknown]
 
     def test_inventory_root_entry_and_fingerprint_errors_are_explicit(self):
         original_lstat = Path.lstat
@@ -417,10 +413,7 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         with (
             mock.patch.object(Path, "lstat", fail_root_lstat),
-            self.assertRaisesRegex(
-                devbase.DevbaseError,
-                "cannot inspect runtime cache entry",
-            ),
+            pytest.raises(devbase.DevbaseError, match="cannot inspect runtime cache entry"),
         ):
             self.cache_matches()
 
@@ -447,10 +440,7 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         with (
             mock.patch.object(devbase.os, "scandir", side_effect=fail_entry_stat),
-            self.assertRaisesRegex(
-                devbase.DevbaseError,
-                "cannot inspect runtime cache entry",
-            ),
+            pytest.raises(devbase.DevbaseError, match="cannot inspect runtime cache entry"),
         ):
             self.cache_matches()
 
@@ -463,10 +453,7 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         with (
             mock.patch.object(Path, "read_bytes", fail_fingerprint_read),
-            self.assertRaisesRegex(
-                devbase.DevbaseError,
-                "cannot fingerprint runtime cache entry",
-            ),
+            pytest.raises(devbase.DevbaseError, match="cannot fingerprint runtime cache entry"),
         ):
             self.cache_matches()
 
@@ -484,14 +471,11 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
 
         with (
             mock.patch.object(Path, "lstat", fail_target_lstat),
-            self.assertRaisesRegex(
-                devbase.DevbaseError,
-                "cannot inspect runtime cache entry",
-            ),
+            pytest.raises(devbase.DevbaseError, match="cannot inspect runtime cache entry"),
         ):
             self.publish_runtime(restore=True)
-        self.assertEqual(target_lstat_calls, 2)
-        self.assertEqual(engine.read_text(encoding="utf-8"), "damaged known runtime\n")
+        assert target_lstat_calls == 2
+        assert engine.read_text(encoding="utf-8") == "damaged known runtime\n"
 
     def test_failed_post_exchange_validation_never_exchanges_back(self):
         engine = self.runtime / "scripts/devbase.py"
@@ -509,8 +493,8 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
             timeout=5,
             check=False,
         )
-        self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
-        self.assertTrue(marker.exists())
+        assert positive.returncode == 0, positive.stdout + positive.stderr
+        assert marker.exists()
         marker.unlink()
         engine.write_text(corrupt_code, encoding="utf-8")
         original_matches = devbase._cache_matches
@@ -531,30 +515,25 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         with (
             mock.patch.object(devbase, "_cache_matches", reject_target_checks),
             mock.patch.object(devbase, "_exchange_runtime_paths", record_exchange),
-            self.assertRaisesRegex(
-                devbase.DevbaseError,
-                "failed verification and was left in place",
-            ),
+            pytest.raises(devbase.DevbaseError, match="failed verification and was left in place"),
         ):
             self.publish_runtime(restore=True)
 
-        self.assertEqual(len(target_checks), 2)
-        self.assertEqual(len(exchanges), 1)
-        self.assertTrue(
-            original_matches(self.runtime, self.inputs, self.manifest_data["base_fingerprint"])
-        )
-        self.assertFalse(marker.exists())
+        assert len(target_checks) == 2
+        assert len(exchanges) == 1
+        assert original_matches(self.runtime, self.inputs, self.manifest_data["base_fingerprint"])
+        assert not marker.exists()
         guarded = self.run_guarded_task()
-        self.assertEqual(guarded.returncode, 0, guarded.stdout + guarded.stderr)
-        self.assertFalse(marker.exists())
+        assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+        assert not marker.exists()
 
     def test_missing_known_runtime_file_is_repaired(self):
         missing = self.runtime / "remote/taskfile.yml"
         missing.unlink()
-        self.assertFalse(self.cache_matches())
+        assert not self.cache_matches()
         self.publish_runtime(restore=True)
-        self.assertTrue(self.cache_matches())
-        self.assertTrue(missing.is_file())
+        assert self.cache_matches()
+        assert missing.is_file()
 
     def test_runtime_lock_wait_is_bounded_and_descriptors_always_close(self):
         parent = self.project.parent / "owner14-lock-test"
@@ -568,11 +547,11 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         ):
             started = time.monotonic()
             with (
-                self.assertRaisesRegex(devbase.DevbaseError, "timed out waiting"),
+                pytest.raises(devbase.DevbaseError, match="timed out waiting"),
                 devbase._runtime_key_lock(parent, digest),
             ):
-                self.fail("the second writer unexpectedly acquired the lock")
-            self.assertLess(time.monotonic() - started, 1)
+                pytest.fail("the second writer unexpectedly acquired the lock")
+            assert time.monotonic() - started < 1
             close.assert_called_once()
 
         unsafe_parent = self.project.parent / "owner14-unsafe-lock"
@@ -582,9 +561,9 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
         lock_path.chmod(0o644)
         with (
             mock.patch.object(devbase.os, "close", wraps=os.close) as close,
-            self.assertRaisesRegex(devbase.DevbaseError, "unsafe runtime lock"),
+            pytest.raises(devbase.DevbaseError, match="unsafe runtime lock"),
             devbase._runtime_key_lock(unsafe_parent, digest),
         ):
-            self.fail("unsafe lock file unexpectedly acquired")
+            pytest.fail("unsafe lock file unexpectedly acquired")
         close.assert_called_once()
-        self.assertTrue(self.cache_matches())
+        assert self.cache_matches()

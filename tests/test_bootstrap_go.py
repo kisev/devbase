@@ -6,14 +6,24 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.bootstrap_checks import (
+    assert_commit_rule,
+    assert_no_secrets,
+    assert_yaml_structure,
+    combined,
+    expand_tasks,
+    offline_env,
+    run_command,
+    snapshot_tree,
+    task_block,
+    task_calls,
+)
 from tests.remote_target import target_args
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,28 +41,6 @@ ALLOWED_PLACEHOLDERS = {
     "@@COPYRIGHT_YEAR@@",
 }
 LONG_SOURCE = "/srv/workspace/" + "/".join(["devbase-segment"] * 5) + "/checkout"
-SECRET_PATTERNS = [
-    ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
-    ("github_token", re.compile("gh" + "[pousr]_" + r"[A-Za-z0-9]{20,}")),
-    ("gitlab_token", re.compile("glpat" + "-" + r"[A-Za-z0-9_-]{20,}")),
-    ("openai_style_key", re.compile("sk" + "-" + r"[A-Za-z0-9]{20,}")),
-    ("slack_token", re.compile("xox" + "[baprs]" + "-" + r"[A-Za-z0-9-]{10,}")),
-    ("npm_token", re.compile("npm" + "_" + r"[A-Za-z0-9]{20,}")),
-    ("private_key", re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY-----")),
-]
-CONVENTIONAL_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-)
 
 TEMPLATE_FILES = {
     "go.mod.tmpl",
@@ -211,60 +199,6 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = os.environ.copy()
-    unreachable = "http://127.0.0.1:9"
-    for key in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        env[key] = unreachable
-    env["NO_PROXY"] = ""
-    env["no_proxy"] = ""
-    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        env.pop(key, None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    if extra:
-        env.update(extra)
-    return env
-
-
-def run_command(
-    command: list[str],
-    cwd: Path,
-    env: dict[str, str] | None = None,
-    timeout: int = 120,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or offline_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-
-
-def combined(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stdout or "") + (proc.stderr or "")
-
-
-def snapshot_tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
-
-
 def render_args(
     output: Path,
     *,
@@ -291,138 +225,39 @@ def render_args(
     ]
 
 
-def task_block(taskfile_text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(taskfile_text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = taskfile_text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
-
-
-def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
-    visited = set() if seen is None else seen
-    if task_name in visited:
-        return visited
-    visited.add(task_name)
-    try:
-        block = task_block(taskfile_text, task_name)
-    except AssertionError:
-        return visited
-    for called in task_calls(block):
-        if re.search(rf"(?m)^  {re.escape(called)}:\s*$", taskfile_text):
-            expand_tasks(taskfile_text, called, visited)
-        else:
-            visited.add(called)
-    return visited
-
-
-def assert_commit_rule(test: unittest.TestCase, text: str, path: Path) -> None:
-    flat = re.sub(r"\s+", " ", text).lower()
-    test.assertIn("conventional commits 1.0.0", flat, f"missing rule in {path}")
-    test.assertIn("<type>[optional scope]: <description>", text, f"missing header in {path}")
-    for commit_type in CONVENTIONAL_TYPES:
-        test.assertIn(f"`{commit_type}`", text, f"missing commit type {commit_type!r} in {path}")
-    for needle in (
-        "optional scope",
-        "imperative",
-        "english",
-        "optional body",
-        "footer",
-        "breaking change",
-        "secrets",
-        "history rewriting",
-        "documented convention",
-    ):
-        test.assertIn(needle, flat, f"missing {needle!r} in {path}")
-    test.assertIn("`!`", text, f"missing ! breaking marker in {path}")
-    test.assertIn("`BREAKING CHANGE:`", text, f"missing BREAKING CHANGE footer in {path}")
-    test.assertTrue(
-        "operator" in flat or "оператор" in flat,
-        f"missing operator-command rule in {path}",
-    )
-
-
-def assert_yaml_structure(
-    test: unittest.TestCase, path: Path, root_keys: tuple[str, ...] = ()
-) -> None:
-    """Assert standard-library structural validity of the YAML subset used by templates."""
-    text = path.read_text(encoding="utf-8")
-    test.assertTrue(text.strip(), f"empty YAML file: {path}")
-    test.assertTrue(text.endswith("\n"), f"YAML file must end with a newline: {path}")
-    root_seen: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.lstrip(" ")
-        test.assertNotIn(
-            "\t",
-            line[: len(line) - len(stripped)],
-            f"tab indentation in {path}:{number}",
-        )
-        test.assertEqual(line, line.rstrip(), f"trailing whitespace in {path}:{number}")
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(stripped)
-        test.assertEqual(indent % 2, 0, f"invalid YAML indentation in {path}:{number}")
-        if indent == 0:
-            match = re.match(r"^([A-Za-z0-9_.-]+):(?:\s|$)", stripped)
-            test.assertIsNotNone(match, f"invalid top-level YAML key in {path}:{number}")
-            assert match is not None
-            root_seen.append(match.group(1))
-        else:
-            test.assertTrue(
-                stripped.startswith("- ")
-                or re.match(r"^[A-Za-z0-9_.-]+:(?:\s|$)", stripped) is not None,
-                f"invalid indented YAML entry in {path}:{number}: {line!r}",
-            )
-    for key in root_keys:
-        test.assertIn(key, root_seen, f"missing top-level YAML key {key!r} in {path}")
-    test.assertEqual(len(root_seen), len(set(root_seen)), f"duplicate top-level YAML key in {path}")
-
-
-def assert_no_secrets(test: unittest.TestCase, path: Path, text: str) -> None:
-    for name, pattern in SECRET_PATTERNS:
-        test.assertIsNone(pattern.search(text), f"secret pattern {name} matched in {path}")
-
-
-class BootstrapGoTemplateTests(unittest.TestCase):
+class TestBootstrapGoTemplate:
     def test_template_and_agent_files_exist_without_secrets_or_unknown_placeholders(
         self,
     ) -> None:
-        self.assertTrue(TEMPLATE.is_dir(), f"missing Go template tree: {TEMPLATE}")
+        assert TEMPLATE.is_dir(), f"missing Go template tree: {TEMPLATE}"
         actual = {
             path.relative_to(TEMPLATE).as_posix() for path in TEMPLATE.rglob("*") if path.is_file()
         }
-        self.assertEqual(actual, TEMPLATE_FILES)
-        self.assertTrue(AGENT.is_file(), f"missing Go agent rules: {AGENT}")
+        assert actual == TEMPLATE_FILES
+        assert AGENT.is_file(), f"missing Go agent rules: {AGENT}"
         paths = [TEMPLATE / relative for relative in sorted(TEMPLATE_FILES)]
         paths.append(AGENT)
         for path in paths:
             text = read(path)
-            self.assertTrue(text.strip(), f"empty Go template or agent file: {path}")
-            assert_no_secrets(self, path, text)
+            assert text.strip(), f"empty Go template or agent file: {path}"
+            assert_no_secrets(path, text)
             for token in PLACEHOLDER_RE.findall(text):
-                self.assertIn(token, ALLOWED_PLACEHOLDERS, f"unknown placeholder {token} in {path}")
+                assert token in ALLOWED_PLACEHOLDERS, f"unknown placeholder {token} in {path}"
             if path in (TEMPLATE / "README.md.tmpl", AGENT):
                 for line in text.splitlines():
-                    self.assertLessEqual(len(line), 120, f"long line in {path}: {line}")
+                    assert len(line) <= 120, f"long line in {path}: {line}"
             lowered = text.lower()
-            self.assertNotIn("core.secrets", lowered)
-            self.assertNotIn("core.vulnerabilities", lowered)
-            self.assertNotIn("commitlint", lowered)
+            assert "core.secrets" not in lowered
+            assert "core.vulnerabilities" not in lowered
+            assert "commitlint" not in lowered
 
         raw_config = tomllib.loads(read(TEMPLATE / ".devbase" / "config.toml.tmpl"))
-        self.assertEqual(raw_config["devbase"]["profiles"], ["core", "ci", "go"])
-        self.assertNotIn("spdx", raw_config["license"])
+        assert raw_config["devbase"]["profiles"] == ["core", "ci", "go"]
+        assert "spdx" not in raw_config["license"]
         raw_gates = tomllib.loads(read(TEMPLATE / ".devbase" / "gates.toml.tmpl"))
-        self.assertEqual(raw_gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
+        assert raw_gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
         raw_mise = tomllib.loads(read(TEMPLATE / "mise.toml.tmpl"))
-        self.assertEqual(raw_mise["tools"], EXPECTED_TOOLS)
+        assert raw_mise["tools"] == EXPECTED_TOOLS
 
     def test_render_is_deterministic_offline_and_meets_go_contract(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-go-") as tmp:
@@ -432,24 +267,23 @@ class BootstrapGoTemplateTests(unittest.TestCase):
             env = offline_env()
             proc_one = run_command(render_args(first), ROOT, env)
             proc_two = run_command(render_args(second), ROOT, env)
-            self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-            self.assertEqual(proc_two.returncode, 0, combined(proc_two))
-            self.assertEqual(snapshot_tree(first), snapshot_tree(second))
-            self.assertEqual(set(snapshot_tree(first)), RENDERED_FILES)
-            self.assertFalse(any(path.endswith(".tmpl") for path in snapshot_tree(first)))
+            assert proc_one.returncode == 0, combined(proc_one)
+            assert proc_two.returncode == 0, combined(proc_two)
+            assert snapshot_tree(first) == snapshot_tree(second)
+            assert set(snapshot_tree(first)) == RENDERED_FILES
+            assert not any(path.endswith(".tmpl") for path in snapshot_tree(first))
 
             for path in sorted(first.rglob("*")):
                 if not path.is_file():
                     continue
                 text = read(path)
-                self.assertIsNone(
-                    PLACEHOLDER_RE.search(text),
-                    f"unresolved placeholder in {path.relative_to(first)}",
+                assert PLACEHOLDER_RE.search(text) is None, (
+                    f"unresolved placeholder in {path.relative_to(first)}"
                 )
-                assert_no_secrets(self, path, text)
+                assert_no_secrets(path, text)
                 lowered = text.lower()
-                self.assertNotIn("core.secrets", lowered)
-                self.assertNotIn("core.vulnerabilities", lowered)
+                assert "core.secrets" not in lowered
+                assert "core.vulnerabilities" not in lowered
 
             for config_path in (
                 first / ".devbase" / "config.toml",
@@ -458,19 +292,19 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 first / "taskfile.yml",
                 first / ".github" / "workflows" / "ci.yml",
             ):
-                self.assertNotIn("commitlint", read(config_path).lower(), f"in {config_path}")
+                assert "commitlint" not in read(config_path).lower(), f"in {config_path}"
 
             go_mod = read(first / "go.mod")
-            self.assertEqual(go_mod, "module example.com/demo-app\n\ngo 1.27.5\n")
-            self.assertNotRegex(go_mod, r"(?m)^\s*require\b")
-            self.assertNotIn("github.com/", go_mod)
-            self.assertFalse((first / "go.sum").exists())
-            self.assertFalse((first / "go.work").exists())
+            assert go_mod == "module example.com/demo-app\n\ngo 1.27.5\n"
+            assert re.search(r"(?m)^\s*require\b", go_mod) is None
+            assert "github.com/" not in go_mod
+            assert not (first / "go.sum").exists()
+            assert not (first / "go.work").exists()
 
             main_text = read(first / "cmd/app/main.go")
-            self.assertIn('"example.com/demo-app/internal/app"', main_text)
-            self.assertIn("os.Args[1:]", main_text)
-            self.assertIn("os.Stdout", main_text)
+            assert '"example.com/demo-app/internal/app"' in main_text
+            assert "os.Args[1:]" in main_text
+            assert "os.Stdout" in main_text
             app_text = read(first / "internal/app/app.go")
             for needle in (
                 '"flag"',
@@ -481,7 +315,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 "func Greeting(",
                 "func Run(",
             ):
-                self.assertIn(needle, app_text)
+                assert needle in app_text
             test_text = read(first / "internal/app/app_test.go")
             for needle in (
                 '"testing"',
@@ -493,7 +327,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 "Hello, world!",
                 "Hello, DevBase!",
             ):
-                self.assertIn(needle, test_text)
+                assert needle in test_text
             for forbidden in ('"github.com/', "cobra", "pflag", "urfave", "kong", "testify"):
                 for path in (
                     first / "go.mod",
@@ -501,72 +335,71 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                     first / "internal/app/app.go",
                     first / "internal/app/app_test.go",
                 ):
-                    self.assertNotIn(forbidden, read(path).lower(), f"{forbidden} in {path}")
+                    assert forbidden not in read(path).lower(), f"{forbidden} in {path}"
 
             config = tomllib.loads(read(first / ".devbase" / "config.toml"))
-            self.assertEqual(config["devbase"]["profiles"], ["core", "ci", "go"])
-            self.assertEqual(config["devbase"]["components"], [])
-            self.assertEqual(config["devbase"]["exclude_components"], [])
-            self.assertNotIn("source", config["devbase"])
-            self.assertEqual(config["devbase"]["extensions"], [])
-            self.assertNotIn("spdx", config["license"])
-            self.assertEqual(config["license"]["copyright_holder"], "Example Organization")
-            self.assertEqual(config["license"]["copyright_year"], "2026")
-            self.assertEqual(set(config["license"]), {"copyright_holder", "copyright_year"})
-            self.assertEqual(config["overrides"].get("exclude"), [])
-            self.assertEqual(config["overrides"].get("excluded_tools"), [])
+            assert config["devbase"]["profiles"] == ["core", "ci", "go"]
+            assert config["devbase"]["components"] == []
+            assert config["devbase"]["exclude_components"] == []
+            assert "source" not in config["devbase"]
+            assert config["devbase"]["extensions"] == []
+            assert "spdx" not in config["license"]
+            assert config["license"]["copyright_holder"] == "Example Organization"
+            assert config["license"]["copyright_year"] == "2026"
+            assert set(config["license"]) == {"copyright_holder", "copyright_year"}
+            assert config["overrides"].get("exclude") == []
+            assert config["overrides"].get("excluded_tools") == []
 
             gates = tomllib.loads(read(first / ".devbase" / "gates.toml"))
-            self.assertEqual(gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
-            self.assertNotIn("core.secrets", gates["profile_checks"])
-            self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
+            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
+            assert "core.secrets" not in gates["profile_checks"]
+            assert "core.vulnerabilities" not in gates["profile_checks"]
             for tier, expected in EXPECTED_TIERS.items():
-                self.assertEqual(set(gates[tier]), expected, f"unexpected {tier} tier")
-            self.assertNotIn("dev:check-core-license-policy", gates["fast"])
-            self.assertIn("dev:check-core-license-policy", gates["required"])
-            self.assertIn("dev:check-core-license-policy", gates["pre-push"])
-            self.assertIn("dev:check-core-license-policy", gates["full"])
+                assert set(gates[tier]) == expected, f"unexpected {tier} tier"
+            assert "dev:check-core-license-policy" not in gates["fast"]
+            assert "dev:check-core-license-policy" in gates["required"]
+            assert "dev:check-core-license-policy" in gates["pre-push"]
+            assert "dev:check-core-license-policy" in gates["full"]
             for ci_task in ("dev:check-ci-actionlint", "dev:check-ci-zizmor"):
                 for tier in ("required", "fast", "pre-push", "full"):
-                    self.assertIn(ci_task, gates[tier])
+                    assert ci_task in gates[tier]
             for go_task in (
                 "dev:check-go-gofmt",
                 "dev:check-go-vet",
                 "dev:check-go-staticcheck",
             ):
                 for tier in ("required", "fast", "pre-push", "full"):
-                    self.assertIn(go_task, gates[tier])
-            self.assertIn("dev:check-go-govulncheck", gates["required"])
-            self.assertIn("dev:check-go-govulncheck", gates["full"])
+                    assert go_task in gates[tier]
+            assert "dev:check-go-govulncheck" in gates["required"]
+            assert "dev:check-go-govulncheck" in gates["full"]
             for tier in ("fast", "pre-push"):
-                self.assertNotIn("dev:check-go-govulncheck", gates[tier])
+                assert "dev:check-go-govulncheck" not in gates[tier]
             for tier in ("required", "pre-push", "full"):
-                self.assertIn("test", gates[tier])
-            self.assertNotIn("test", gates["fast"])
+                assert "test" in gates[tier]
+            assert "test" not in gates["fast"]
             for task_name in gates["required"]:
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, gates["full"])
+                assert task_name in gates["full"]
 
             mise = tomllib.loads(read(first / "mise.toml"))
-            self.assertEqual(mise["tools"], EXPECTED_TOOLS)
-            self.assertNotIn("bun", read(first / "mise.toml").lower())
+            assert mise["tools"] == EXPECTED_TOOLS
+            assert "bun" not in read(first / "mise.toml").lower()
             canonical = tomllib.loads(read(ROOT / "core" / "tools.toml"))
             for tool, version in EXPECTED_TOOLS.items():
-                self.assertEqual(canonical["tools"][tool], version, f"canonical pin drift: {tool}")
+                assert canonical["tools"][tool] == version, f"canonical pin drift: {tool}"
 
             taskfile = read(first / "taskfile.yml")
-            self.assertIn(
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
-                taskfile,
+            assert (
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
+                in taskfile
             )
-            self.assertIn("flatten: true", taskfile)
-            self.assertNotIn(".devbase/taskfile.yml", taskfile)
-            self.assertNotIn("remotes:", taskfile)
-            self.assertIn("go test ./...", task_block(taskfile, "test"))
+            assert "flatten: true" in taskfile
+            assert ".devbase/taskfile.yml" not in taskfile
+            assert "remotes:" not in taskfile
+            assert "go test ./..." in task_block(taskfile, "test")
             fast_calls = task_calls(task_block(taskfile, "fast"))
-            self.assertEqual(
-                fast_calls,
+            assert fast_calls == (
                 {
                     "devbase-check",
                     "prek-validate",
@@ -575,36 +408,35 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                     "dev:check-go-gofmt",
                     "dev:check-go-vet",
                     "dev:check-go-staticcheck",
-                },
+                }
             )
             pre_push_calls = task_calls(task_block(taskfile, "pre-push"))
-            self.assertEqual(
-                pre_push_calls,
-                {"fast", "test", "dev:check-core-license-policy"},
-            )
+            assert pre_push_calls == {"fast", "test", "dev:check-core-license-policy"}
             full_calls = task_calls(task_block(taskfile, "full"))
-            self.assertEqual(
-                full_calls,
-                {"fast", "test", "dev:check-core-license-policy", "dev:check-go-govulncheck"},
-            )
+            assert full_calls == {
+                "fast",
+                "test",
+                "dev:check-core-license-policy",
+                "dev:check-go-govulncheck",
+            }
             full_expanded = expand_tasks(taskfile, "full")
             for task_name in gates["required"]:
-                self.assertIn(task_name, full_expanded)
+                assert task_name in full_expanded
             for task_name in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(task_name, full_expanded)
+                assert task_name in full_expanded
             fast_expanded = expand_tasks(taskfile, "fast")
             for excluded in (
                 "dev:check-core-license-policy",
                 "dev:check-go-govulncheck",
                 "test",
             ):
-                self.assertNotIn(excluded, fast_expanded)
+                assert excluded not in fast_expanded
             pre_push_expanded = expand_tasks(taskfile, "pre-push")
-            self.assertNotIn("dev:check-go-govulncheck", pre_push_expanded)
-            self.assertNotIn("dev:check-go-govulncheck", task_block(taskfile, "fast"))
-            self.assertNotIn("dev:check-go-govulncheck", task_block(taskfile, "pre-push"))
+            assert "dev:check-go-govulncheck" not in pre_push_expanded
+            assert "dev:check-go-govulncheck" not in task_block(taskfile, "fast")
+            assert "dev:check-go-govulncheck" not in task_block(taskfile, "pre-push")
             for commit_gate in ("commit-msg", "commitlint"):
-                self.assertNotIn(commit_gate, taskfile.lower())
+                assert commit_gate not in taskfile.lower()
 
             readme_path = first / "README.md"
             readme = read(readme_path)
@@ -655,58 +487,54 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 "ci.zizmor",
                 "pre-push",
             ):
-                self.assertIn(needle, readme_lower, f"{needle!r} missing from Go README")
-            self.assertNotIn("spdx", readme_lower)
-            assert_commit_rule(self, readme, readme_path)
+                assert needle in readme_lower, f"{needle!r} missing from Go README"
+            assert "spdx" not in readme_lower
+            assert_commit_rule(readme, readme_path)
 
             agents_path = first / "AGENTS.md"
             agents = read(agents_path)
-            self.assertEqual(
-                [line for line in agents.splitlines() if line.startswith("# ")],
-                ["# DevBase core agent rules"],
-            )
-            self.assertIn("# DevBase core agent rules", agents)
-            self.assertIn("## Go agent rules", agents)
-            self.assertNotIn("\n# Go agent rules", agents)
-            self.assertLess(
-                agents.index("# DevBase core agent rules"),
-                agents.index("## Go agent rules"),
-            )
-            self.assertIn("Project: `demo-app`.", agents)
-            self.assertIn("demo-app", agents.split("## Go agent rules", 1)[1])
-            self.assertIn("`flag`", agents)
-            self.assertIn("go vet ./...", agents)
-            self.assertIn("govulncheck ./...", agents)
-            assert_commit_rule(self, agents, agents_path)
+            assert [line for line in agents.splitlines() if line.startswith("# ")] == [
+                "# DevBase core agent rules"
+            ]
+            assert "# DevBase core agent rules" in agents
+            assert "## Go agent rules" in agents
+            assert "\n# Go agent rules" not in agents
+            assert agents.index("# DevBase core agent rules") < agents.index("## Go agent rules")
+            assert "Project: `demo-app`." in agents
+            assert "demo-app" in agents.split("## Go agent rules", 1)[1]
+            assert "`flag`" in agents
+            assert "go vet ./..." in agents
+            assert "govulncheck ./..." in agents
+            assert_commit_rule(agents, agents_path)
 
             for locale in ("en", "ru"):
                 doc_path = first / "docs" / locale / "README.md"
                 doc = read(doc_path)
-                self.assertIn("demo-app", doc)
-                self.assertIn("https://github.com/kisev/devbase.git", doc)
-                self.assertIn("task dev:setup", doc)
-                assert_commit_rule(self, doc, doc_path)
-            self.assertIn("(../ru/README.md)", read(first / "docs/en/README.md"))
-            self.assertIn("(../en/README.md)", read(first / "docs/ru/README.md"))
+                assert "demo-app" in doc
+                assert "https://github.com/kisev/devbase.git" in doc
+                assert "task dev:setup" in doc
+                assert_commit_rule(doc, doc_path)
+            assert "(../ru/README.md)" in read(first / "docs/en/README.md")
+            assert "(../en/README.md)" in read(first / "docs/ru/README.md")
             chooser = read(first / "CHANGELOG.md")
-            self.assertIn("(changelog/en.md)", chooser)
-            self.assertIn("(changelog/ru.md)", chooser)
+            assert "(changelog/en.md)" in chooser
+            assert "(changelog/ru.md)" in chooser
             en_changelog = read(first / "changelog/en.md")
             ru_changelog = read(first / "changelog/ru.md")
-            self.assertIn("(ru.md)", en_changelog)
-            self.assertIn("(en.md)", ru_changelog)
+            assert "(ru.md)" in en_changelog
+            assert "(en.md)" in ru_changelog
             for text in (en_changelog, ru_changelog):
-                self.assertIn("## [Unreleased]", text)
-                self.assertIn("### Added", text)
+                assert "## [Unreleased]" in text
+                assert "### Added" in text
             agents = read(first / "AGENTS.md")
-            self.assertIn("multilingual changelog", agents)
-            self.assertIn("changelog/en.md", agents)
-            self.assertIn("changelog/ru.md", agents)
-            self.assertIn("new required gate", agents)
+            assert "multilingual changelog" in agents
+            assert "changelog/en.md" in agents
+            assert "changelog/ru.md" in agents
+            assert "new required gate" in agents
 
     def test_go_agent_rules_cover_required_guidance(self) -> None:
         text = read(AGENT)
-        self.assertTrue(text.startswith("# Go agent rules\n"))
+        assert text.startswith("# Go agent rules\n")
         flat = re.sub(r"\s+", " ", text)
         for needle in (
             "@@PROJECT_NAME@@",
@@ -744,19 +572,19 @@ class BootstrapGoTemplateTests(unittest.TestCase):
             "urfave/cli",
             "Conventional Commits 1.0.0",
         ):
-            self.assertIn(needle, flat, f"{needle!r} missing from Go agent rules")
+            assert needle in flat, f"{needle!r} missing from Go agent rules"
 
-    def test_rendered_yaml_and_toml_parse(self) -> None:
+    def test_rendered_yaml_and_toml_parse(self, subtests) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-go-parse-") as tmp:
             project = Path(tmp) / "project"
             proc = run_command(render_args(project), ROOT)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             for relative in (
                 ".devbase/config.toml",
                 ".devbase/gates.toml",
                 "mise.toml",
             ):
-                with self.subTest(toml=relative):
+                with subtests.test(toml=relative):
                     tomllib.loads(read(project / relative))
             for path, root_keys in (
                 (project / "taskfile.yml", ("version", "includes", "tasks")),
@@ -769,20 +597,20 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                     ("version", "includes", "tasks"),
                 ),
             ):
-                with self.subTest(yaml=path.name):
-                    assert_yaml_structure(self, path, root_keys)
+                with subtests.test(yaml=path.name):
+                    assert_yaml_structure(path, root_keys)
 
 
-class BootstrapGoFixtureTests(unittest.TestCase):
+class TestBootstrapGoFixture:
     def _source_commit(self, env: dict[str, str]) -> str:
         result = run_command(["git", "-C", str(ROOT), "rev-parse", "HEAD"], ROOT, env)
-        self.assertEqual(result.returncode, 0, combined(result))
+        assert result.returncode == 0, combined(result)
         commit = result.stdout.strip()
-        self.assertRegex(commit, FULL_COMMIT_RE)
+        assert re.search(FULL_COMMIT_RE, commit) is not None
         return commit
 
-    def test_isolated_sync_check_gates_without_go_or_network_invocation(self) -> None:
-        self.assertTrue(DEVBASE.is_file(), f"missing DevBase engine: {DEVBASE}")
+    def test_isolated_sync_check_gates_without_go_or_network_invocation(self, subtests) -> None:
+        assert DEVBASE.is_file(), f"missing DevBase engine: {DEVBASE}"
         with tempfile.TemporaryDirectory(prefix="devbase-bootstrap-go-fixture-") as tmp:
             base = Path(tmp)
             project = base / "project"
@@ -793,7 +621,7 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 ROOT,
                 env,
             )
-            self.assertEqual(render.returncode, 0, combined(render))
+            assert render.returncode == 0, combined(render)
             before = {relative: read(project / relative) for relative in PROJECT_OWNED_PATHS}
 
             sentinel_bin = base / "sentinel-bin"
@@ -826,16 +654,16 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(dry_run.returncode, 0, combined(dry_run))
-            self.assertIn("CREATE LICENSE", dry_run.stdout)
+            assert dry_run.returncode == 0, combined(dry_run)
+            assert "CREATE LICENSE" in dry_run.stdout
             for relative in (
                 "LICENSE",
                 ".editorconfig",
                 ".devbase/manifest.json",
             ):
-                self.assertFalse((project / relative).exists(), f"dry-run wrote {relative}")
+                assert not (project / relative).exists(), f"dry-run wrote {relative}"
             for relative in PROJECT_OWNED_PATHS:
-                self.assertEqual(read(project / relative), before[relative])
+                assert read(project / relative) == before[relative]
 
             sync = run_command(
                 [
@@ -852,39 +680,37 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(sync.returncode, 0, combined(sync))
+            assert sync.returncode == 0, combined(sync)
             for relative in EXPECTED_MANAGED_FILES:
-                self.assertTrue((project / relative).is_file(), f"missing synced file: {relative}")
-            self.assertFalse((project / "go.sum").exists())
+                assert (project / relative).is_file(), f"missing synced file: {relative}"
+            assert not (project / "go.sum").exists()
 
             commit = self._source_commit(env)
             manifest = json.loads(read(project / ".devbase" / "manifest.json"))
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"config.toml", "gates.toml", "manifest.json"},
-            )
-            self.assertEqual(
-                manifest["base_source"],
-                {"url": BASE_SOURCE_URL, "commit": commit},
-            )
-            self.assertEqual(manifest["base_revision"], commit)
-            self.assertRegex(manifest["base_fingerprint"], r"^[0-9a-f]{64}$")
-            self.assertEqual(manifest["profiles"], ["core", "ci", "go"])
-            self.assertEqual(manifest["components"], EXPECTED_COMPONENTS)
+            assert manifest["schema_version"] == 3
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "config.toml",
+                "gates.toml",
+                "manifest.json",
+            }
+            assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
+            assert manifest["base_revision"] == commit
+            assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
+            assert manifest["profiles"] == ["core", "ci", "go"]
+            assert manifest["components"] == EXPECTED_COMPONENTS
             for forbidden_component in ("core.secrets", "core.vulnerabilities"):
-                self.assertNotIn(forbidden_component, manifest["components"])
-            self.assertEqual(set(manifest["files"]), EXPECTED_MANAGED_FILES)
+                assert forbidden_component not in manifest["components"]
+            assert set(manifest["files"]) == EXPECTED_MANAGED_FILES
             for destination, entry in manifest["files"].items():
                 for key in ("source", "profile", "tool", "sha256"):
-                    self.assertIsInstance(
-                        entry.get(key), str, f"bad manifest entry {destination}.{key}"
+                    assert isinstance(entry.get(key), str), (
+                        f"bad manifest entry {destination}.{key}"
                     )
 
             license_text = read(project / "LICENSE")
-            self.assertIn("MIT License", license_text)
-            self.assertIn("Copyright (c) 2026 Example Organization", license_text)
+            assert "MIT License" in license_text
+            assert "Copyright (c) 2026 Example Organization" in license_text
 
             config = devbase.load_config(project / ".devbase/config.toml")
             commands = {
@@ -892,33 +718,31 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 for check in devbase.load_profile_checks(ROOT, None, config)
             }
             for task_name in EXPECTED_GENERATED_TASKS:
-                with self.subTest(task=task_name):
-                    self.assertIn(task_name, commands)
+                with subtests.test(task=task_name):
+                    assert task_name in commands
             for command in (
                 "gofmt -l .",
                 "go vet ./...",
                 "staticcheck ./...",
                 "govulncheck ./...",
             ):
-                self.assertIn(command, "\n".join(commands.values()))
+                assert command in "\n".join(commands.values())
             for stale in ("core.secrets", "core.vulnerabilities"):
-                self.assertNotIn(stale, commands)
-            self.assertNotIn("dev:check-core-secrets", commands)
-            self.assertNotIn("dev:check-core-vulnerabilities", commands)
+                assert stale not in commands
+            assert "dev:check-core-secrets" not in commands
+            assert "dev:check-core-vulnerabilities" not in commands
 
             hooks = (project / ".pre-commit-config.yaml").read_text()
-            self.assertIn("id: gofmt", hooks)
-            self.assertIn(r"\.go$", hooks)
-            self.assertIn('gofmt -l -- "$@"', hooks)
-            self.assertNotIn("govulncheck", hooks)
-            self.assertNotIn("staticcheck", hooks)
-            self.assertNotIn("go vet", hooks)
+            assert "id: gofmt" in hooks
+            assert r"\.go$" in hooks
+            assert 'gofmt -l -- "$@"' in hooks
+            assert "govulncheck" not in hooks
+            assert "staticcheck" not in hooks
+            assert "go vet" not in hooks
 
             for relative in PROJECT_OWNED_PATHS:
-                self.assertEqual(
-                    read(project / relative),
-                    before[relative],
-                    f"project-owned file changed by sync: {relative}",
+                assert read(project / relative) == before[relative], (
+                    f"project-owned file changed by sync: {relative}"
                 )
 
             after_sync = snapshot_tree(project)
@@ -937,9 +761,9 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(repeat.returncode, 0, combined(repeat))
-            self.assertIn("No changes", repeat.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert repeat.returncode == 0, combined(repeat)
+            assert "No changes" in repeat.stdout
+            assert snapshot_tree(project) == after_sync
 
             dry_noop = run_command(
                 [
@@ -957,9 +781,9 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(dry_noop.returncode, 0, combined(dry_noop))
-            self.assertIn("No changes", dry_noop.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert dry_noop.returncode == 0, combined(dry_noop)
+            assert "No changes" in dry_noop.stdout
+            assert snapshot_tree(project) == after_sync
 
             pinned = run_command(
                 [
@@ -974,9 +798,9 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(pinned.returncode, 0, combined(pinned))
-            self.assertIn("No changes", pinned.stdout)
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert pinned.returncode == 0, combined(pinned)
+            assert "No changes" in pinned.stdout
+            assert snapshot_tree(project) == after_sync
 
             check = run_command(
                 [
@@ -993,9 +817,9 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(check.returncode, 0, combined(check))
-            self.assertEqual(check.stdout.strip(), "OK")
-            self.assertEqual(snapshot_tree(project), after_sync)
+            assert check.returncode == 0, combined(check)
+            assert check.stdout.strip() == "OK"
+            assert snapshot_tree(project) == after_sync
 
             gates = run_command(
                 [
@@ -1012,15 +836,10 @@ class BootstrapGoFixtureTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(gates.returncode, 0, combined(gates))
-            self.assertEqual(gates.stdout.strip(), "ok")
+            assert gates.returncode == 0, combined(gates)
+            assert gates.stdout.strip() == "ok"
 
-            self.assertNotIn("@@", "".join(text for text in before.values()))
-            self.assertFalse(
-                log_path.exists(),
-                log_path.read_text(encoding="utf-8") if log_path.exists() else "",
+            assert "@@" not in "".join(text for text in before.values())
+            assert not log_path.exists(), (
+                log_path.read_text(encoding="utf-8") if log_path.exists() else ""
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -44,6 +44,10 @@ at the workflow commit. Other projects retain the local setup reference by defau
 `.github/actionlint.yaml` handles the missing-ref diagnostic for that exact action in the five published workflows.
 
 Setup exports `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` after verifying the manifest checkout.
+The fast, pre-push and full jobs request locked test preparation in that same setup action.
+DevBase and the Python starter opt in by including `devbase-tests` in the default `dev` dependency group
+in `pyproject.toml`. Setup runs `uv sync --locked` before offline checks. Fast needs the imports for ty
+and never runs pytest. Other projects can omit the group and need no uv environment for this step.
 Security requires both selected components
 and runtime tasks. Full provisions a separate Trivy database when `security.vulnerabilities` is selected.
 

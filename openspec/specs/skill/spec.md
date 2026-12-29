@@ -271,14 +271,14 @@ update `AGENTS.md`. The `docs.mdformat` full check and staged hook MUST exclude 
 
 ### Requirement: Skill is verified offline and evidenced in both baselines
 
-DevBase MUST maintain offline stdlib skill and docs tooling tests. Both baseline pages MUST record
+DevBase MUST maintain offline pytest tests for the skill and docs tooling. Both baseline pages MUST record
 commands, exit codes and durations for actual runs and advisory verify results. Tests, task fast,
 task pre-push, task full and openspec validate --all remain required subject to self-hosted local
 coverage in gates after 0.3.0. Commit and archive require explicit approval.
 
 #### Scenario: Offline skill tests prove the contract
 
-- **WHEN** `python3 -m unittest tests.test_devbase_skill -v` runs
+- **WHEN** `uv run --locked --offline pytest tests/test_devbase_skill.py` runs
 - **THEN** it passes without network/`npx` and validates discovery, frontmatter, English skill/references, content
   needles, permission/safety phrases, stale-claim absence, secret/placeholder absence and docs tooling exclusion
 

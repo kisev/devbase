@@ -20,6 +20,21 @@ DevBase использует собственную модель компоне�
 
 Sync записывает их материализованными управляемыми файлами, перечисленными в `.devbase/manifest.json`.
 
+## Как запустить тесты DevBase
+
+Активируйте mise и выполните команды в корне DevBase. При изменении файла `uv.lock` повторите
+`uv sync --locked`. Даже для `task fast` нужно окружение разработки, чтобы `ty` мог проверить импорты в тестах.
+
+```bash
+mise install
+uv sync --locked
+task test
+```
+
+По умолчанию DevBase запускает `uv run --locked --offline pytest` с pytest-xdist. Для последовательной
+отладки отдельного модуля выполните `uv run --locked --offline pytest -n 0 tests/test_toolchain.py`.
+Команды `task pre-push` и `task full` запускают тесты по одному разу. Хуки коммита и `task fast` их пропускают.
+
 ## Собственный выбор DevBase
 
 DevBase использует dogfooding выбора компонентов с пресетами `core` и `ci` плюс явные компоненты docs и python,

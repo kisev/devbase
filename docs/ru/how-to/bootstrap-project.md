@@ -78,11 +78,17 @@ python3 scripts/bootstrap.py render python \
 
 ```bash
 cd ../example-python
+mise install
+uv sync --locked
 task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:check
 task fast
 ```
+
+Активируйте mise. Команда `uv sync --locked` подготовит pytest и pytest-xdist для проверки типов и тестов.
+Команда `task test` запускает оба теста CLI параллельно без сети. Для последовательной отладки выполните
+`uv run --locked --offline pytest -n 0`. Каждый из двух следующих уровней запускает тесты один раз.
 
 - `task dev:setup` загружает выбранный ref DevBase (по умолчанию `main`) и синхронизирует проект без локальной копии,
   символической ссылки или пути `source`.

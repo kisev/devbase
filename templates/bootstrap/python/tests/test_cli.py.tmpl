@@ -1,36 +1,15 @@
-import contextlib
-import io
-import sys
-import unittest
-from pathlib import Path
+import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+from app.cli import main
 
 
-class CliTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        if str(SRC) not in sys.path:
-            sys.path.insert(0, str(SRC))
-
-    def test_default_greeting(self) -> None:
-        from app.cli import main
-
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            exit_code = main([])
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(output.getvalue().strip(), "Hello, world!")
-
-    def test_named_greeting(self) -> None:
-        from app.cli import main
-
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            exit_code = main(["--name", "DevBase"])
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(output.getvalue().strip(), "Hello, DevBase!")
-
-
-if __name__ == "__main__":
-    unittest.main()
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        pytest.param([], "Hello, world!", id="default"),
+        pytest.param(["--name", "DevBase"], "Hello, DevBase!", id="named"),
+    ],
+)
+def test_greeting(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(argv) == 0
+    assert capsys.readouterr().out == f"{expected}\n"

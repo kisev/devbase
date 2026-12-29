@@ -13,6 +13,9 @@
 
 ### Changed
 
+- **Несовместимое изменение**. DevBase и новые проекты на Python запускают pytest параллельно через pytest-xdist.
+  Перед `task fast` или `task test` выполните `uv sync --locked`. Для последовательной отладки используйте
+  `uv run --locked --offline pytest -n 0`. Настройки существующих проектов сохраняются.
 - **Несовместимое изменение**. До установки [перейдите с Lefthook](../docs/ru/how-to/update-base.md) на prek 0.6.2.
   Файл `.pre-commit-config.yaml` принадлежит проекту. Удалены обёртка хуков, `dev:hook`, `dev:hook-check` и `dev:staged`.
   В хуке Tombi остались линт и форматирование. Дополнительная проверка схемы uv остаётся в `fast` и `full`.

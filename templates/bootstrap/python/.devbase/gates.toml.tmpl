@@ -1,6 +1,4 @@
 # DevBase gate mapping for @@PROJECT_NAME@@.
-# Covers core, ci and the selected python components; the optional
-# python.pytest check stays absent while python.pytest is excluded.
 required = [
   "devbase-check",
   "prek-validate",
@@ -61,3 +59,4 @@ full = [
 "python.ruff-format" = "dev:check-python-ruff-format"
 "python.ty" = "dev:check-python-ty"
 "python.uv-lock" = "dev:check-python-uv-lock"
+"python.pytest" = "test"

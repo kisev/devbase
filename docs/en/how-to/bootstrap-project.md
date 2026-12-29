@@ -77,11 +77,17 @@ wrappers:
 
 ```bash
 cd ../example-python
+mise install
+uv sync --locked
 task dev:setup -- --target-commit <full-sha>
 task dev:sync -- --dry-run
 task dev:check
 task fast
 ```
+
+With mise active, `uv sync --locked` prepares pytest and pytest-xdist for type checking and tests.
+Run `task test` to execute both CLI tests in parallel offline. For serial debugging, run
+`uv run --locked --offline pytest -n 0`. Each longer tier runs the suite once.
 
 - `task dev:setup` fetches the selected DevBase ref (default `main`) and syncs with no local checkout, symlink or
   `source` path required.

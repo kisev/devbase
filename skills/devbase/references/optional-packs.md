@@ -7,7 +7,7 @@ file, profile, template or check exists.
 Never claim unimplemented artifacts exist or create them outside their owning change. Mutating actions require
 explicit operator permission.
 
-All packs preserve permissive-only tools, offline standard-library scripts and tests, deterministic hooks, no secrets,
+All packs preserve permissive-only tools, offline standard-library scripts, offline tests, deterministic hooks, no secrets,
 the mandatory `full` merge gate and the separate advisory `core.license-policy` report. See
 [Foundation reference](foundation.md) for the current foundation contract and Conventional Commits guidance.
 
@@ -23,8 +23,12 @@ Stack expansion keeps profile metadata centralized in `scripts/devbase.py` and e
 - `python.uv` runs `uv lock --check` in `fast`/`full` and has a staged `python.uv` hook.
 - `python.pytest` runs `uv run pytest` in `pre-push`/`full` with no hook.
 - Prefer `uv`, `ruff`, `ty` and pytest.
-- Starter projects stay standard-library with `argparse`/`unittest` until pytest is adopted.
-- Pins include `uv = "0.14.0"` (Apache-2.0 OR MIT) and `"pipx:pytest" = "9.2.0"` (MIT).
+- The starter includes `python.pytest`. Keep its `argparse` CLI free of third-party runtime dependencies.
+- In DevBase and the Python starter, prepare pytest 9.2.0 and pytest-xdist 3.9.0 with `uv sync --locked`
+  before type checking or testing. Use `task test` for parallel tests or `uv run --locked --offline pytest -n 0`
+  for serial debugging. Preserve other consumers' test choices.
+- Mise provides `uv = "0.14.0"` (Apache-2.0 OR MIT). The catalog retains the standalone
+  `"pipx:pytest" = "9.2.0"` (MIT) for other projects.
 
 ### TypeScript
 

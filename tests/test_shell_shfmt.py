@@ -3,9 +3,9 @@
 import os
 import subprocess
 import sys
-import tempfile
-import unittest
 from pathlib import Path
+
+import pytest
 
 from scripts import devbase
 from tests.remote_target import fixture_env, target_args
@@ -29,7 +29,7 @@ shfmt = ["vendor/**", "a[!x]b.sh", "[.]test.sh", "x.sh/**", "a*.*.sh"]
 """
 
 
-class ShfmtTests(unittest.TestCase):
+class TestShfmt:
     def put(self, name: str, text: str) -> None:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -44,17 +44,19 @@ class ShfmtTests(unittest.TestCase):
             args = (*args, *target_args(Path(__file__).resolve().parents[1]))
         proc = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, text=True)
         output = proc.stdout + proc.stderr
-        self.assertEqual(proc.returncode != 0, fails, f"{args}: {output}")
+        assert (proc.returncode != 0) == fails, f"{args}: {output}"
         return output
 
-    def setUp(self) -> None:
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.root = tmp_path / "project"
+        self.root.mkdir()
         self.env = fixture_env()
         for key in ("CI", "DEVBASE_HOME", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             self.env.pop(key, None)
         self.env.update(
             NO_COLOR="1",
-            XDG_CACHE_HOME=self.enterContext(tempfile.TemporaryDirectory()),
+            XDG_CACHE_HOME=str(tmp_path / "cache"),
             DEVBASE_RUNTIME=str(ROOT),
             DEVBASE_SOURCE=str(ROOT),
         )
@@ -71,8 +73,8 @@ class ShfmtTests(unittest.TestCase):
         source = (sys.executable, str(ROOT / "scripts/devbase.py"))
         self.call(*source, "setup", "--remote", "--devbase", str(ROOT))
         repeat = self.call(*source, "sync", "--remote", "--devbase", str(ROOT))
-        self.assertEqual(repeat.strip(), "No changes")
-        self.assertEqual((self.root / ".editorconfig").read_text(), EDITOR)
+        assert repeat.strip() == "No changes"
+        assert (self.root / ".editorconfig").read_text() == EDITOR
         self.env["GIT_INDEX_FILE"] = str(self.root / ".git/alternate")
 
     def test_tree_and_explicit(self) -> None:
@@ -95,8 +97,8 @@ class ShfmtTests(unittest.TestCase):
         self.call(*TASK)
         self.put(DEEP, BAD)
         self.call(*ENGINE, "--", "root.sh", *ignored, ".venv/script.sh")
-        self.assertEqual(self.call(*ENGINE, "--", DEEP, DEEP, fails=True).count("+    echo ok"), 1)
-        self.assertIn(DEEP, self.call(*TASK, fails=True))
+        assert self.call(*ENGINE, "--", DEEP, DEEP, fails=True).count("+    echo ok") == 1
+        assert DEEP in self.call(*TASK, fails=True)
         self.call(*ENGINE, "--", "../escape.sh", fails=True)
         self.call(*ENGINE, "--", "/absolute.sh", fails=True)
         self.call(*HOOK)
@@ -112,29 +114,29 @@ class ShfmtTests(unittest.TestCase):
         self.put("a/b.sh", BAD)
         self.call("git", "add", "a/b.sh")
         for command in (TASK, HOOK):
-            self.assertIn("a/b.sh", self.call(*command, fails=True))
+            assert "a/b.sh" in self.call(*command, fails=True)
 
-    def test_partial_staging(self) -> None:
+    def test_partial_staging(self, subtests) -> None:
         for path in ("root.sh", DEEP):
-            with self.subTest(path=path):
+            with subtests.test(path=path):
                 for index, disk in [(BAD, GOOD), (GOOD, BAD)]:
                     self.put(path, index)
                     self.call("git", "add", path)
                     self.put(path, disk)
                     result = self.call(*HOOK, fails=index == BAD)
-                    self.assertEqual(result.count("+    echo ok"), int(index == BAD))
-                    self.assertEqual(self.call("git", "show", ":" + path), index)
-                    self.assertEqual((self.root / path).read_text(), disk)
+                    assert result.count("+    echo ok") == int(index == BAD)
+                    assert self.call("git", "show", ":" + path) == index
+                    assert (self.root / path).read_text() == disk
                 self.put(path, GOOD)
         self.env.pop("GIT_INDEX_FILE")
-        self.assertEqual(self.call("git", "ls-files"), "")
+        assert self.call("git", "ls-files") == ""
 
     def test_empty_and_renamed(self) -> None:
         self.put("old.sh", BAD)
         self.call("git", "add", "old.sh")
         self.call("git", "commit", "-qm", "test: add script")
         self.call("git", "mv", "old.sh", "renamed.sh")
-        self.assertIn("renamed.sh", self.call(*HOOK, fails=True))
+        assert "renamed.sh" in self.call(*HOOK, fails=True)
         self.call("git", "rm", "-f", "renamed.sh")
         self.put("vendor/bad.sh", BAD)
         (self.root / "link.sh").symlink_to("vendor/bad.sh")
@@ -152,20 +154,20 @@ class ShfmtTests(unittest.TestCase):
         self.env.update(PATH=str(self.root / "bin") + os.pathsep + self.env["PATH"], COLUMNS="36")
         self.call(*HOOK)
         self.call(*TASK)
-        self.assertFalse((self.root / "calls").exists())
+        assert not (self.root / "calls").exists()
         self.put(DEEP, GOOD)
         self.call("git", "add", DEEP)
         self.call(*HOOK, fails=True)
-        self.assertEqual((self.root / "calls").read_text(), "invoked\n")
+        assert (self.root / "calls").read_text() == "invoked\n"
         self.put(".devbase/config.toml", CONFIG.replace("vendor/**", "../vendor/**"))
         self.call(*ENGINE, fails=True)
-        self.assertEqual((self.root / "calls").read_text(), "invoked\n")
+        assert (self.root / "calls").read_text() == "invoked\n"
 
     def test_unselected_and_missing_runtime(self) -> None:
         self.put(DEEP, BAD)
         self.call("git", "add", DEEP)
-        self.assertNotIn("name: shfmt", devbase.render_hooks(ROOT, ["core.prek"]))
-        self.assertEqual(self.call(*HOOK, fails=True).count("+    echo ok"), 1)
+        assert "name: shfmt" not in devbase.render_hooks(ROOT, ["core.prek"])
+        assert self.call(*HOOK, fails=True).count("+    echo ok") == 1
         self.env["DEVBASE_RUNTIME"] = str(self.root / "missing")
         self.put(DEEP, GOOD)
         self.call("git", "add", DEEP)

@@ -11,9 +11,21 @@ import sys
 import tempfile
 import textwrap
 import tomllib
-import unittest
 from pathlib import Path
 
+import pytest
+
+from tests.bootstrap_checks import (
+    CONVENTIONAL_TYPES,
+    SECRET_PATTERNS,
+    combined,
+    expand_tasks,
+    offline_env,
+    run_command,
+    snapshot_tree,
+    task_block,
+    task_calls,
+)
 from tests.remote_target import target_args
 
 REPO = Path(__file__).resolve().parents[1]
@@ -97,19 +109,6 @@ EXPECTED_REQUIRED = {
     "dev:check-core-license-policy",
     "test",
 }
-CONVENTIONAL_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-)
 FORBIDDEN_RENDERED = (
     "spdx",
     "core.secrets",
@@ -124,71 +123,6 @@ FORBIDDEN_RENDERED = (
 )
 FORBIDDEN_PACKAGE_WORDS = ("bun", "electron", "fumadocs", "docusaurus")
 ZIZMOR_IGNORE = "# zizmor: ignore[self-repository] actionlint 1.7.12 lacks $/ support"
-SECRET_PATTERNS = [
-    ("aws_access_key", re.compile("AKIA" + r"[0-9A-Z]{16}")),
-    ("github_token", re.compile("gh" + "[pousr]_" + r"[A-Za-z0-9]{20,}")),
-    ("gitlab_token", re.compile("glpat" + "-" + r"[A-Za-z0-9_-]{20,}")),
-    ("openai_style_key", re.compile("sk" + "-" + r"[A-Za-z0-9]{20,}")),
-    ("slack_token", re.compile("xox" + "[baprs]" + "-" + r"[A-Za-z0-9-]{10,}")),
-    ("npm_token", re.compile("npm" + "_" + r"[A-Za-z0-9]{20,}")),
-    ("private_key", re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY-----")),
-]
-
-
-def offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    unreachable = "http://127.0.0.1:9"
-    for key in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        env[key] = unreachable
-    env["NO_PROXY"] = ""
-    for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
-        env.pop(key, None)
-    env.pop("VITEPRESS_BASE", None)
-    env.pop("DOCS_BASE", None)
-    env.pop("DOCS_ORIGIN", None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    if extra:
-        env.update(extra)
-    return env
-
-
-def run_command(
-    command: list[str],
-    cwd: Path,
-    env: dict[str, str] | None = None,
-    timeout: int = 120,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or offline_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-
-
-def combined(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stdout or "") + (proc.stderr or "")
-
-
-def snapshot_tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
 
 
 def render_args(
@@ -279,38 +213,6 @@ def all_text_files(root: Path) -> dict[str, str]:
     return texts
 
 
-def task_block(taskfile_text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(taskfile_text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = taskfile_text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def task_calls(block: str) -> set[str]:
-    return set(re.findall(r"(?m)^\s*-\s+task\s+--offline\s+(\S+)\s*$", block))
-
-
-def expand_tasks(taskfile_text: str, task_name: str, seen: set[str] | None = None) -> set[str]:
-    visited = set() if seen is None else seen
-    if task_name in visited:
-        return visited
-    visited.add(task_name)
-    try:
-        block = task_block(taskfile_text, task_name)
-    except AssertionError:
-        return visited
-    for called in task_calls(block):
-        if re.search(rf"(?m)^  {re.escape(called)}:\s*$", taskfile_text):
-            expand_tasks(taskfile_text, called, visited)
-        else:
-            visited.add(called)
-    return visited
-
-
 def git(repo: Path, *args: str) -> str:
     proc = subprocess.run(
         [
@@ -354,21 +256,21 @@ def make_fixture_source(root: Path) -> Path:
     return source
 
 
-class DocsSiteTemplateContractTests(unittest.TestCase):
+class TestDocsSiteTemplateContract:
     def test_template_tree_renders_deterministically_and_fails_closed(self) -> None:
         actual = {
             path.relative_to(TEMPLATE).as_posix() for path in TEMPLATE.rglob("*") if path.is_file()
         }
-        self.assertEqual(actual, TEMPLATE_FILES)
-        self.assertNotIn("AGENTS.md", actual)
-        self.assertFalse((TEMPLATE / "AGENTS.md").exists())
-        self.assertFalse((TEMPLATE / ".github/workflows/devbase-docs-site.yml").exists())
-        self.assertTrue(AGENT.is_file())
-        self.assertTrue(CORE_AGENT.is_file())
+        assert actual == TEMPLATE_FILES
+        assert "AGENTS.md" not in actual
+        assert not (TEMPLATE / "AGENTS.md").exists()
+        assert not (TEMPLATE / ".github/workflows/devbase-docs-site.yml").exists()
+        assert AGENT.is_file()
+        assert CORE_AGENT.is_file()
         for relative in actual:
             lowered = relative.lower()
             for word in (*FORBIDDEN_PACKAGE_WORDS, "bun.lock", "audit-licenses"):
-                self.assertNotIn(word, lowered, f"template path {relative} uses {word}")
+                assert word not in lowered, f"template path {relative} uses {word}"
 
         template_texts = all_text_files(TEMPLATE)
         template_texts["templates/agents/docs-site.md"] = AGENT.read_text(encoding="utf-8")
@@ -377,65 +279,58 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             placeholders.update(re.findall(r"@@[^@\r\n]*@@", text))
             for line in text.splitlines():
                 if not relative.endswith((".json", ".json.tmpl")):
-                    self.assertLessEqual(len(line), 120, f"long line in {relative}")
-            self.assertEqual(secret_hits(text), [], f"secret material in {relative}")
-            self.assertNotIn("2 moderate", text, f"hard-coded audit counts in {relative}")
-            self.assertNotIn("1 critical", text, f"hard-coded audit counts in {relative}")
-        self.assertEqual(placeholders, SUPPORTED_PLACEHOLDERS)
-        self.assertEqual(AGENT.read_text(encoding="utf-8").count("@@PROJECT_NAME@@"), 1)
+                    assert len(line) <= 120, f"long line in {relative}"
+            assert secret_hits(text) == [], f"secret material in {relative}"
+            assert "2 moderate" not in text, f"hard-coded audit counts in {relative}"
+            assert "1 critical" not in text, f"hard-coded audit counts in {relative}"
+        assert placeholders == SUPPORTED_PLACEHOLDERS
+        assert AGENT.read_text(encoding="utf-8").count("@@PROJECT_NAME@@") == 1
 
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-render-") as tmp:
             first = Path(tmp) / "first"
             second = Path(tmp) / "second"
             proc_one = render_docs_site(first)
             proc_two = render_docs_site(second)
-            self.assertEqual(proc_one.returncode, 0, combined(proc_one))
-            self.assertEqual(proc_two.returncode, 0, combined(proc_two))
+            assert proc_one.returncode == 0, combined(proc_one)
+            assert proc_two.returncode == 0, combined(proc_two)
             snapshot_one = snapshot_tree(first)
-            self.assertEqual(snapshot_one, snapshot_tree(second))
-            self.assertIn("AGENTS.md", snapshot_one)
-            self.assertFalse(
-                any(path.endswith(".tmpl") for path in snapshot_one),
-                "rendered tree must strip .tmpl suffixes",
+            assert snapshot_one == snapshot_tree(second)
+            assert "AGENTS.md" in snapshot_one
+            assert not any(path.endswith(".tmpl") for path in snapshot_one), (
+                "rendered tree must strip .tmpl suffixes"
             )
             for relative, raw in snapshot_one.items():
                 text = raw.decode("utf-8")
-                self.assertNotIn("@@", text, f"unresolved placeholder in {relative}")
-                self.assertEqual(secret_hits(text), [], f"secret material in rendered {relative}")
+                assert "@@" not in text, f"unresolved placeholder in {relative}"
+                assert secret_hits(text) == [], f"secret material in rendered {relative}"
                 lowered = text.lower()
                 for forbidden in FORBIDDEN_RENDERED:
-                    self.assertNotIn(
-                        forbidden.lower(), lowered, f"{forbidden!r} in rendered {relative}"
-                    )
+                    assert forbidden.lower() not in lowered, f"{forbidden!r} in rendered {relative}"
             rendered_texts = {key: raw.decode("utf-8") for key, raw in snapshot_one.items()}
-            self.assertTrue(
-                rendered_texts["README.md"].startswith("# docs-demo documentation site\n")
-            )
+            assert rendered_texts["README.md"].startswith("# docs-demo documentation site\n")
             chooser = rendered_texts["CHANGELOG.md"]
-            self.assertIn("(changelog/en.md)", chooser)
-            self.assertIn("(changelog/ru.md)", chooser)
+            assert "(changelog/en.md)" in chooser
+            assert "(changelog/ru.md)" in chooser
             en_changelog = rendered_texts["changelog/en.md"]
             ru_changelog = rendered_texts["changelog/ru.md"]
-            self.assertIn("(ru.md)", en_changelog)
-            self.assertIn("(en.md)", ru_changelog)
-            self.assertIn("docs-demo", en_changelog)
-            self.assertIn("docs-demo", ru_changelog)
+            assert "(ru.md)" in en_changelog
+            assert "(en.md)" in ru_changelog
+            assert "docs-demo" in en_changelog
+            assert "docs-demo" in ru_changelog
             for changelog_text in (en_changelog, ru_changelog):
-                self.assertIn("## [Unreleased]", changelog_text)
-                self.assertIn("### Added", changelog_text)
-            self.assertNotIn("source =", rendered_texts[".devbase/config.toml"])
-            self.assertIn("Example Organization", rendered_texts["docs/.vitepress/config.ts"])
-            self.assertIn('"name": "docs-demo"', rendered_texts["package.json"])
+                assert "## [Unreleased]" in changelog_text
+                assert "### Added" in changelog_text
+            assert "source =" not in rendered_texts[".devbase/config.toml"]
+            assert "Example Organization" in rendered_texts["docs/.vitepress/config.ts"]
+            assert '"name": "docs-demo"' in rendered_texts["package.json"]
             rendered_agents = rendered_texts["AGENTS.md"]
-            self.assertEqual(
-                [line for line in rendered_agents.splitlines() if line.startswith("# ")],
-                ["# DevBase core agent rules"],
-            )
-            self.assertIn("## Docs-site agent rules", rendered_agents)
-            self.assertNotIn("\n# Docs-site agent rules", rendered_agents)
-            self.assertLess(
-                rendered_agents.index("# DevBase core agent rules"),
-                rendered_agents.index("## Docs-site agent rules"),
+            assert [line for line in rendered_agents.splitlines() if line.startswith("# ")] == [
+                "# DevBase core agent rules"
+            ]
+            assert "## Docs-site agent rules" in rendered_agents
+            assert "\n# Docs-site agent rules" not in rendered_agents
+            assert rendered_agents.index("# DevBase core agent rules") < rendered_agents.index(
+                "## Docs-site agent rules"
             )
             flat_agents = re.sub(r"\s+", " ", rendered_agents)
             for needle in (
@@ -478,10 +373,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "changelog/ru.md",
                 "new required gate",
             ):
-                self.assertIn(needle, flat_agents, f"AGENTS.md missing {needle!r}")
+                assert needle in flat_agents, f"AGENTS.md missing {needle!r}"
             for commit_type in CONVENTIONAL_TYPES:
-                self.assertIn(f"`{commit_type}`", rendered_agents)
-            self.assertIn("Conventional Commits 1.0.0", rendered_texts["README.md"])
+                assert f"`{commit_type}`" in rendered_agents
+            assert "Conventional Commits 1.0.0" in rendered_texts["README.md"]
 
             bad_source = Path(tmp) / "bad-source"
             (bad_source / "scripts").mkdir(parents=True)
@@ -506,105 +401,103 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 bad_source,
                 offline_env(),
             )
-            self.assertNotEqual(proc_bad.returncode, 0)
-            self.assertIn("@@UNKNOWN_TOKEN@@", combined(proc_bad))
-            self.assertFalse(bad_output.exists())
+            assert proc_bad.returncode != 0
+            assert "@@UNKNOWN_TOKEN@@" in combined(proc_bad)
+            assert not bad_output.exists()
 
     def test_rendered_agents_has_single_h1(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-h1-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             agents = (project / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertTrue(agents.startswith("# DevBase core agent rules\n"))
-            self.assertEqual(
-                [line for line in agents.splitlines() if line.startswith("# ")],
-                ["# DevBase core agent rules"],
-            )
-            self.assertIn("## Docs-site agent rules", agents)
-            self.assertNotIn("\n# Docs-site agent rules", agents)
+            assert agents.startswith("# DevBase core agent rules\n")
+            assert [line for line in agents.splitlines() if line.startswith("# ")] == [
+                "# DevBase core agent rules"
+            ]
+            assert "## Docs-site agent rules" in agents
+            assert "\n# Docs-site agent rules" not in agents
 
     def test_rendered_agents_passes_project_markdownlint_when_available(self) -> None:
         markdownlint = shutil.which("markdownlint-cli2")
         if markdownlint is None:
-            self.skipTest(
+            pytest.skip(
                 "optional external verification: markdownlint-cli2 is not installed; "
                 "the required single-H1 contract is covered by test_rendered_agents_has_single_h1"
             )
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-markdown-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             config_template = (
                 REPO / "stacks" / "docs" / "files" / ".markdownlint-cli2.jsonc.tmpl"
             ).read_text(encoding="utf-8")
             config_text = config_template.replace("@@IGNORE_JSON:markdownlint@@", "")
-            self.assertEqual(json.loads(config_text)["ignores"], [])
+            assert json.loads(config_text)["ignores"] == []
             (project / ".markdownlint-cli2.jsonc").write_text(config_text, encoding="utf-8")
             lint = run_command([markdownlint, "AGENTS.md"], project, offline_env())
-            self.assertEqual(lint.returncode, 0, combined(lint))
-            self.assertNotIn("MD025", combined(lint))
+            assert lint.returncode == 0, combined(lint)
+            assert "MD025" not in combined(lint)
 
     def test_vitepress_package_lock_and_mise_pins(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-pins-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             package_path = project / "package.json"
             package = json.loads(package_path.read_text(encoding="utf-8"))
-            self.assertEqual(package["name"], "docs-demo")
-            self.assertTrue(package["private"])
-            self.assertEqual(package["type"], "module")
-            self.assertEqual(
-                package["scripts"],
+            assert package["name"] == "docs-demo"
+            assert package["private"]
+            assert package["type"] == "module"
+            assert package["scripts"] == (
                 {
                     "docs:dev": "vitepress dev docs",
                     "docs:build": "vitepress build docs",
                     "docs:preview": "vitepress preview docs",
                     "docs:llms": "node scripts/generate-llms.mjs",
-                },
+                }
             )
-            self.assertEqual(package["devDependencies"], {"vitepress": "1.6.4"})
-            self.assertNotIn("bun", package_path.read_text(encoding="utf-8").lower())
+            assert package["devDependencies"] == {"vitepress": "1.6.4"}
+            assert "bun" not in package_path.read_text(encoding="utf-8").lower()
 
             lock_path = project / "package-lock.json"
             lock = json.loads(lock_path.read_text(encoding="utf-8"))
-            self.assertEqual(lock["lockfileVersion"], 3)
-            self.assertEqual(lock["name"], "docs-demo")
-            self.assertEqual(lock["packages"][""]["name"], "docs-demo")
-            self.assertEqual(lock["packages"][""]["devDependencies"], {"vitepress": "1.6.4"})
-            self.assertEqual(lock["packages"]["node_modules/vitepress"]["version"], "1.6.4")
+            assert lock["lockfileVersion"] == 3
+            assert lock["name"] == "docs-demo"
+            assert lock["packages"][""]["name"] == "docs-demo"
+            assert lock["packages"][""]["devDependencies"] == {"vitepress": "1.6.4"}
+            assert lock["packages"]["node_modules/vitepress"]["version"] == "1.6.4"
             for key in lock["packages"]:
                 lowered = key.lower()
                 for word in FORBIDDEN_PACKAGE_WORDS:
-                    self.assertNotIn(word, lowered, f"lock package {key} contains {word}")
+                    assert word not in lowered, f"lock package {key} contains {word}"
 
             for path in project.rglob("*"):
                 if path.is_file():
                     lowered = path.name.lower()
-                    self.assertNotIn("bun.lock", lowered)
+                    assert "bun.lock" not in lowered
                     for word in ("fumadocs", "docusaurus", "electron", "audit-licenses"):
-                        self.assertNotIn(word, lowered, f"unexpected file {path}")
+                        assert word not in lowered, f"unexpected file {path}"
             mise_path = project / "mise.toml"
             mise = tomllib.loads(mise_path.read_text(encoding="utf-8"))
-            self.assertEqual(mise["tools"], EXPECTED_MISE_TOOLS)
-            self.assertEqual(mise["tools"]["node"], "26.15.1")
-            self.assertEqual(mise["tools"]["npm:vitepress"], "1.6.4")
-            self.assertNotIn("bun", mise["tools"])
-            self.assertNotIn("bun", mise_path.read_text(encoding="utf-8").lower())
+            assert mise["tools"] == EXPECTED_MISE_TOOLS
+            assert mise["tools"]["node"] == "26.15.1"
+            assert mise["tools"]["npm:vitepress"] == "1.6.4"
+            assert "bun" not in mise["tools"]
+            assert "bun" not in mise_path.read_text(encoding="utf-8").lower()
 
             rendered = all_text_files(project)
-            self.assertNotIn(
-                ".github/workflows/devbase-docs-site.yml", rendered, "managed workflow is ci-pack"
+            assert ".github/workflows/devbase-docs-site.yml" not in rendered, (
+                "managed workflow is ci-pack"
             )
-            self.assertTrue((project / ".github/workflows/docs.yml").is_file())
+            assert (project / ".github/workflows/docs.yml").is_file()
 
     def test_bilingual_docs_pages_counterparts_and_diataxis_trees(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-pages-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             docs_root = project / "docs"
             chooser = (docs_root / "index.md").read_text(encoding="utf-8")
@@ -626,10 +519,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "llms.txt",
                 "llms-full.txt",
             ):
-                self.assertIn(needle, chooser, f"docs/index.md missing {needle!r}")
+                assert needle in chooser, f"docs/index.md missing {needle!r}"
             chooser_links = set(local_links(chooser))
-            self.assertIn("en/index.md", chooser_links)
-            self.assertIn("ru/index.md", chooser_links)
+            assert "en/index.md" in chooser_links
+            assert "ru/index.md" in chooser_links
 
             en_root = docs_root / "en"
             ru_root = docs_root / "ru"
@@ -643,47 +536,41 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 for path in ru_root.rglob("*.md")
                 if path.is_file()
             }
-            self.assertEqual(en_pages, ru_pages)
+            assert en_pages == ru_pages
             for required in ("README.md", *DIATAXIS_PAGES):
-                self.assertIn(required, en_pages)
+                assert required in en_pages
             for section in DIATAXIS_SECTIONS:
-                self.assertTrue(any(page.startswith(f"{section}/") for page in en_pages))
-                self.assertTrue(any(page.startswith(f"{section}/") for page in ru_pages))
+                assert any(page.startswith(f"{section}/") for page in en_pages)
+                assert any(page.startswith(f"{section}/") for page in ru_pages)
 
             en_language = re.compile(r"(?m)^\*\*Language:\*\* English \| \[Русский\]\(([^)]+)\)$")
             ru_language = re.compile(r"(?m)^\*\*Язык:\*\* \[English\]\(([^)]+)\) \| Русский$")
             for relative in sorted(en_pages):
                 en_text = (en_root / relative).read_text(encoding="utf-8")
                 ru_text = (ru_root / relative).read_text(encoding="utf-8")
-                self.assertRegex(en_text, r"(?m)^# \S", f"missing H1 in en/{relative}")
-                self.assertRegex(ru_text, r"(?m)^# \S", f"missing H1 in ru/{relative}")
+                assert re.search(r"(?m)^# \S", en_text) is not None, f"missing H1 in en/{relative}"
+                assert re.search(r"(?m)^# \S", ru_text) is not None, f"missing H1 in ru/{relative}"
                 en_match = en_language.search(en_text)
                 ru_match = ru_language.search(ru_text)
-                self.assertIsNotNone(en_match, f"missing language marker in en/{relative}")
-                self.assertIsNotNone(ru_match, f"missing language marker in ru/{relative}")
+                assert en_match is not None, f"missing language marker in en/{relative}"
+                assert ru_match is not None, f"missing language marker in ru/{relative}"
                 assert en_match is not None and ru_match is not None
                 en_target = en_match.group(1)
                 ru_target = ru_match.group(1)
-                self.assertFalse(en_target.startswith(("/", "http://", "https://")))
-                self.assertFalse(ru_target.startswith(("/", "http://", "https://")))
-                self.assertEqual(
-                    ((en_root / relative).parent / en_target).resolve(),
-                    (ru_root / relative).resolve(),
-                    f"bad language link in en/{relative}",
-                )
-                self.assertEqual(
-                    ((ru_root / relative).parent / ru_target).resolve(),
-                    (en_root / relative).resolve(),
-                    f"bad language link in ru/{relative}",
-                )
-                self.assertEqual(
-                    fenced_blocks(en_text),
-                    fenced_blocks(ru_text),
-                    f"fenced blocks differ between locales for {relative}",
+                assert not en_target.startswith(("/", "http://", "https://"))
+                assert not ru_target.startswith(("/", "http://", "https://"))
+                assert ((en_root / relative).parent / en_target).resolve() == (
+                    ru_root / relative
+                ).resolve(), f"bad language link in en/{relative}"
+                assert ((ru_root / relative).parent / ru_target).resolve() == (
+                    en_root / relative
+                ).resolve(), f"bad language link in ru/{relative}"
+                assert fenced_blocks(en_text) == fenced_blocks(ru_text), (
+                    f"fenced blocks differ between locales for {relative}"
                 )
                 for text in (en_text, ru_text):
-                    self.assertNotIn("@@", text)
-                    self.assertEqual(secret_hits(text), [])
+                    assert "@@" not in text
+                    assert secret_hits(text) == []
 
             en_index = (en_root / "index.md").read_text(encoding="utf-8")
             ru_index = (ru_root / "index.md").read_text(encoding="utf-8")
@@ -695,9 +582,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "reference/site-config.md",
                     "explanation/architecture.md",
                 ):
-                    self.assertIn(section_link, links)
-            self.assertIn("README.md", (en_root / "reference/site-config.md").read_text("utf-8"))
-            self.assertIn("README.md", (ru_root / "reference/site-config.md").read_text("utf-8"))
+                    assert section_link in links
+            assert "README.md" in (en_root / "reference/site-config.md").read_text("utf-8")
+            assert "README.md" in (ru_root / "reference/site-config.md").read_text("utf-8")
 
             en_combined = "\n".join(
                 (en_root / relative).read_text(encoding="utf-8") for relative in sorted(en_pages)
@@ -735,17 +622,17 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "Docusaurus",
                 "Electron",
             ):
-                self.assertIn(needle, en_combined, f"EN docs missing {needle!r}")
-                self.assertIn(needle, ru_combined, f"RU docs missing {needle!r}")
+                assert needle in en_combined, f"EN docs missing {needle!r}"
+                assert needle in ru_combined, f"RU docs missing {needle!r}"
             for forbidden in FORBIDDEN_RENDERED:
-                self.assertNotIn(forbidden.lower(), en_combined.lower())
-                self.assertNotIn(forbidden.lower(), ru_combined.lower())
+                assert forbidden.lower() not in en_combined.lower()
+                assert forbidden.lower() not in ru_combined.lower()
 
     def test_vitepress_config_locales_nav_sidebar_search_and_base(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-config-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             config = (project / "docs/.vitepress/config.ts").read_text(encoding="utf-8")
             for needle in (
                 "defineConfig",
@@ -775,7 +662,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "Ничего не найдено по запросу",
                 "Copyright © 2026 Example Organization",
             ):
-                self.assertIn(needle, config, f"config.ts missing {needle!r}")
+                assert needle in config, f"config.ts missing {needle!r}"
             for locale in ("en", "ru"):
                 for link in (
                     f"/{locale}/tutorials/getting-started",
@@ -783,53 +670,54 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     f"/{locale}/reference/site-config",
                     f"/{locale}/explanation/architecture",
                 ):
-                    self.assertIn(link, config)
-            self.assertNotIn("ignoreDeadLinks", config)
-            self.assertNotIn("algolia", config.lower())
-            self.assertNotIn("@@", config)
-            self.assertLess(
-                config.index("process.env.VITEPRESS_BASE"),
-                config.index("process.env.DOCS_BASE"),
+                    assert link in config
+            assert "ignoreDeadLinks" not in config
+            assert "algolia" not in config.lower()
+            assert "@@" not in config
+            assert config.index("process.env.VITEPRESS_BASE") < config.index(
+                "process.env.DOCS_BASE"
             )
 
     def test_vitepress_config_uses_double_quoted_copyright_for_apostrophe_holder(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-holder-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project, holder="O'Reilly")
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             config = (project / "docs/.vitepress/config.ts").read_text(encoding="utf-8")
-            self.assertEqual(config.count('copyright: "Copyright © 2026 O\'Reilly"'), 3)
-            self.assertNotIn("copyright: 'Copyright", config)
-            self.assertNotIn("@@", config)
+            assert config.count('copyright: "Copyright © 2026 O\'Reilly"') == 3
+            assert "copyright: 'Copyright" not in config
+            assert "@@" not in config
 
     def test_pages_caller_is_project_owned_and_guidance_covers_contract(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-pages-ci-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             caller_path = project / ".github/workflows/docs.yml"
-            self.assertTrue(caller_path.is_file())
+            assert caller_path.is_file()
             caller = caller_path.read_text(encoding="utf-8")
             uses = re.findall(r"(?m)^\s*uses:\s*(\S+)", caller)
-            self.assertEqual(uses, ["./.github/workflows/devbase-docs-site.yml"])
-            self.assertTrue(all(not use.startswith("actions/") for use in uses))
-            self.assertTrue(all("@" not in use for use in uses))
-            self.assertIn(ZIZMOR_IGNORE, caller)
-            self.assertNotIn("actions/", caller)
-            self.assertNotIn("workflow_call", caller)
-            self.assertRegex(caller, r"(?ms)^on:\n(?:.*\n)*?  push:\n    branches:\n      - main")
-            self.assertIn("workflow_dispatch:", caller)
+            assert uses == ["./.github/workflows/devbase-docs-site.yml"]
+            assert all(not use.startswith("actions/") for use in uses)
+            assert all("@" not in use for use in uses)
+            assert ZIZMOR_IGNORE in caller
+            assert "actions/" not in caller
+            assert "workflow_call" not in caller
+            assert (
+                re.search(r"(?ms)^on:\n(?:.*\n)*?  push:\n    branches:\n      - main", caller)
+                is not None
+            )
+            assert "workflow_dispatch:" in caller
             top, job = caller.split("jobs:", 1)
-            self.assertRegex(top, r"(?ms)^permissions:\n  contents: read$")
-            self.assertNotIn("pages: write", top)
-            self.assertIn("  docs-site:\n", job)
-            self.assertIn(
+            assert re.search(r"(?ms)^permissions:\n  contents: read$", top) is not None
+            assert "pages: write" not in top
+            assert "  docs-site:\n" in job
+            assert (
                 "    permissions:\n"
                 "      contents: read\n"
                 "      pages: write\n"
-                "      id-token: write\n",
-                job,
-            )
+                "      id-token: write\n"
+            ) in job
 
             readme = (project / "README.md").read_text(encoding="utf-8")
             docs_texts = [
@@ -863,20 +751,20 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "lgpl",
                 "conventional commits 1.0.0",
             ):
-                self.assertIn(needle, lowered, f"Pages guidance missing {needle!r}")
-            self.assertIsNone(re.search(r"\b[0-9a-f]{40}\b", guidance))
-            self.assertNotIn("workflow_call", lowered)
-            self.assertNotIn("actions/checkout@", lowered)
-            self.assertNotIn("actions/configure-pages@", lowered)
+                assert needle in lowered, f"Pages guidance missing {needle!r}"
+            assert re.search(r"\b[0-9a-f]{40}\b", guidance) is None
+            assert "workflow_call" not in lowered
+            assert "actions/checkout@" not in lowered
+            assert "actions/configure-pages@" not in lowered
 
     def test_optional_llms_generator_is_offline_deterministic_and_env_driven(self) -> None:
         node = shutil.which("node")
-        self.assertIsNotNone(node, "node is required to execute scripts/generate-llms.mjs")
+        assert node is not None, "node is required to execute scripts/generate-llms.mjs"
         assert node is not None
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-llms-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             fixture_page = project / "docs/en/tutorials/fixture.md"
             fixture_page.write_text(
                 "# Fixture page\n\n"
@@ -888,33 +776,33 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             script_path = project / "scripts/generate-llms.mjs"
-            self.assertTrue(script_path.is_file())
+            assert script_path.is_file()
             script_text = script_path.read_text(encoding="utf-8")
             imports = re.findall(r"(?m)^import .* from ['\"]([^'\"]+)['\"]", script_text)
-            self.assertEqual(imports, ["node:fs", "node:path", "node:url"])
+            assert imports == ["node:fs", "node:path", "node:url"]
             for forbidden in ("node:http", "node:https", "node:net", "fetch(", "XMLHttpRequest"):
-                self.assertNotIn(forbidden, script_text)
+                assert forbidden not in script_text
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
             gates = (project / ".devbase/gates.toml").read_text(encoding="utf-8")
-            self.assertNotIn("docs:llms", taskfile)
-            self.assertNotIn("docs:llms", gates)
-            self.assertFalse((project / "scripts/audit-licenses.mjs").exists())
+            assert "docs:llms" not in taskfile
+            assert "docs:llms" not in gates
+            assert not (project / "scripts/audit-licenses.mjs").exists()
 
             dist = project / "docs/.vitepress/dist"
             env = offline_env()
             first = run_command([node, "scripts/generate-llms.mjs"], project, env)
-            self.assertEqual(first.returncode, 0, combined(first))
+            assert first.returncode == 0, combined(first)
             index_path = dist / "llms.txt"
             full_path = dist / "llms-full.txt"
-            self.assertTrue(index_path.is_file())
-            self.assertTrue(full_path.is_file())
+            assert index_path.is_file()
+            assert full_path.is_file()
             index_bytes = index_path.read_bytes()
             full_bytes = full_path.read_bytes()
             second = run_command([node, "scripts/generate-llms.mjs"], project, env)
-            self.assertEqual(second.returncode, 0, combined(second))
-            self.assertEqual(index_path.read_bytes(), index_bytes)
-            self.assertEqual(full_path.read_bytes(), full_bytes)
+            assert second.returncode == 0, combined(second)
+            assert index_path.read_bytes() == index_bytes
+            assert full_path.read_bytes() == full_bytes
 
             index_text = index_bytes.decode("utf-8")
             full_text = full_bytes.decode("utf-8")
@@ -931,8 +819,8 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "(https://example.invalid/devbase/ru/)",
                 "(https://example.invalid/devbase/ru/tutorials/getting-started.html)",
             ):
-                self.assertIn(needle, index_text)
-            self.assertNotIn("ignored-code-line", index_text)
+                assert needle in index_text
+            assert "ignored-code-line" not in index_text
             for needle in (
                 "# docs-demo documentation (full text)",
                 "## English",
@@ -945,10 +833,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "Deterministic fixture description for llms.",
                 "echo ignored-code-line",
             ):
-                self.assertIn(needle, full_text)
+                assert needle in full_text
             for text in (index_text, full_text):
-                self.assertNotIn("@@", text)
-                self.assertEqual(secret_hits(text), [])
+                assert "@@" not in text
+                assert secret_hits(text) == []
 
             custom_env = offline_env(
                 {
@@ -958,14 +846,14 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 }
             )
             custom = run_command([node, "scripts/generate-llms.mjs"], project, custom_env)
-            self.assertEqual(custom.returncode, 0, combined(custom))
+            assert custom.returncode == 0, combined(custom)
             custom_index = index_path.read_text(encoding="utf-8")
-            self.assertIn(
-                "(https://docs.example.test/custom/base/en/tutorials/getting-started.html)",
-                custom_index,
+            assert (
+                "(https://docs.example.test/custom/base/en/tutorials/getting-started.html)"
+                in custom_index
             )
-            self.assertIn("(https://docs.example.test/custom/base/ru/)", custom_index)
-            self.assertNotIn("ignored", custom_index)
+            assert "(https://docs.example.test/custom/base/ru/)" in custom_index
+            assert "ignored" not in custom_index
 
             docs_base_env = offline_env(
                 {
@@ -974,109 +862,108 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 }
             )
             docs_base = run_command([node, "scripts/generate-llms.mjs"], project, docs_base_env)
-            self.assertEqual(docs_base.returncode, 0, combined(docs_base))
+            assert docs_base.returncode == 0, combined(docs_base)
             docs_base_index = index_path.read_text(encoding="utf-8")
-            self.assertIn("(https://docs.example.test/repo/en/)", docs_base_index)
-            self.assertIn(
-                "(https://docs.example.test/repo/en/tutorials/getting-started.html)",
-                docs_base_index,
+            assert "(https://docs.example.test/repo/en/)" in docs_base_index
+            assert (
+                "(https://docs.example.test/repo/en/tutorials/getting-started.html)"
+                in docs_base_index
             )
-            self.assertNotIn("custom/base", docs_base_index)
+            assert "custom/base" not in docs_base_index
 
     def test_skeleton_config_gates_taskfile_and_full_gate(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-skeleton-") as tmp:
             project = Path(tmp) / "project"
             proc = render_docs_site(project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             config = tomllib.loads((project / ".devbase/config.toml").read_text("utf-8"))
-            self.assertEqual(
-                config["devbase"],
+            assert config["devbase"] == (
                 {
                     "profiles": ["core", "docs", "ci"],
                     "components": [],
                     "exclude_components": [],
                     "extensions": [],
-                },
+                }
             )
-            self.assertEqual(
-                config["license"],
+            assert config["license"] == (
                 {
                     "copyright_holder": "Example Organization",
                     "copyright_year": "2026",
-                },
+                }
             )
-            self.assertNotIn("spdx", config["license"])
-            self.assertEqual(config["overrides"]["exclude"], [])
-            self.assertEqual(config["overrides"]["excluded_tools"], [])
-            self.assertEqual(
-                config["overrides"]["paths"],
-                {"markdownlint": [], "mdformat": [], "ryl": [], "tombi": []},
-            )
+            assert "spdx" not in config["license"]
+            assert config["overrides"]["exclude"] == []
+            assert config["overrides"]["excluded_tools"] == []
+            assert config["overrides"]["paths"] == {
+                "markdownlint": [],
+                "mdformat": [],
+                "ryl": [],
+                "tombi": [],
+            }
 
             gates = tomllib.loads((project / ".devbase/gates.toml").read_text("utf-8"))
-            self.assertEqual(gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
+            assert gates["profile_checks"] == EXPECTED_PROFILE_CHECKS
             for key in ("required", "fast", "pre-push", "full"):
-                self.assertIsInstance(gates[key], list)
-                self.assertEqual(len(gates[key]), len(set(gates[key])), f"duplicate in {key}")
-            self.assertEqual(set(gates["required"]), EXPECTED_REQUIRED)
-            self.assertEqual(set(gates["fast"]), EXPECTED_FAST)
-            self.assertEqual(
-                set(gates["pre-push"]),
-                {*EXPECTED_FAST, "test", "dev:check-core-license-policy"},
-            )
-            self.assertEqual(set(gates["full"]), EXPECTED_REQUIRED)
-            self.assertNotIn("test", gates["fast"])
-            self.assertNotIn("dev:check-core-license-policy", gates["fast"])
+                assert isinstance(gates[key], list)
+                assert len(gates[key]) == len(set(gates[key])), f"duplicate in {key}"
+            assert set(gates["required"]) == EXPECTED_REQUIRED
+            assert set(gates["fast"]) == EXPECTED_FAST
+            assert set(gates["pre-push"]) == {
+                *EXPECTED_FAST,
+                "test",
+                "dev:check-core-license-policy",
+            }
+            assert set(gates["full"]) == EXPECTED_REQUIRED
+            assert "test" not in gates["fast"]
+            assert "dev:check-core-license-policy" not in gates["fast"]
             for mapped in EXPECTED_PROFILE_CHECKS.values():
-                self.assertIn(mapped, gates["full"])
-            self.assertIn("test", gates["full"])
-            self.assertIn("dev:check-core-license-policy", gates["pre-push"])
-            self.assertNotIn("core.secrets", gates["profile_checks"])
-            self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
+                assert mapped in gates["full"]
+            assert "test" in gates["full"]
+            assert "dev:check-core-license-policy" in gates["pre-push"]
+            assert "core.secrets" not in gates["profile_checks"]
+            assert "core.vulnerabilities" not in gates["profile_checks"]
             gates_text = (project / ".devbase/gates.toml").read_text(encoding="utf-8")
             for forbidden in FORBIDDEN_RENDERED:
-                self.assertNotIn(forbidden.lower(), gates_text.lower())
+                assert forbidden.lower() not in gates_text.lower()
 
             taskfile = (project / "taskfile.yml").read_text(encoding="utf-8")
-            self.assertIn(
-                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'",
-                taskfile,
+            assert (
+                "taskfile: '{{.DEVBASE_TASKFILE | default \"https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main\"}}'"
+                in taskfile
             )
-            self.assertIn("flatten: true", taskfile)
-            self.assertNotIn(".devbase/taskfile.yml", taskfile)
-            self.assertNotIn("docs:llms", taskfile)
-            self.assertNotIn("core.secrets", taskfile.lower())
-            self.assertNotIn("core.vulnerabilities", taskfile.lower())
-            self.assertIn("task: dev:setup", task_block(taskfile, "hooks"))
-            self.assertIn("npm run docs:build", task_block(taskfile, "test"))
-            self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn(
-                "prek validate-config .pre-commit-config.yaml",
-                task_block(taskfile, "prek-validate"),
+            assert "flatten: true" in taskfile
+            assert ".devbase/taskfile.yml" not in taskfile
+            assert "docs:llms" not in taskfile
+            assert "core.secrets" not in taskfile.lower()
+            assert "core.vulnerabilities" not in taskfile.lower()
+            assert "task: dev:setup" in task_block(taskfile, "hooks")
+            assert "npm run docs:build" in task_block(taskfile, "test")
+            assert "task --offline dev:check" in task_block(taskfile, "devbase-check")
+            assert "prek validate-config .pre-commit-config.yaml" in task_block(
+                taskfile, "prek-validate"
             )
-            self.assertEqual(task_calls(task_block(taskfile, "fast")), EXPECTED_FAST)
-            self.assertEqual(
-                task_calls(task_block(taskfile, "pre-push")),
-                {"fast", "test", "dev:check-core-license-policy"},
-            )
-            self.assertEqual(
-                task_calls(task_block(taskfile, "full")),
-                {"fast", "test", "dev:check-core-license-policy"},
-            )
-            self.assertLessEqual(set(gates["full"]), expand_tasks(taskfile, "full"))
-            self.assertTrue(
-                {
-                    "hooks",
-                    "test",
-                    "devbase-check",
-                    "prek-validate",
-                    "fast",
-                    "pre-push",
-                    "full",
-                }
-                <= set(re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", taskfile))
-            )
+            assert task_calls(task_block(taskfile, "fast")) == EXPECTED_FAST
+            assert task_calls(task_block(taskfile, "pre-push")) == {
+                "fast",
+                "test",
+                "dev:check-core-license-policy",
+            }
+            assert task_calls(task_block(taskfile, "full")) == {
+                "fast",
+                "test",
+                "dev:check-core-license-policy",
+            }
+            assert set(gates["full"]) <= expand_tasks(taskfile, "full")
+            assert {
+                "hooks",
+                "test",
+                "devbase-check",
+                "prek-validate",
+                "fast",
+                "pre-push",
+                "full",
+            } <= set(re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", taskfile))
 
     def test_documented_fresh_render_flow_runs_setup_then_checks(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-quickstart-") as tmp:
@@ -1086,19 +973,19 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             source = make_fixture_source(root)
             project = root / "project"
             proc = render_docs_site(project, devbase_source=str(source))
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
             readme = (project / "README.md").read_text(encoding="utf-8")
             setup = readme.split("## Setup", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
             setup_lines = [line.strip() for line in setup.splitlines() if line.strip()]
-            self.assertEqual(setup_lines[0], "task dev:setup -- --target-commit <full-sha>")
-            self.assertEqual(setup_lines[1], "task dev:check")
-            self.assertNotIn("task dev:sync", setup_lines)
-            self.assertIn("npm ci", setup_lines)
-            self.assertIn("https://github.com/kisev/devbase.git", readme)
-            self.assertIn("runs the DevBase drift check", readme)
-            self.assertNotIn("DEVBASE_SOURCE", readme)
-            self.assertNotIn("task fast runs sync", readme.lower())
+            assert setup_lines[0] == "task dev:setup -- --target-commit <full-sha>"
+            assert setup_lines[1] == "task dev:check"
+            assert "task dev:sync" not in setup_lines
+            assert "npm ci" in setup_lines
+            assert "https://github.com/kisev/devbase.git" in readme
+            assert "runs the DevBase drift check" in readme
+            assert "DEVBASE_SOURCE" not in readme
+            assert "task fast runs sync" not in readme.lower()
 
             gate_checks = (
                 readme.split("## Gate checks", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
@@ -1111,11 +998,11 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 "task pre-push",
                 "task full",
             ):
-                self.assertIn(expected_task, gate_lines)
+                assert expected_task in gate_lines
 
             before_sync = set(snapshot_tree(project))
-            self.assertIn(".github/workflows/docs.yml", before_sync)
-            self.assertNotIn(".github/workflows/devbase-docs-site.yml", before_sync)
+            assert ".github/workflows/docs.yml" in before_sync
+            assert ".github/workflows/devbase-docs-site.yml" not in before_sync
             git(project, "init", "-q")
             source_commit = git(source, "rev-parse", "HEAD")
             env.pop("CI", None)
@@ -1127,11 +1014,11 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(setup.returncode, 0, combined(setup))
+            assert setup.returncode == 0, combined(setup)
             hook = project / ".git/hooks/pre-commit"
-            self.assertTrue(os.access(hook, os.X_OK))
-            self.assertIn("prek", hook.read_text())
-            self.assertTrue((project / ".pre-commit-config.yaml").is_file())
+            assert os.access(hook, os.X_OK)
+            assert "prek" in hook.read_text()
+            assert (project / ".pre-commit-config.yaml").is_file()
             for relative in (
                 ".devbase/manifest.json",
                 ".github/workflows/devbase-fast.yml",
@@ -1140,16 +1027,17 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 ".github/workflows/devbase-docs-site.yml",
                 ".github/actions/devbase-setup/action.yml",
             ):
-                self.assertTrue((project / relative).is_file(), f"missing {relative}")
+                assert (project / relative).is_file(), f"missing {relative}"
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"config.toml", "gates.toml", "manifest.json"},
-            )
-            self.assertEqual(manifest["profiles"], ["core", "docs", "ci"])
-            self.assertNotIn(".github/workflows/docs.yml", manifest["files"])
+            assert manifest["schema_version"] == 3
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "config.toml",
+                "gates.toml",
+                "manifest.json",
+            }
+            assert manifest["profiles"] == ["core", "docs", "ci"]
+            assert ".github/workflows/docs.yml" not in manifest["files"]
 
             check = run_command(
                 [
@@ -1166,8 +1054,8 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(check.returncode, 0, combined(check))
-            self.assertIn("OK", check.stdout.splitlines())
+            assert check.returncode == 0, combined(check)
+            assert "OK" in check.stdout.splitlines()
             gates = run_command(
                 [
                     sys.executable,
@@ -1183,8 +1071,8 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(gates.returncode, 0, combined(gates))
-            self.assertEqual(gates.stdout.strip(), "ok")
+            assert gates.returncode == 0, combined(gates)
+            assert gates.stdout.strip() == "ok"
 
     def test_rendered_fixture_syncs_checks_and_validates_gates(self) -> None:
         with tempfile.TemporaryDirectory(prefix="devbase-docs-site-sync-") as tmp:
@@ -1194,7 +1082,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             source = make_fixture_source(root)
             project = root / "project"
             proc = render_docs_site(project, devbase_source=str(source))
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
             caller_path = project / ".github/workflows/docs.yml"
             original_caller = caller_path.read_bytes()
 
@@ -1213,19 +1101,19 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(sync.returncode, 0, combined(sync))
+            assert sync.returncode == 0, combined(sync)
             manifest_path = project / ".devbase/manifest.json"
-            self.assertTrue(manifest_path.is_file())
+            assert manifest_path.is_file()
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"config.toml", "gates.toml", "manifest.json"},
-            )
-            self.assertEqual(manifest["profiles"], ["core", "docs", "ci"])
-            self.assertEqual(
-                set(manifest["components"]),
+            assert manifest["schema_version"] == 3
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "config.toml",
+                "gates.toml",
+                "manifest.json",
+            }
+            assert manifest["profiles"] == ["core", "docs", "ci"]
+            assert set(manifest["components"]) == (
                 {
                     "core.sync",
                     "core.taskfile",
@@ -1240,20 +1128,20 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "ci.actionlint",
                     "ci.zizmor",
                     "ci.github",
-                },
+                }
             )
             managed = set(manifest["files"])
-            self.assertIn(".github/workflows/devbase-docs-site.yml", managed)
-            self.assertIn(".github/workflows/devbase-fast.yml", managed)
-            self.assertNotIn(".devbase/devbase.py", managed)
-            self.assertIn("LICENSE", managed)
-            self.assertNotIn(".github/workflows/docs.yml", managed)
-            self.assertEqual(caller_path.read_bytes(), original_caller)
+            assert ".github/workflows/devbase-docs-site.yml" in managed
+            assert ".github/workflows/devbase-fast.yml" in managed
+            assert ".devbase/devbase.py" not in managed
+            assert "LICENSE" in managed
+            assert ".github/workflows/docs.yml" not in managed
+            assert caller_path.read_bytes() == original_caller
             managed_workflow = (project / ".github/workflows/devbase-docs-site.yml").read_text(
                 encoding="utf-8"
             )
-            self.assertIn("# Managed by DevBase (profile: ci).", managed_workflow)
-            self.assertTrue((project / ".github/actions/devbase-setup/action.yml").is_file())
+            assert "# Managed by DevBase (profile: ci)." in managed_workflow
+            assert (project / ".github/actions/devbase-setup/action.yml").is_file()
 
             edited_caller = original_caller + b"# project-owned caller edit\n"
             caller_path.write_bytes(edited_caller)
@@ -1272,9 +1160,9 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(second_sync.returncode, 0, combined(second_sync))
-            self.assertIn("No changes", second_sync.stdout)
-            self.assertEqual(caller_path.read_bytes(), edited_caller)
+            assert second_sync.returncode == 0, combined(second_sync)
+            assert "No changes" in second_sync.stdout
+            assert caller_path.read_bytes() == edited_caller
 
             check = run_command(
                 [
@@ -1291,8 +1179,8 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(check.returncode, 0, combined(check))
-            self.assertIn("OK", check.stdout.splitlines())
+            assert check.returncode == 0, combined(check)
+            assert "OK" in check.stdout.splitlines()
             gates = run_command(
                 [
                     sys.executable,
@@ -1308,9 +1196,5 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 project,
                 env,
             )
-            self.assertEqual(gates.returncode, 0, combined(gates))
-            self.assertEqual(gates.stdout.strip(), "ok")
-
-
-if __name__ == "__main__":
-    unittest.main()
+            assert gates.returncode == 0, combined(gates)
+            assert gates.stdout.strip() == "ok"

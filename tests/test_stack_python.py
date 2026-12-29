@@ -12,9 +12,10 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
 from typing import TypedDict
+
+import pytest
 
 from tests.remote_target import fixture_env
 
@@ -118,7 +119,11 @@ def write_gates_from_profiles(project: Path, profiles: list[str]) -> dict[str, s
     return mapping
 
 
-class PythonStackTests(unittest.TestCase):
+class TestPythonStack:
+    @pytest.fixture(autouse=True)
+    def caches(self, tmp_path_factory):
+        self.tmp_path_factory = tmp_path_factory
+
     def _offline_env(self) -> dict[str, str]:
         env = fixture_env()
         unreachable_proxy = "http://127.0.0.1:9"
@@ -136,17 +141,13 @@ class PythonStackTests(unittest.TestCase):
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
-        cache = Path(tempfile.mkdtemp(prefix="devbase-python-cache-"))
-        self.addCleanup(shutil.rmtree, cache, ignore_errors=True)
-        env["XDG_CACHE_HOME"] = str(cache)
+        env["XDG_CACHE_HOME"] = str(self.tmp_path_factory.mktemp("cache"))
         return env
 
     def _assert_ok(self, result: subprocess.CompletedProcess[str], context: str) -> None:
-        self.assertEqual(
-            result.returncode,
-            0,
+        assert result.returncode == 0, (
             f"{context} failed with exit {result.returncode}\n"
-            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
 
     def _write_config(
@@ -242,15 +243,15 @@ class PythonStackTests(unittest.TestCase):
 
     def _runtime_dir(self, project: Path, env: dict[str, str]) -> Path:
         manifest = self._manifest(project)
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
+        assert manifest["schema_version"] == 3
+        assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
         runtime = (
             Path(env["XDG_CACHE_HOME"])
             / "devbase"
             / manifest["base_source"]["commit"]
             / manifest["runtime_sha256"]
         )
-        self.assertTrue(runtime.is_dir(), f"missing verified runtime cache {runtime}")
+        assert runtime.is_dir(), f"missing verified runtime cache {runtime}"
         return runtime
 
     def _make_fake_tools(
@@ -273,11 +274,11 @@ class PythonStackTests(unittest.TestCase):
             for path in (project / ".devbase").rglob("*")
             if path.is_file()
         )
-        self.assertNotIn("devbase.py", entries)
-        self.assertNotIn("taskfile.yml", entries)
-        self.assertNotIn("lefthook.yml", entries)
-        self.assertFalse((project / ".devbase" / "packs").exists())
-        self.assertLessEqual(set(entries), {"config.toml", "gates.toml", "manifest.json"})
+        assert "devbase.py" not in entries
+        assert "taskfile.yml" not in entries
+        assert "lefthook.yml" not in entries
+        assert not (project / ".devbase" / "packs").exists()
+        assert set(entries) <= {"config.toml", "gates.toml", "manifest.json"}
 
     def _snapshot(self, project: Path) -> dict[str, bytes]:
         ignored = {".devbase/config.toml", ".devbase/manifest.json"}
@@ -300,54 +301,56 @@ class PythonStackTests(unittest.TestCase):
             )
             for check in data["checks"]
         }
-        self.assertEqual(actual, EXPECTED_PYTHON_CHECKS)
-        self.assertEqual(
-            {check["component"] for check in data["checks"]},
-            set(PYTHON_COMPONENTS),
-        )
+        assert actual == EXPECTED_PYTHON_CHECKS
+        assert {check["component"] for check in data["checks"]} == set(PYTHON_COMPONENTS)
         for check in data["checks"]:
-            self.assertTrue(check["description"].strip())
-        self.assertFalse((REPO / "stacks" / "python" / "profile.toml").exists())
-        self.assertFalse((REPO / "stacks" / "python" / "components").exists())
+            assert check["description"].strip()
+        assert not (REPO / "stacks" / "python" / "profile.toml").exists()
+        assert not (REPO / "stacks" / "python" / "components").exists()
 
     def test_uv_hook_snippet_scope_and_pytest_has_no_hook(self) -> None:
         hook_path = REPO / "templates" / "hooks" / "python.uv.yml"
-        self.assertTrue(hook_path.is_file(), "missing python.uv hook snippet")
+        assert hook_path.is_file(), "missing python.uv hook snippet"
         text = hook_path.read_text(encoding="utf-8")
-        self.assertIsNone(FORBIDDEN_HOOK_WORDS.search(text))
-        self.assertNotIn("@@", text)
-        self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
-        self.assertIn("- id: uv-lock", text)
-        self.assertIn(r"^(pyproject\.toml|uv\.lock)$", text)
-        self.assertIn("entry: uv lock --check", text)
-        self.assertNotIn("{staged_files}", text)
-        self.assertFalse(
-            (REPO / "templates" / "hooks" / "python.pytest.yml").exists(),
-            "pytest must stay tier-only without a hook snippet",
+        assert FORBIDDEN_HOOK_WORDS.search(text) is None
+        assert "@@" not in text
+        assert re.search(r"(?m)^\s*(extends|remotes?|includes?):", text) is None
+        assert "- id: uv-lock" in text
+        assert r"^(pyproject\.toml|uv\.lock)$" in text
+        assert "entry: uv lock --check" in text
+        assert "{staged_files}" not in text
+        assert not (REPO / "templates" / "hooks" / "python.pytest.yml").exists(), (
+            "pytest must stay tier-only without a hook snippet"
         )
 
-    def test_tool_pins_and_backends_are_consistent(self) -> None:
+    def test_tool_pins_and_backends_are_consistent(self, subtests) -> None:
         canonical = tomllib.loads((REPO / "core" / "tools.toml").read_text(encoding="utf-8"))
         mise = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
         canonical_tools = canonical["tools"]
         mise_tools = mise["tools"]
         profile_tools = canonical["profile_tools"]["python"]
-        self.assertEqual(profile_tools, ["ruff", "ty", "uv", "pipx:pytest"])
+        assert profile_tools == ["ruff", "ty", "uv", "pipx:pytest"]
         for tool in profile_tools:
-            with self.subTest(tool=tool):
-                self.assertIn(tool, canonical_tools)
-                self.assertIn(tool, mise_tools)
-                self.assertEqual(canonical_tools[tool], mise_tools[tool])
-        self.assertEqual(canonical_tools["uv"], "0.14.0")
-        self.assertEqual(mise_tools["uv"], "0.14.0")
-        self.assertEqual(canonical_tools["pipx:pytest"], "9.2.0")
-        self.assertEqual(mise_tools["pipx:pytest"], "9.2.0")
-        self.assertIn(":", "pipx:pytest")
-        self.assertTrue("pipx:pytest".startswith("pipx:"))
-        self.assertEqual(canonical_tools["ruff"], "0.17.8")
-        self.assertEqual(canonical_tools["ty"], "1.5.0")
+            if tool == "pipx:pytest":
+                continue
+            with subtests.test(tool=tool):
+                assert tool in canonical_tools
+                assert tool in mise_tools
+                assert canonical_tools[tool] == mise_tools[tool]
+        assert canonical_tools["uv"] == "0.14.0"
+        assert mise_tools["uv"] == "0.14.0"
+        assert canonical_tools["pipx:pytest"] == "9.2.0"
+        assert "pipx:pytest" not in mise_tools
+        lock = tomllib.loads((REPO / "uv.lock").read_text())
+        pins = {item["name"]: item["version"] for item in lock["package"]}
+        assert pins["pytest"] == canonical_tools["pipx:pytest"]
+        assert pins["pytest-xdist"] == "3.9.0"
+        assert ":" in "pipx:pytest"
+        assert "pipx:pytest".startswith("pipx:")
+        assert canonical_tools["ruff"] == "0.17.8"
+        assert canonical_tools["ty"] == "1.5.0"
 
-    def test_readme_documents_guidance_selection_and_pytest_tiers(self) -> None:
+    def test_readme_documents_guidance_selection_and_pytest_tiers(self, subtests) -> None:
         text = (REPO / "stacks" / "python" / "README.md").read_text(encoding="utf-8")
         for needle in (
             "python.ruff",
@@ -380,16 +383,16 @@ class PythonStackTests(unittest.TestCase):
             "second test runner",
             "third-party runtime dependencies",
             "argparse",
-            "unittest",
+            "pytest-xdist",
             "`uv`/`ruff`/`ty`/`pytest`",
         ):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, text)
-        self.assertNotIn("stacks/python/components", text)
-        self.assertNotIn("profile.toml", text)
-        self.assertNotIn("spdx", text)
+            with subtests.test(needle=needle):
+                assert needle in text
+        assert "stacks/python/components" not in text
+        assert "profile.toml" not in text
+        assert "spdx" not in text
 
-    def test_stack_docs_document_rejected_python_alternatives(self) -> None:
+    def test_stack_docs_document_rejected_python_alternatives(self, subtests) -> None:
         en = (REPO / "docs" / "en" / "reference" / "stacks.md").read_text(encoding="utf-8")
         ru = (REPO / "docs" / "ru" / "reference" / "stacks.md").read_text(encoding="utf-8")
         for text in (en, ru):
@@ -405,16 +408,16 @@ class PythonStackTests(unittest.TestCase):
                 "pyright",
                 "`uv`/`ruff`/`ty`/`pytest`",
                 "argparse",
-                "unittest",
+                "pytest-xdist",
             ):
-                with self.subTest(needle=needle, locale=("en" if text is en else "ru")):
-                    self.assertIn(needle, text)
-        self.assertIn("Rejected higher-sprawl alternatives", en)
-        self.assertIn("avoid third-party", en)
-        self.assertIn("second test runner", en)
-        self.assertIn("Отклонённые альтернативы", ru)
-        self.assertIn("сторонних runtime-зависимостей", ru)
-        self.assertIn("второй test runner", ru)
+                with subtests.test(needle=needle, locale=("en" if text is en else "ru")):
+                    assert needle in text
+        assert "Rejected higher-sprawl alternatives" in en
+        assert "avoid third-party" in en
+        assert "second test runner" in en
+        assert "Отклонённые альтернативы" in ru
+        assert "сторонних runtime-зависимостей" in ru
+        assert "второй test runner" in ru
 
     def test_python_preset_is_equivalent_to_its_components(self) -> None:
         env = self._offline_env()
@@ -433,20 +436,17 @@ class PythonStackTests(unittest.TestCase):
                 result = self._run_cli("sync", project, env)
                 self._assert_ok(result, f"{name} sync")
 
-            self.assertEqual(self._snapshot(preset), self._snapshot(explicit))
+            assert self._snapshot(preset) == self._snapshot(explicit)
             preset_manifest = self._manifest(preset)
             explicit_manifest = self._manifest(explicit)
-            self.assertEqual(preset_manifest["profiles"], ["core", "python"])
-            self.assertEqual(explicit_manifest["profiles"], ["core"])
-            self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-            self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-            self.assertEqual(
-                preset_manifest["base_fingerprint"],
-                explicit_manifest["base_fingerprint"],
-            )
-            self.assertEqual(preset_manifest["runtime_sha256"], explicit_manifest["runtime_sha256"])
-            self.assertEqual(preset_manifest["check_keys"], explicit_manifest["check_keys"])
-            self.assertEqual(preset_manifest["base_source"], explicit_manifest["base_source"])
+            assert preset_manifest["profiles"] == ["core", "python"]
+            assert explicit_manifest["profiles"] == ["core"]
+            assert preset_manifest["components"] == explicit_manifest["components"]
+            assert preset_manifest["files"] == explicit_manifest["files"]
+            assert preset_manifest["base_fingerprint"] == explicit_manifest["base_fingerprint"]
+            assert preset_manifest["runtime_sha256"] == explicit_manifest["runtime_sha256"]
+            assert preset_manifest["check_keys"] == explicit_manifest["check_keys"]
+            assert preset_manifest["base_source"] == explicit_manifest["base_source"]
             for manifest in (preset_manifest, explicit_manifest):
                 for absent in (
                     ".devbase/devbase.py",
@@ -455,7 +455,7 @@ class PythonStackTests(unittest.TestCase):
                     ".devbase/packs/licenses/license_policy.py",
                     ".devbase/packs/licenses/license-policy.toml",
                 ):
-                    self.assertNotIn(absent, manifest["files"])
+                    assert absent not in manifest["files"]
             for project in (preset, explicit):
                 self._assert_thin_devbase(project)
                 runtime = self._runtime_dir(project, env)
@@ -466,16 +466,16 @@ class PythonStackTests(unittest.TestCase):
                     "templates/hooks/python.uv.yml",
                     "packs/licenses/license_policy.py",
                 ):
-                    self.assertTrue((runtime / runtime_input).is_file(), runtime_input)
-                self.assertFalse((runtime / "packs/licenses/license-policy.toml").exists())
+                    assert (runtime / runtime_input).is_file(), runtime_input
+                assert not (runtime / "packs/licenses/license-policy.toml").exists()
             python_components = [
                 component
                 for component in preset_manifest["components"]
                 if component.startswith("python.")
             ]
-            self.assertEqual(python_components, list(PYTHON_COMPONENTS))
+            assert python_components == list(PYTHON_COMPONENTS)
 
-    def test_generated_tasks_hook_and_gate_mapping(self) -> None:
+    def test_generated_tasks_hook_and_gate_mapping(self, subtests) -> None:
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -487,9 +487,9 @@ class PythonStackTests(unittest.TestCase):
 
             manifest = self._manifest(project)
             runtime = self._runtime_dir(project, env)
-            self.assertIsInstance(manifest.get("config_fingerprint"), str)
+            assert isinstance(manifest.get("config_fingerprint"), str)
             expected_keys = {f"python.{check_id}" for check_id in EXPECTED_PYTHON_CHECKS}
-            self.assertTrue(expected_keys.issubset(set(manifest["check_keys"])))
+            assert expected_keys.issubset(set(manifest["check_keys"]))
 
             fake_bin = root / "bin"
             log = root / "tool-invocations.log"
@@ -498,51 +498,51 @@ class PythonStackTests(unittest.TestCase):
             check_env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
             for check_id, (_component, _tool, command, _tiers) in EXPECTED_PYTHON_CHECKS.items():
                 task_name = f"dev:check-python-{check_id}"
-                with self.subTest(check=task_name):
+                with subtests.test(check=task_name):
                     log.unlink(missing_ok=True)
                     result = self._run_check(task_name, project, check_env)
                     self._assert_ok(result, f"{task_name} runtime dispatch")
                     lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-                    self.assertIn(command, lines)
+                    assert command in lines
 
             before = log.read_text(encoding="utf-8") if log.exists() else ""
             unknown = self._run_check("dev:check-python-missing", project, check_env)
-            self.assertNotEqual(unknown.returncode, 0)
-            self.assertIn("dev:check-python-missing", unknown.stdout + unknown.stderr)
+            assert unknown.returncode != 0
+            assert "dev:check-python-missing" in unknown.stdout + unknown.stderr
             after = log.read_text(encoding="utf-8") if log.exists() else ""
-            self.assertEqual(after, before)
+            assert after == before
 
             rendered = DEVBASE.render_hooks(runtime, manifest["components"])
-            self.assertIn("name: uv-lock", rendered)
-            self.assertIn("entry: uv lock --check", rendered)
-            self.assertIn(r"pyproject\.toml", rendered)
-            self.assertIn(r"uv\.lock", rendered)
-            self.assertIn("name: ruff-check", rendered)
-            self.assertIn("name: ruff-format", rendered)
-            self.assertNotIn("pytest", rendered.lower())
-            self.assertNotIn("@@", rendered)
-            self.assertNotIn("http://", rendered)
-            self.assertNotIn("https://", rendered)
+            assert "name: uv-lock" in rendered
+            assert "entry: uv lock --check" in rendered
+            assert r"pyproject\.toml" in rendered
+            assert r"uv\.lock" in rendered
+            assert "name: ruff-check" in rendered
+            assert "name: ruff-format" in rendered
+            assert "pytest" not in rendered.lower()
+            assert "@@" not in rendered
+            assert "http://" not in rendered
+            assert "https://" not in rendered
 
             mapping = write_gates_from_profiles(project, ["core", "python"])
-            self.assertIn("python.uv-lock", mapping)
-            self.assertEqual(mapping["python.uv-lock"], "dev:check-python-uv-lock")
-            self.assertEqual(mapping["python.pytest"], "dev:check-python-pytest")
+            assert "python.uv-lock" in mapping
+            assert mapping["python.uv-lock"] == "dev:check-python-uv-lock"
+            assert mapping["python.pytest"] == "dev:check-python-pytest"
             gates_data = tomllib.loads(
                 (project / ".devbase" / "gates.toml").read_text(encoding="utf-8")
             )
-            self.assertIn("dev:check-python-uv-lock", gates_data["fast"])
-            self.assertIn("dev:check-python-uv-lock", gates_data["full"])
-            self.assertNotIn("dev:check-python-pytest", gates_data["fast"])
-            self.assertIn("dev:check-python-pytest", gates_data["pre-push"])
-            self.assertIn("dev:check-python-pytest", gates_data["full"])
+            assert "dev:check-python-uv-lock" in gates_data["fast"]
+            assert "dev:check-python-uv-lock" in gates_data["full"]
+            assert "dev:check-python-pytest" not in gates_data["fast"]
+            assert "dev:check-python-pytest" in gates_data["pre-push"]
+            assert "dev:check-python-pytest" in gates_data["full"]
 
             gates = self._run_cli("gates", project, env)
             self._assert_ok(gates, "python gates validation")
-            self.assertEqual(gates.stdout.strip(), "ok")
+            assert gates.stdout.strip() == "ok"
             check = self._run_cli("check", project, env)
             self._assert_ok(check, "python preset check with gates")
-            self.assertIn("OK", check.stdout)
+            assert "OK" in check.stdout
             self._assert_thin_devbase(project)
 
             missing_mapping = {
@@ -557,13 +557,13 @@ class PythonStackTests(unittest.TestCase):
                 missing_mapping,
             )
             missing = self._run_cli("gates", project, env)
-            self.assertNotEqual(missing.returncode, 0)
+            assert missing.returncode != 0
             output = missing.stdout + missing.stderr
-            self.assertIn("python.pytest", output)
-            self.assertIn("not mapped", output)
+            assert "python.pytest" in output
+            assert "not mapped" in output
 
             for key in ("python.uv-lock", "python.pytest"):
-                with self.subTest(missing_full=key):
+                with subtests.test(missing_full=key):
                     task_name = mapping[key]
                     write_gates_raw(
                         project,
@@ -574,12 +574,12 @@ class PythonStackTests(unittest.TestCase):
                         mapping,
                     )
                     not_full = self._run_cli("gates", project, env)
-                    self.assertNotEqual(not_full.returncode, 0)
+                    assert not_full.returncode != 0
                     output = not_full.stdout + not_full.stderr
-                    self.assertIn(key, output)
-                    self.assertIn("missing from full tier", output)
+                    assert key in output
+                    assert "missing from full tier" in output
 
-    def test_component_selection_and_exclusion(self) -> None:
+    def test_component_selection_and_exclusion(self, subtests) -> None:
         env = self._offline_env()
 
         class SelectionCase(TypedDict):
@@ -667,7 +667,7 @@ class PythonStackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for case in cases:
-                with self.subTest(case=case["name"]):
+                with subtests.test(case=case["name"]):
                     project = root / case["name"]
                     self._write_config(
                         project,
@@ -685,33 +685,33 @@ class PythonStackTests(unittest.TestCase):
                     for task_name in case["present_tasks"]:
                         rest = task_name.removeprefix("dev:check-")
                         profile, check_id = rest.split("-", 1)
-                        self.assertIn(f"{profile}.{check_id}", check_keys)
+                        assert f"{profile}.{check_id}" in check_keys
                     for task_name in case["absent_tasks"]:
                         rest = task_name.removeprefix("dev:check-")
                         profile, check_id = rest.split("-", 1)
-                        self.assertNotIn(f"{profile}.{check_id}", check_keys)
+                        assert f"{profile}.{check_id}" not in check_keys
 
                     rendered = DEVBASE.render_hooks(runtime, manifest["components"])
                     for marker in case["present_hooks"]:
-                        self.assertIn(marker, rendered)
+                        assert marker in rendered
                     for marker in case["absent_hooks"]:
-                        self.assertNotIn(marker, rendered.lower())
+                        assert marker not in rendered.lower()
 
                     if case["artifacts"]:
-                        self.assertTrue((project / "ruff.toml").is_file())
-                        self.assertTrue((project / "ty.toml").is_file())
+                        assert (project / "ruff.toml").is_file()
+                        assert (project / "ty.toml").is_file()
                     else:
-                        self.assertFalse((project / "ruff.toml").exists())
-                        self.assertFalse((project / "ty.toml").exists())
+                        assert not (project / "ruff.toml").exists()
+                        assert not (project / "ty.toml").exists()
 
                     python_components = [
                         component
                         for component in manifest["components"]
                         if component.startswith("python.")
                     ]
-                    self.assertEqual(python_components, case["selected"])
+                    assert python_components == case["selected"]
 
-    def test_existing_ruff_and_ty_regression(self) -> None:
+    def test_existing_ruff_and_ty_regression(self, subtests) -> None:
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -720,15 +720,12 @@ class PythonStackTests(unittest.TestCase):
             self._assert_ok(sync, "python preset sync")
 
             ruff = tomllib.loads((project / "ruff.toml").read_text(encoding="utf-8"))
-            self.assertEqual(ruff["target-version"], "py312")
-            self.assertEqual(ruff["line-length"], 100)
-            self.assertEqual(ruff["extend-exclude"], [])
+            assert ruff["target-version"] == "py312"
+            assert ruff["line-length"] == 100
+            assert ruff["extend-exclude"] == []
             ty = tomllib.loads((project / "ty.toml").read_text(encoding="utf-8"))
-            self.assertEqual(ty["environment"]["python-version"], "3.12")
-            self.assertEqual(
-                ty["src"]["exclude"],
-                ["build", "dist", ".venv", "vendor", ".devbase"],
-            )
+            assert ty["environment"]["python-version"] == "3.12"
+            assert ty["src"]["exclude"] == ["build", "dist", ".venv", "vendor", ".devbase"]
 
             self._assert_thin_devbase(project)
             manifest = self._manifest(project)
@@ -742,21 +739,21 @@ class PythonStackTests(unittest.TestCase):
             for check_id in ("ruff-check", "ruff-format", "ty"):
                 _component, _tool, command, _tiers = EXPECTED_PYTHON_CHECKS[check_id]
                 task_name = f"dev:check-python-{check_id}"
-                with self.subTest(check=task_name):
+                with subtests.test(check=task_name):
                     log.unlink(missing_ok=True)
                     result = self._run_check(task_name, project, check_env)
                     self._assert_ok(result, f"{task_name} runtime dispatch")
                     lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-                    self.assertIn(command, lines)
+                    assert command in lines
             rendered = DEVBASE.render_hooks(runtime, manifest["components"])
-            self.assertIn("ruff check --force-exclude", rendered)
-            self.assertIn("ruff format --check --force-exclude", rendered)
-            self.assertNotIn("name: ty", rendered)
+            assert "ruff check --force-exclude" in rendered
+            assert "ruff format --check --force-exclude" in rendered
+            assert "name: ty" not in rendered
 
     def test_isolated_offline_fixture_sync_and_check(self) -> None:
-        self.assertTrue(SCRIPT.is_file())
+        assert SCRIPT.is_file()
         task_binary = shutil.which("task")
-        self.assertIsNotNone(task_binary, "task must be installed for the offline fixture")
+        assert task_binary is not None, "task must be installed for the offline fixture"
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -778,9 +775,7 @@ class PythonStackTests(unittest.TestCase):
                 "ruff.toml",
                 "ty.toml",
             ):
-                self.assertTrue(
-                    (project / destination).is_file(), f"missing synced file {destination}"
-                )
+                assert (project / destination).is_file(), f"missing synced file {destination}"
             for absent in (
                 ".devbase/taskfile.yml",
                 ".devbase/lefthook.yml",
@@ -794,36 +789,36 @@ class PythonStackTests(unittest.TestCase):
                 ".oxlintrc.json",
                 ".oxfmtrc.json",
             ):
-                self.assertFalse((project / absent).exists(), absent)
-            self.assertEqual((project / "pyproject.toml").read_text(encoding="utf-8"), pyproject)
-            self.assertEqual((project / "uv.lock").read_text(encoding="utf-8"), lockfile)
+                assert not (project / absent).exists(), absent
+            assert (project / "pyproject.toml").read_text(encoding="utf-8") == pyproject
+            assert (project / "uv.lock").read_text(encoding="utf-8") == lockfile
 
             manifest = self._manifest(project)
             python_components = [
                 component for component in manifest["components"] if component.startswith("python.")
             ]
-            self.assertEqual(python_components, list(PYTHON_COMPONENTS))
-            self.assertNotIn("pyproject.toml", manifest["files"])
-            self.assertNotIn("uv.lock", manifest["files"])
-            self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-            self.assertTrue(self._runtime_dir(project, env).is_dir())
+            assert python_components == list(PYTHON_COMPONENTS)
+            assert "pyproject.toml" not in manifest["files"]
+            assert "uv.lock" not in manifest["files"]
+            assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+            assert self._runtime_dir(project, env).is_dir()
 
             write_gates_from_profiles(project, ["core", "python"])
             self._assert_thin_devbase(project)
             direct_check = self._run_cli("check", project, env)
             self._assert_ok(direct_check, "direct offline fixture check")
-            self.assertIn("OK", direct_check.stdout)
+            assert "OK" in direct_check.stdout
 
             task_env = env.copy()
             task_env["DEVBASE_TASKFILE"] = str(REPO / "remote" / "taskfile.yml")
             task_env["DEVBASE_SOURCE"] = str(REPO)
             task_sync = run_command(["task", "--offline", "dev:sync"], project, task_env)
             self._assert_ok(task_sync, "task dev:sync")
-            self.assertIn("No changes", task_sync.stdout)
+            assert "No changes" in task_sync.stdout
 
             task_check = run_command(["task", "--offline", "dev:check"], project, task_env)
             self._assert_ok(task_check, "task dev:check")
-            self.assertIn("OK", task_check.stdout)
+            assert "OK" in task_check.stdout
 
             fake_bin = project.parent / "bin"
             log = project.parent / "tool-invocations.log"
@@ -833,13 +828,12 @@ class PythonStackTests(unittest.TestCase):
                 ["task", "--offline", "dev:check-python-uv-lock"], project, task_env
             )
             self._assert_ok(task_check_dispatch, "task dev:check-python-uv-lock")
-            self.assertIn(
-                "uv lock --check",
-                log.read_text(encoding="utf-8").splitlines() if log.exists() else [],
+            assert "uv lock --check" in (
+                log.read_text(encoding="utf-8").splitlines() if log.exists() else []
             )
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
+        assert shutil.which("prek") is not None, "prek must be installed"
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -885,16 +879,12 @@ class PythonStackTests(unittest.TestCase):
             )
             self._assert_ok(staged, "staged python runtime hooks")
             lines = log.read_text(encoding="utf-8").splitlines()
-            self.assertIn("uv lock --check --offline", lines)
-            self.assertTrue(
-                any(line.startswith("ruff check --force-exclude ") for line in lines),
-                lines,
+            assert "uv lock --check --offline" in lines
+            assert any(line.startswith("ruff check --force-exclude ") for line in lines), lines
+            assert any(line.startswith("ruff format --check --force-exclude ") for line in lines), (
+                lines
             )
-            self.assertTrue(
-                any(line.startswith("ruff format --check --force-exclude ") for line in lines),
-                lines,
-            )
-            self.assertFalse(any("pytest" in line or line.startswith("ty ") for line in lines))
+            assert not any("pytest" in line or line.startswith("ty ") for line in lines)
 
             self._make_fake_tools(fake_bin, ("ruff",), log, exit_code=7)
             log.unlink(missing_ok=True)
@@ -903,13 +893,8 @@ class PythonStackTests(unittest.TestCase):
                 project,
                 hook_env,
             )
-            self.assertNotEqual(failure.returncode, 0)
+            assert failure.returncode != 0
             failure_lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-            self.assertTrue(
-                any(line.startswith("ruff check --force-exclude ") for line in failure_lines),
-                failure_lines,
+            assert any(line.startswith("ruff check --force-exclude ") for line in failure_lines), (
+                failure_lines
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

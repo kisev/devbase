@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import unittest
 from pathlib import Path
+
+import pytest
 
 from scripts import devbase
 from tests.remote_target import fixture_env
@@ -91,7 +92,11 @@ def run_command(
     )
 
 
-class OfflineProjectTests(unittest.TestCase):
+class TestOfflineProject:
+    @pytest.fixture(autouse=True)
+    def caches(self, tmp_path_factory):
+        self.tmp_path_factory = tmp_path_factory
+
     def _offline_env(self) -> dict[str, str]:
         env = fixture_env()
         # Make any accidental network access fail fast while keeping local tools usable.
@@ -109,26 +114,22 @@ class OfflineProjectTests(unittest.TestCase):
         env["no_proxy"] = "localhost,127.0.0.1"
         env.pop("DEVBASE_HOME", None)
         env.pop("CI", None)
-        cache = tempfile.TemporaryDirectory()
-        self.addCleanup(cache.cleanup)
-        env["XDG_CACHE_HOME"] = cache.name
+        env["XDG_CACHE_HOME"] = str(self.tmp_path_factory.mktemp("cache"))
         env["DEVBASE_SOURCE"] = str(REPO)
         env["DEVBASE_TASKFILE"] = str(REPO / "remote/taskfile.yml")
         env["GIT_TERMINAL_PROMPT"] = "0"
         return env
 
     def _assert_ok(self, result: subprocess.CompletedProcess[str], context: str) -> None:
-        self.assertEqual(
-            result.returncode,
-            0,
-            f"{context} failed with exit {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+        assert result.returncode == 0, (
+            f"{context} failed with exit {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
 
     def _source_commit(self, env: dict[str, str]) -> str:
         result = run_command(["git", "-C", str(REPO), "rev-parse", "HEAD"], cwd=REPO, env=env)
         self._assert_ok(result, "resolve DevBase source commit")
         commit = result.stdout.strip()
-        self.assertRegex(commit, FULL_COMMIT_RE)
+        assert re.search(FULL_COMMIT_RE, commit) is not None
         return commit
 
     def _assert_manifest_v3(
@@ -140,23 +141,20 @@ class OfflineProjectTests(unittest.TestCase):
     ) -> dict:
         manifest = json.loads((project / ".devbase" / "manifest.json").read_text(encoding="utf-8"))
         commit = self._source_commit(env)
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertEqual(
-            manifest["base_source"],
-            {"url": BASE_SOURCE_URL, "commit": commit},
-        )
-        self.assertEqual(manifest["base_revision"], commit)
-        self.assertRegex(manifest["base_source"]["commit"], FULL_COMMIT_RE)
-        self.assertRegex(manifest["base_fingerprint"], r"^[0-9a-f]{64}$")
-        self.assertEqual(manifest["profiles"], profiles)
-        self.assertEqual(manifest["components"], components)
+        assert manifest["schema_version"] == 3
+        assert manifest["base_source"] == {"url": BASE_SOURCE_URL, "commit": commit}
+        assert manifest["base_revision"] == commit
+        assert re.search(FULL_COMMIT_RE, manifest["base_source"]["commit"]) is not None
+        assert re.search(r"^[0-9a-f]{64}$", manifest["base_fingerprint"]) is not None
+        assert manifest["profiles"] == profiles
+        assert manifest["components"] == components
         return manifest
 
-    def test_license_findings_cannot_replace_the_project_or_security_gate(self) -> None:
+    def test_license_findings_cannot_replace_the_project_or_security_gate(
+        self, subtests, tmp_path
+    ) -> None:
         """Run the actual Task include and pack with local scanner and matrix doubles."""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        project = Path(tmp.name) / "consumer"
+        project = tmp_path / "consumer"
         config = project / ".devbase"
         config.mkdir(parents=True)
         (config / "config.toml").write_text(
@@ -206,7 +204,7 @@ class OfflineProjectTests(unittest.TestCase):
         )
         jq.chmod(0o755)
         for tool in ("git", "task"):
-            (bin_dir / tool).symlink_to(shutil.which(tool) or self.fail(f"missing {tool}"))
+            (bin_dir / tool).symlink_to(shutil.which(tool) or pytest.fail(f"missing {tool}"))
         env["PATH"] = str(bin_dir)
         env.pop("FAIL_PRODUCT", None)
         env.pop("FAIL_SECURITY", None)
@@ -240,25 +238,25 @@ class OfflineProjectTests(unittest.TestCase):
             proc = run_command(command, project, {**env, **flags})
             output = proc.stdout + proc.stderr
             if scanner.exists() and not jq.exists():
-                self.assertIn("jq unavailable", output)
-                self.assertIn("Coverage: incomplete", output)
+                assert "jq unavailable" in output
+                assert "Coverage: incomplete" in output
             elif scanner.exists():
-                self.assertIn("STATIC_LINK] conflict", output)
-                self.assertEqual(output.count("repeated@1.0.0 GPL-3.0-only"), 1)
-                self.assertEqual(output.count("package-lock.json (variant-"), 30)
+                assert "STATIC_LINK] conflict" in output
+                assert output.count("repeated@1.0.0 GPL-3.0-only") == 1
+                assert output.count("package-lock.json (variant-") == 30
             else:
-                self.assertIn("Trivy unavailable", output)
+                assert "Trivy unavailable" in output
             failed = "FAIL_PRODUCT" in flags or "FAIL_SECURITY" in flags
-            self.assertEqual(proc.returncode != 0, failed, output)
+            assert (proc.returncode != 0) == failed, output
             expected = ["PRODUCT"]
             if name == "full" and "FAIL_PRODUCT" not in flags:
                 expected.append("SECURITY")
                 if not failed:
                     expected.append("PUBLISH")
-            self.assertEqual(calls.read_text().splitlines(), expected, output)
+            assert calls.read_text().splitlines() == expected, output
 
         for name in ("check", "pre-push", "full"):
-            with self.subTest(path=name):
+            with subtests.test(path=name):
                 verify(name)
                 verify(name, FAIL_PRODUCT="1")
         verify("full", FAIL_SECURITY="1")
@@ -266,7 +264,7 @@ class OfflineProjectTests(unittest.TestCase):
         verify("full")
         scanner.unlink()
         for name in ("check", "pre-push", "full"):
-            with self.subTest(path=name, scanner="missing"):
+            with subtests.test(path=name, scanner="missing"):
                 verify(name)
 
     def test_markdown_commands_preserve_globs_and_pipeline_failures(self):
@@ -294,25 +292,29 @@ class OfflineProjectTests(unittest.TestCase):
             env.update(PATH=f"{tools}{os.pathsep}{env['PATH']}", TRACE=str(trace), TOOL_STATUS="0")
             lint = run_command(["task", "--offline", "dev:check-docs-markdownlint"], project, env)
             self._assert_ok(lint, "markdownlint")
-            self.assertEqual(
-                trace.read_text().splitlines(),
-                ["**/*.md", "#.agents/**", "#.git/**", "#.devbase/**"],
-            )
+            assert trace.read_text().splitlines() == [
+                "**/*.md",
+                "#.agents/**",
+                "#.git/**",
+                "#.devbase/**",
+            ]
             env["TOOL_STATUS"] = "23"
             formatter = run_command(["task", "--offline", "dev:check-docs-mdformat"], project, env)
-            self.assertNotEqual(formatter.returncode, 0)
-            self.assertEqual(
-                trace.read_text().splitlines(),
-                ["--check", "--exclude", "skills/**", "./file with spaces.md"],
-            )
+            assert formatter.returncode != 0
+            assert trace.read_text().splitlines() == [
+                "--check",
+                "--exclude",
+                "skills/**",
+                "./file with spaces.md",
+            ]
 
     def test_offline_sync_check_own_task_and_commit(self) -> None:
-        self.assertTrue(
-            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        assert SCRIPT.is_file(), (
+            "scripts/devbase.py is required for the offline project integration"
         )
         for binary in ("task", "prek", "git"):
-            self.assertIsNotNone(
-                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            assert shutil.which(binary) is not None, (
+                f"{binary} must be installed for the offline project test"
             )
 
         env = self._offline_env()
@@ -364,7 +366,7 @@ class OfflineProjectTests(unittest.TestCase):
                 env=env,
             )
             self._assert_ok(bootstrap, "bootstrap sync")
-            self.assertIn(".devbase/manifest.json", bootstrap.stdout)
+            assert ".devbase/manifest.json" in bootstrap.stdout
             for destination in (
                 ".editorconfig",
                 ".devbase/manifest.json",
@@ -376,12 +378,10 @@ class OfflineProjectTests(unittest.TestCase):
                 "ruff.toml",
                 "ty.toml",
             ):
-                self.assertTrue(
-                    (project / destination).is_file(), f"missing synced file {destination}"
-                )
+                assert (project / destination).is_file(), f"missing synced file {destination}"
             license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            self.assertTrue(license_text.startswith("MIT License\n\n"))
-            self.assertIn("Copyright (c) 2026 DevBase Offline Test\n", license_text)
+            assert license_text.startswith("MIT License\n\n")
+            assert "Copyright (c) 2026 DevBase Offline Test\n" in license_text
             manifest = self._assert_manifest_v3(
                 project,
                 env,
@@ -403,8 +403,7 @@ class OfflineProjectTests(unittest.TestCase):
                     "python.pytest",
                 ],
             )
-            self.assertEqual(
-                set(manifest["files"]),
+            assert set(manifest["files"]) == (
                 {
                     ".editorconfig",
                     "LICENSE",
@@ -414,12 +413,12 @@ class OfflineProjectTests(unittest.TestCase):
                     ".mdformat.toml",
                     "ruff.toml",
                     "ty.toml",
-                },
+                }
             )
-            self.assertEqual(manifest["files"]["LICENSE"]["source"], "packs/licenses/LICENSE.tmpl")
-            self.assertEqual(manifest["files"]["LICENSE"]["tool"], "devbase-script")
-            self.assertFalse(
-                (project / ".markdownlint.json").exists(), "obsolete markdownlint config appeared"
+            assert manifest["files"]["LICENSE"]["source"] == "packs/licenses/LICENSE.tmpl"
+            assert manifest["files"]["LICENSE"]["tool"] == "devbase-script"
+            assert not (project / ".markdownlint.json").exists(), (
+                "obsolete markdownlint config appeared"
             )
             for destination in (
                 ".shellcheckrc",
@@ -431,17 +430,17 @@ class OfflineProjectTests(unittest.TestCase):
                 ".github/actions/devbase-setup/action.yml",
                 "deny.toml",
             ):
-                self.assertFalse(
-                    (project / destination).exists(), f"unselected artifact appeared: {destination}"
+                assert not (project / destination).exists(), (
+                    f"unselected artifact appeared: {destination}"
                 )
 
             task_sync = run_command(["task", "dev:sync"], cwd=project, env=env)
             self._assert_ok(task_sync, "task dev:sync")
-            self.assertIn("No changes", task_sync.stdout)
+            assert "No changes" in task_sync.stdout
 
             task_check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(task_check, "task dev:check")
-            self.assertIn("OK", task_check.stdout)
+            assert "OK" in task_check.stdout
 
             manifest_path = project / ".devbase" / "manifest.json"
             v3_manifest_text = manifest_path.read_text(encoding="utf-8")
@@ -451,20 +450,17 @@ class OfflineProjectTests(unittest.TestCase):
             legacy_manifest_text = json.dumps(legacy_manifest, sort_keys=True, indent=2) + "\n"
             manifest_path.write_text(legacy_manifest_text, encoding="utf-8")
             legacy_check = run_command(["task", "dev:check"], cwd=project, env=env)
-            self.assertNotEqual(legacy_check.returncode, 0)
-            self.assertIn(
-                "OUTDATED .devbase/manifest.json schema_version recorded 2 current 3",
-                legacy_check.stdout,
+            assert legacy_check.returncode != 0
+            assert (
+                "OUTDATED .devbase/manifest.json schema_version recorded 2 current 3"
+                in legacy_check.stdout
             )
-            self.assertIn(
-                "OUTDATED .devbase/manifest.json base_source missing",
-                legacy_check.stdout,
-            )
-            self.assertEqual(manifest_path.read_text(encoding="utf-8"), legacy_manifest_text)
+            assert "OUTDATED .devbase/manifest.json base_source missing" in legacy_check.stdout
+            assert manifest_path.read_text(encoding="utf-8") == legacy_manifest_text
             upgrade_sync = run_command(["task", "dev:sync"], cwd=project, env=env)
             self._assert_ok(upgrade_sync, "task dev:sync upgrades legacy v2 manifest")
-            self.assertIn("UPDATE .devbase/manifest.json", upgrade_sync.stdout)
-            self.assertEqual(manifest_path.read_text(encoding="utf-8"), v3_manifest_text)
+            assert "UPDATE .devbase/manifest.json" in upgrade_sync.stdout
+            assert manifest_path.read_text(encoding="utf-8") == v3_manifest_text
             self._assert_manifest_v3(
                 project,
                 env,
@@ -473,14 +469,14 @@ class OfflineProjectTests(unittest.TestCase):
             )
             restored_check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(restored_check, "task dev:check after v3 upgrade")
-            self.assertIn("OK", restored_check.stdout)
+            assert "OK" in restored_check.stdout
 
             license_check = run_command(
                 ["task", "dev:check-core-license-policy"], cwd=project, env=env
             )
             self._assert_ok(license_check, "task dev:check-core-license-policy")
-            self.assertIn("Coverage: incomplete", license_check.stdout)
-            self.assertIn("advisory", license_check.stdout)
+            assert "Coverage: incomplete" in license_check.stdout
+            assert "advisory" in license_check.stdout
 
             gates_result = run_command(
                 ["task", "--offline", "dev:gates"],
@@ -488,57 +484,53 @@ class OfflineProjectTests(unittest.TestCase):
                 env=env,
             )
             self._assert_ok(gates_result, "fixture gates validation")
-            self.assertEqual(gates_result.stdout.strip(), "ok")
+            assert gates_result.stdout.strip() == "ok"
             gates = tomllib.loads((project / ".devbase" / "gates.toml").read_text(encoding="utf-8"))
-            self.assertEqual(
-                gates["profile_checks"]["core.license-policy"],
-                "dev:check-core-license-policy",
-            )
-            self.assertNotIn("core.secrets", gates["profile_checks"])
-            self.assertNotIn("core.vulnerabilities", gates["profile_checks"])
-            self.assertNotIn("security.secrets", gates["profile_checks"])
-            self.assertNotIn("security.vulnerabilities", gates["profile_checks"])
-            self.assertNotIn("dev:check-security-secrets", gates["full"])
-            self.assertNotIn("dev:check-security-vulnerabilities", gates["full"])
-            self.assertNotIn("dev:check-core-license-policy", gates["fast"])
-            self.assertIn("dev:check-core-license-policy", gates["pre-push"])
-            self.assertIn("dev:check-core-license-policy", gates["full"])
+            assert gates["profile_checks"]["core.license-policy"] == "dev:check-core-license-policy"
+            assert "core.secrets" not in gates["profile_checks"]
+            assert "core.vulnerabilities" not in gates["profile_checks"]
+            assert "security.secrets" not in gates["profile_checks"]
+            assert "security.vulnerabilities" not in gates["profile_checks"]
+            assert "dev:check-security-secrets" not in gates["full"]
+            assert "dev:check-security-vulnerabilities" not in gates["full"]
+            assert "dev:check-core-license-policy" not in gates["fast"]
+            assert "dev:check-core-license-policy" in gates["pre-push"]
+            assert "dev:check-core-license-policy" in gates["full"]
 
             task_own = run_command(["task", "own"], cwd=project, env=env)
             self._assert_ok(task_own, "task own")
-            self.assertIn("offline-own-ok", task_own.stdout)
+            assert "offline-own-ok" in task_own.stdout
 
             commands = selected_commands(project)
-            self.assertEqual(
-                commands["dev:check-core-license-policy"],
-                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
+            assert (
+                commands["dev:check-core-license-policy"]
+                == 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
             )
-            self.assertEqual(
-                commands,
+            assert commands == (
                 {
                     f"dev:check-{profile}-{check['id']}": check["command"]
                     for profile in ("core", "docs", "python")
                     for check in tomllib.loads(
                         (REPO / "stacks" / profile / "checks.toml").read_text()
                     )["checks"]
-                },
+                }
             )
             hooks = project_hooks(project)
-            self.assertNotIn("name: license-policy", hooks)
-            self.assertIn("name: uv-lock", hooks)
-            self.assertIn("entry: uv lock --check", hooks)
-            self.assertNotIn("pytest", hooks.lower())
-            self.assertIn("name: ryl-check", hooks)
-            self.assertIn("name: ruff-check", hooks)
+            assert "name: license-policy" not in hooks
+            assert "name: uv-lock" in hooks
+            assert "entry: uv lock --check" in hooks
+            assert "pytest" not in hooks.lower()
+            assert "name: ryl-check" in hooks
+            assert "name: ruff-check" in hooks
             for text, name in (
                 ("\n".join(commands.values()), "selected commands"),
                 (hooks, "prek"),
             ):
-                self.assertNotIn("http://", text, f"remote URL in {name}")
-                self.assertNotIn("https://", text, f"remote URL in {name}")
-                self.assertNotIn("@@", text, f"unrendered placeholder in {name}")
-            self.assertFalse((project / ".devbase/taskfile.yml").exists())
-            self.assertNotRegex(hooks, r"(?m)^\s*(extends|remote|remotes):")
+                assert "http://" not in text, f"remote URL in {name}"
+                assert "https://" not in text, f"remote URL in {name}"
+                assert "@@" not in text, f"unrendered placeholder in {name}"
+            assert not (project / ".devbase/taskfile.yml").exists()
+            assert re.search(r"(?m)^\s*(extends|remote|remotes):", hooks) is None
 
             init = run_command(["git", "init", "-q"], cwd=project, env=env)
             self._assert_ok(init, "git init")
@@ -557,9 +549,8 @@ class OfflineProjectTests(unittest.TestCase):
 
             install_hooks = run_command(["task", "dev:setup"], cwd=project, env=env)
             self._assert_ok(install_hooks, "task dev:setup")
-            self.assertTrue(
-                (project / ".git" / "hooks" / "pre-commit").is_file(),
-                "pre-commit hook was not installed",
+            assert (project / ".git" / "hooks" / "pre-commit").is_file(), (
+                "pre-commit hook was not installed"
             )
 
             neutral = project / "notes.txt"
@@ -571,28 +562,27 @@ class OfflineProjectTests(unittest.TestCase):
 
             log = run_command(["git", "log", "-1", "--pretty=%s"], cwd=project, env=env)
             self._assert_ok(log, "git log")
-            self.assertEqual(log.stdout.strip(), "Add neutral file")
+            assert log.stdout.strip() == "Add neutral file"
             files = run_command(
                 ["git", "show", "--pretty=format:", "--name-only", "HEAD"], cwd=project, env=env
             )
             self._assert_ok(files, "git show")
-            self.assertIn("notes.txt", files.stdout)
+            assert "notes.txt" in files.stdout
 
     def test_ci_profile_dogfooding_and_offline_fixture(self) -> None:
-        self.assertTrue(
-            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        assert SCRIPT.is_file(), (
+            "scripts/devbase.py is required for the offline project integration"
         )
         for binary in ("task",):
-            self.assertIsNotNone(
-                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            assert shutil.which(binary) is not None, (
+                f"{binary} must be installed for the offline project test"
             )
 
         repo_config = tomllib.loads(
             (REPO / ".devbase" / "config.toml").read_text(encoding="utf-8")
         )["devbase"]
-        self.assertEqual(repo_config["profiles"], ["core", "ci"])
-        self.assertEqual(
-            repo_config["components"],
+        assert repo_config["profiles"] == ["core", "ci"]
+        assert repo_config["components"] == (
             [
                 "docs.ryl",
                 "docs.tombi",
@@ -600,31 +590,31 @@ class OfflineProjectTests(unittest.TestCase):
                 "docs.mdformat",
                 "python.ruff",
                 "python.ty",
-            ],
+            ]
         )
-        self.assertEqual(repo_config["exclude_components"], [])
+        assert repo_config["exclude_components"] == []
         repo_gates, checks = devbase._load_gate_context(REPO, None)
-        self.assertEqual(devbase.validate_gates_data(repo_gates, checks), [])
+        assert devbase.validate_gates_data(repo_gates, checks) == []
         expected_ci_mapping = {
             "ci.actionlint": "dev:check-ci-actionlint",
             "ci.zizmor": "dev:check-ci-zizmor",
         }
         for key, task in expected_ci_mapping.items():
-            self.assertEqual(repo_gates["profile_checks"][key], task)
+            assert repo_gates["profile_checks"][key] == task
             for tier in ("required", "fast", "pre-push", "full"):
-                self.assertIn(task, repo_gates[tier])
+                assert task in repo_gates[tier]
         for absent in (
             "core.secrets",
             "core.vulnerabilities",
             "security.secrets",
             "security.vulnerabilities",
         ):
-            self.assertNotIn(absent, repo_gates["profile_checks"])
+            assert absent not in repo_gates["profile_checks"]
         repo_manifest = json.loads(
             (REPO / ".devbase" / "manifest.json").read_text(encoding="utf-8")
         )
         for component in ("ci.actionlint", "ci.zizmor", "ci.github"):
-            self.assertIn(component, repo_manifest["components"])
+            assert component in repo_manifest["components"]
         for destination in (
             ".github/workflows/devbase-fast.yml",
             ".github/workflows/devbase-pre-push.yml",
@@ -633,19 +623,18 @@ class OfflineProjectTests(unittest.TestCase):
             ".github/workflows/devbase-docs-site.yml",
             ".github/actions/devbase-setup/action.yml",
         ):
-            self.assertIn(destination, repo_manifest["files"])
-            self.assertTrue((REPO / destination).is_file(), f"missing managed {destination}")
-        self.assertNotIn(".github/workflows/ci.yml", repo_manifest["files"])
-        self.assertFalse((REPO / ".github" / "workflows" / "ci.yml").exists())
+            assert destination in repo_manifest["files"]
+            assert (REPO / destination).is_file(), f"missing managed {destination}"
+        assert ".github/workflows/ci.yml" not in repo_manifest["files"]
+        assert not (REPO / ".github" / "workflows" / "ci.yml").exists()
         for destination in repo_manifest["files"]:
             if not destination.startswith(".github/"):
                 continue
-            self.assertTrue(
+            assert (
                 (REPO / destination)
                 .read_text(encoding="utf-8")
-                .startswith("# Managed by DevBase (profile: ci)."),
-                f"{destination} missing managed header",
-            )
+                .startswith("# Managed by DevBase (profile: ci).")
+            ), f"{destination} missing managed header"
 
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
@@ -700,7 +689,7 @@ class OfflineProjectTests(unittest.TestCase):
                 (project / ".devbase" / "manifest.json").read_text(encoding="utf-8")
             )
             for component in ("ci.actionlint", "ci.zizmor", "ci.github"):
-                self.assertIn(component, manifest["components"])
+                assert component in manifest["components"]
             for destination in (
                 ".github/workflows/devbase-fast.yml",
                 ".github/workflows/devbase-pre-push.yml",
@@ -709,16 +698,15 @@ class OfflineProjectTests(unittest.TestCase):
                 ".github/workflows/devbase-docs-site.yml",
                 ".github/actions/devbase-setup/action.yml",
             ):
-                self.assertIn(destination, manifest["files"])
-                self.assertTrue((project / destination).is_file(), destination)
-                self.assertTrue(
+                assert destination in manifest["files"]
+                assert (project / destination).is_file(), destination
+                assert (
                     (project / destination)
                     .read_text(encoding="utf-8")
-                    .startswith("# Managed by DevBase (profile: ci)."),
-                    destination,
-                )
-            self.assertNotIn(".github/workflows/ci.yml", manifest["files"])
-            self.assertEqual(caller.read_text(encoding="utf-8"), caller_text)
+                    .startswith("# Managed by DevBase (profile: ci).")
+                ), destination
+            assert ".github/workflows/ci.yml" not in manifest["files"]
+            assert caller.read_text(encoding="utf-8") == caller_text
             commands = selected_commands(project)
             for task_name, command in (
                 ("dev:check-ci-actionlint", "actionlint -no-color -shellcheck= -pyflakes="),
@@ -727,11 +715,11 @@ class OfflineProjectTests(unittest.TestCase):
                     "zizmor --offline --format plain --no-progress --color never .github/workflows",
                 ),
             ):
-                self.assertEqual(commands[task_name], command)
+                assert commands[task_name] == command
             prek = project_hooks(project)
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-                self.assertIn(f"name: {job}", prek)
-            self.assertIn("files:", prek)
+                assert f"name: {job}" in prek
+            assert "files:" in prek
             for text, name in (
                 ("\n".join(commands.values()), "selected commands"),
                 (prek, "prek"),
@@ -742,30 +730,30 @@ class OfflineProjectTests(unittest.TestCase):
                     "setup action",
                 ),
             ):
-                self.assertNotIn("@@", text, f"unrendered placeholder in {name}")
-                self.assertNotIn("http://", text, f"insecure URL in {name}")
+                assert "@@" not in text, f"unrendered placeholder in {name}"
+                assert "http://" not in text, f"insecure URL in {name}"
 
             dry_run = run_command(["task", "dev:sync", "--", "--dry-run"], cwd=project, env=env)
             self._assert_ok(dry_run, "ci profile dry-run")
-            self.assertIn("No changes", dry_run.stdout)
+            assert "No changes" in dry_run.stdout
             check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(check, "ci profile check")
-            self.assertIn("OK", check.stdout)
+            assert "OK" in check.stdout
             gates = run_command(
                 ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )
             self._assert_ok(gates, "ci profile gates")
-            self.assertEqual(gates.stdout.strip(), "ok")
+            assert gates.stdout.strip() == "ok"
 
     def test_expanded_stack_profiles_sync_check_and_node_typescript_collision(self) -> None:
-        self.assertTrue(
-            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        assert SCRIPT.is_file(), (
+            "scripts/devbase.py is required for the offline project integration"
         )
         for binary in ("task",):
-            self.assertIsNotNone(
-                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            assert shutil.which(binary) is not None, (
+                f"{binary} must be installed for the offline project test"
             )
 
         env = self._offline_env()
@@ -831,17 +819,15 @@ class OfflineProjectTests(unittest.TestCase):
                 "go.staticcheck",
                 "go.govulncheck",
             ):
-                self.assertIn(component, manifest["components"])
+                assert component in manifest["components"]
             for destination in (".oxlintrc.json", ".oxfmtrc.json", "deny.toml"):
-                self.assertTrue(
-                    (project / destination).is_file(), f"missing rendered {destination}"
-                )
-            self.assertIn("dist/", (project / ".oxlintrc.json").read_text(encoding="utf-8"))
+                assert (project / destination).is_file(), f"missing rendered {destination}"
+            assert "dist/" in (project / ".oxlintrc.json").read_text(encoding="utf-8")
             deny_text = (project / "deny.toml").read_text(encoding="utf-8")
-            self.assertIn("[bans]", deny_text)
-            self.assertIn("[sources]", deny_text)
-            self.assertNotIn("[licenses]", deny_text)
-            self.assertNotIn("[advisories]", deny_text)
+            assert "[bans]" in deny_text
+            assert "[sources]" in deny_text
+            assert "[licenses]" not in deny_text
+            assert "[advisories]" not in deny_text
             commands = selected_commands(project)
             for task_name in (
                 "dev:check-typescript-oxlint",
@@ -855,28 +841,28 @@ class OfflineProjectTests(unittest.TestCase):
                 "dev:check-go-staticcheck",
                 "dev:check-go-govulncheck",
             ):
-                self.assertIn(task_name, commands)
+                assert task_name in commands
             prek = project_hooks(project)
-            self.assertIn("name: oxlint", prek)
-            self.assertIn("name: gofmt", prek)
-            self.assertNotIn("vitest", prek.lower())
-            self.assertNotIn("govulncheck", prek.lower())
-            self.assertNotIn("nextest", prek.lower())
-            self.assertNotIn("cargo deny", prek.lower())
+            assert "name: oxlint" in prek
+            assert "name: gofmt" in prek
+            assert "vitest" not in prek.lower()
+            assert "govulncheck" not in prek.lower()
+            assert "nextest" not in prek.lower()
+            assert "cargo deny" not in prek.lower()
 
             dry_run = run_command(["task", "dev:sync", "--", "--dry-run"], cwd=project, env=env)
             self._assert_ok(dry_run, "expanded profile dry-run")
-            self.assertIn("No changes", dry_run.stdout)
+            assert "No changes" in dry_run.stdout
             check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(check, "expanded profile check")
-            self.assertIn("OK", check.stdout)
+            assert "OK" in check.stdout
             gates = run_command(
                 ["task", "--offline", "dev:gates"],
                 cwd=project,
                 env=env,
             )
             self._assert_ok(gates, "expanded profile gates")
-            self.assertEqual(gates.stdout.strip(), "ok")
+            assert gates.stdout.strip() == "ok"
 
             # node and typescript collide on .oxlintrc.json/.oxfmtrc.json and fail closed.
             collision = root / "collision"
@@ -896,19 +882,19 @@ class OfflineProjectTests(unittest.TestCase):
                 cwd=collision,
                 env=env,
             )
-            self.assertNotEqual(failed.returncode, 0)
+            assert failed.returncode != 0
             output = failed.stdout + failed.stderr
-            self.assertIn("collision", output)
-            self.assertIn(".oxlintrc.json", output)
-            self.assertIn(".oxfmtrc.json", output)
-            self.assertIn("node.oxlint", output)
-            self.assertIn("typescript.oxlint", output)
+            assert "collision" in output
+            assert ".oxlintrc.json" in output
+            assert ".oxfmtrc.json" in output
+            assert "node.oxlint" in output
+            assert "typescript.oxlint" in output
             after = sorted(
                 path.relative_to(collision).as_posix()
                 for path in collision.rglob("*")
                 if path.is_file()
             )
-            self.assertEqual(before, after, "collision sync wrote files before failing")
+            assert before == after, "collision sync wrote files before failing"
 
             excluded_config = collision_config.replace(
                 "exclude_components = []",
@@ -921,15 +907,15 @@ class OfflineProjectTests(unittest.TestCase):
                 env=env,
             )
             self._assert_ok(resolved, "collision resolution sync")
-            self.assertTrue((collision / ".oxlintrc.json").is_file())
-            self.assertTrue((collision / ".oxfmtrc.json").is_file())
+            assert (collision / ".oxlintrc.json").is_file()
+            assert (collision / ".oxfmtrc.json").is_file()
 
     def test_sync_does_not_manage_agents_docs_or_openspec_config(self) -> None:
-        self.assertTrue(
-            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        assert SCRIPT.is_file(), (
+            "scripts/devbase.py is required for the offline project integration"
         )
-        self.assertIsNotNone(
-            shutil.which("task"), "task must be installed for the offline project test"
+        assert shutil.which("task") is not None, (
+            "task must be installed for the offline project test"
         )
 
         env = self._offline_env()
@@ -993,49 +979,43 @@ class OfflineProjectTests(unittest.TestCase):
             manifest_text = manifest_path.read_text(encoding="utf-8")
             manifest = json.loads(manifest_text)
             destinations = set(manifest["files"])
-            self.assertNotIn("AGENTS.md", destinations)
-            self.assertNotIn("openspec/config.yaml", destinations)
-            self.assertFalse(
+            assert "AGENTS.md" not in destinations
+            assert "openspec/config.yaml" not in destinations
+            assert not (
                 [
                     destination
                     for destination in destinations
                     if destination == "docs" or destination.startswith("docs/")
-                ],
-                "docs/** must not be managed by sync",
-            )
-            self.assertFalse(
+                ]
+            ), "docs/** must not be managed by sync"
+            assert not (
                 [
                     destination
                     for destination in destinations
                     if destination == "openspec" or destination.startswith("openspec/")
-                ],
-                "openspec/config.yaml must not be managed by sync",
-            )
+                ]
+            ), "openspec/config.yaml must not be managed by sync"
             for relative in project_owned:
-                self.assertEqual(
-                    (project / relative).read_bytes(),
-                    before[relative],
-                    f"sync modified project-owned {relative}",
+                assert (project / relative).read_bytes() == before[relative], (
+                    f"sync modified project-owned {relative}"
                 )
 
             task_check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(task_check, "project-owned fixture check")
-            self.assertIn("OK", task_check.stdout)
+            assert "OK" in task_check.stdout
             for relative in project_owned:
-                self.assertEqual(
-                    (project / relative).read_bytes(),
-                    before[relative],
-                    f"dev:check modified project-owned {relative}",
+                assert (project / relative).read_bytes() == before[relative], (
+                    f"dev:check modified project-owned {relative}"
                 )
-            self.assertEqual(manifest_path.read_text(encoding="utf-8"), manifest_text)
+            assert manifest_path.read_text(encoding="utf-8") == manifest_text
 
     def test_component_selection_materializes_only_selected_component(self) -> None:
-        self.assertTrue(
-            SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
+        assert SCRIPT.is_file(), (
+            "scripts/devbase.py is required for the offline project integration"
         )
         for binary in ("task",):
-            self.assertIsNotNone(
-                shutil.which(binary), f"{binary} must be installed for the offline project test"
+            assert shutil.which(binary) is not None, (
+                f"{binary} must be installed for the offline project test"
             )
 
         env = self._offline_env()
@@ -1079,7 +1059,7 @@ class OfflineProjectTests(unittest.TestCase):
                 ".pre-commit-config.yaml",
                 "taskfile.yml",
             }
-            self.assertEqual(
+            assert (
                 sorted(
                     rel
                     for rel in (
@@ -1088,7 +1068,8 @@ class OfflineProjectTests(unittest.TestCase):
                         if path.is_file()
                     )
                     if rel not in fixture_files
-                ),
+                )
+            ) == (
                 sorted(
                     [
                         ".devbase/manifest.json",
@@ -1096,7 +1077,7 @@ class OfflineProjectTests(unittest.TestCase):
                         "LICENSE",
                         ".ryl.toml",
                     ]
-                ),
+                )
             )
             for destination in (
                 "tombi.toml",
@@ -1113,13 +1094,12 @@ class OfflineProjectTests(unittest.TestCase):
                 ".github/actions/devbase-setup/action.yml",
                 "deny.toml",
             ):
-                self.assertFalse(
-                    (project / destination).exists(),
-                    f"unselected component artifact appeared: {destination}",
+                assert not (project / destination).exists(), (
+                    f"unselected component artifact appeared: {destination}"
                 )
 
             license_text = (project / "LICENSE").read_text(encoding="utf-8")
-            self.assertIn("Copyright (c) 2026 DevBase Offline Test\n", license_text)
+            assert "Copyright (c) 2026 DevBase Offline Test\n" in license_text
             manifest = self._assert_manifest_v3(
                 project,
                 env,
@@ -1134,36 +1114,34 @@ class OfflineProjectTests(unittest.TestCase):
                     "docs.ryl",
                 ],
             )
-            self.assertEqual(
-                set(manifest["files"]),
+            assert set(manifest["files"]) == (
                 {
                     ".editorconfig",
                     "LICENSE",
                     ".ryl.toml",
-                },
+                }
             )
 
             commands = selected_commands(project)
-            self.assertEqual(
-                set(commands),
+            assert set(commands) == (
                 {
                     "dev:check-core-sync-check",
                     "dev:check-core-prek-validate",
                     "dev:check-core-license-policy",
                     "dev:check-docs-ryl-check",
                     "dev:check-docs-ryl-format",
-                },
+                }
             )
-            self.assertEqual(commands["dev:check-docs-ryl-check"], "ryl check .")
-            self.assertEqual(commands["dev:check-docs-ryl-format"], "ryl format --check .")
+            assert commands["dev:check-docs-ryl-check"] == "ryl check ."
+            assert commands["dev:check-docs-ryl-format"] == "ryl format --check ."
             omitted = run_command(["task", "--offline", "dev:check-docs-tombi-lint"], project, env)
-            self.assertNotEqual(omitted.returncode, 0)
-            self.assertIn("unselected", omitted.stderr)
+            assert omitted.returncode != 0
+            assert "unselected" in omitted.stderr
 
             hooks = project_hooks(project)
-            self.assertNotIn("name: license-policy", hooks)
-            self.assertIn("name: ryl-check", hooks)
-            self.assertIn("name: ryl-format", hooks)
+            assert "name: license-policy" not in hooks
+            assert "name: ryl-check" in hooks
+            assert "name: ryl-format" in hooks
             for marker in (
                 "name: markdownlint",
                 "name: tombi-lint",
@@ -1176,7 +1154,7 @@ class OfflineProjectTests(unittest.TestCase):
                 "name: rustfmt",
                 "name: oxlint",
             ):
-                self.assertNotIn(marker, hooks)
+                assert marker not in hooks
 
             write_gates(
                 project,
@@ -1206,18 +1184,18 @@ class OfflineProjectTests(unittest.TestCase):
 
             task_sync = run_command(["task", "dev:sync"], cwd=project, env=env)
             self._assert_ok(task_sync, "task dev:sync")
-            self.assertIn("No changes", task_sync.stdout)
+            assert "No changes" in task_sync.stdout
 
             task_check = run_command(["task", "dev:check"], cwd=project, env=env)
             self._assert_ok(task_check, "task dev:check")
-            self.assertIn("OK", task_check.stdout)
+            assert "OK" in task_check.stdout
 
             license_check = run_command(
                 ["task", "dev:check-core-license-policy"], cwd=project, env=env
             )
             self._assert_ok(license_check, "task dev:check-core-license-policy")
-            self.assertIn("Coverage: incomplete", license_check.stdout)
-            self.assertIn("advisory", license_check.stdout)
+            assert "Coverage: incomplete" in license_check.stdout
+            assert "advisory" in license_check.stdout
 
             gates_result = run_command(
                 ["task", "--offline", "dev:gates"],
@@ -1225,8 +1203,4 @@ class OfflineProjectTests(unittest.TestCase):
                 env=env,
             )
             self._assert_ok(gates_result, "component fixture gates validation")
-            self.assertEqual(gates_result.stdout.strip(), "ok")
-
-
-if __name__ == "__main__":
-    unittest.main()
+            assert gates_result.stdout.strip() == "ok"

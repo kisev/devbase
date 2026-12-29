@@ -2,14 +2,17 @@
 
 **Language:** English | [Русский](../../ru/how-to/install-toolchain.md)
 
-Every selected tool must resolve in project-owned `mise.toml` with an explicit backend identifier where the registry is
-not implicit. DevBase's canonical pins live in `core/tools.toml`; `dev:check` reports drift against them as a non-fatal
-warning and never rewrites `mise.toml`.
+Declare tools in the project's `mise.toml` with explicit backend identifiers where the registry is ambiguous.
+`dev:check` compares versions with `core/tools.toml` and reports drift without rewriting `mise.toml`.
+
+In DevBase and the Python starter, mise supplies Python and uv. Activate mise and run `mise install` followed
+by `uv sync --locked`. This prepares the project's pytest and pytest-xdist together, including the imports
+needed for type checking. Verify with `uv run --locked --offline pytest --version`.
 
 ## Pin tools
 
 A selecting project mirrors the canonical versions for its selected components, including `ty = "1.5.0"` for
-`python.ty`, `uv = "0.14.0"` for `python.uv`, `"pipx:pytest" = "9.2.0"` for `python.pytest`, `trivy = "0.77.0"` for the
+`python.ty`, `uv = "0.14.0"` for `python.uv`, `"pipx:pytest" = "9.2.0"` for standalone pytest, `trivy = "0.77.0"` for the
 offline license pack inventory, the `npm:*` pins (`npm:oxlint`, `npm:oxfmt`, `npm:typescript`, `npm:vitest`) for `node`
 and `typescript`, `cargo-nextest = "0.9.154"`/`cargo-deny = "0.22.3"` for `rust`, and `go = "1.27.5"`,
 `staticcheck = "2026.2.2"` and `"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"` for `go`, and
@@ -38,7 +41,6 @@ mise install
 mise exec -- ty --version
 mise exec -- ruff --version
 mise exec -- uv --version
-mise exec -- pytest --version
 mise exec -- node --version
 mise exec -- tsc --version
 mise exec -- vitest --version

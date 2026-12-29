@@ -171,6 +171,10 @@ including setup previews. Never update a consumer from the DevBase checkout.
 - **Hooks and safety:** selected local prek jobs are deterministic, file-scoped and offline. Keep generative
   LLM/OCR review out of `pre-commit` and `pre-push`. No secrets belong in files, fixtures, examples, logs or commits.
   Keep secrets only in environment variables. Tests and fixtures run offline without secrets.
+- **DevBase and new Python starters** use project-local pytest with pytest-xdist. With operator permission, prepare
+  the environment using `uv sync --locked` before type checking or testing. Run `task test` in parallel by default.
+  Debug with `uv run --locked --offline pytest -n 0`. Keep tests out of `fast` and commit hooks. Preserve other
+  projects' existing runner choices.
 
 If Task cannot load the project, inspect the root `taskfile.yml`, its YAML, include URL and checksum,
 and check tool availability before running project code. Restore missing or malformed inputs from a reviewed

@@ -8,8 +8,9 @@ import sys
 import tempfile
 import threading
 import tomllib
-import unittest
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "devbase.py"
@@ -39,7 +40,7 @@ def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = No
     )
 
 
-class RemoteIncludesTests(unittest.TestCase):
+class TestRemoteIncludes:
     def test_remote_taskfile_exposes_setup_and_component_tasks(self):
         text = REMOTE_TASKFILE.read_text(encoding="utf-8")
         for task in (
@@ -50,15 +51,15 @@ class RemoteIncludesTests(unittest.TestCase):
             "dev:measure:",
             "dev:check-*:",
         ):
-            self.assertIn(task, text)
-        self.assertIn("{{.TASKFILE | shellQuote}}", text)
-        self.assertNotIn("DEVBASE_REF", text)
-        self.assertIn("DEVBASE_SOURCE", text)
-        self.assertEqual(text.count('git("fetch"'), 1)
-        self.assertNotIn(".devbase/taskfile.yml", text)
-        self.assertIn("--remote", text)
-        self.assertIn("{{.ROOT_DIR}}", text)
-        self.assertNotIn('source = "../devbase"', text)
+            assert task in text
+        assert "{{.TASKFILE | shellQuote}}" in text
+        assert "DEVBASE_REF" not in text
+        assert "DEVBASE_SOURCE" in text
+        assert text.count('git("fetch"') == 1
+        assert ".devbase/taskfile.yml" not in text
+        assert "--remote" in text
+        assert "{{.ROOT_DIR}}" in text
+        assert 'source = "../devbase"' not in text
 
     def test_setup_creates_config_and_syncs_without_local_checkout(self):
         with tempfile.TemporaryDirectory(prefix="devbase-remote-setup-") as raw:
@@ -80,27 +81,28 @@ class RemoteIncludesTests(unittest.TestCase):
                 "--expected-include-sha256",
                 digest,
             )
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
             config = tomllib.loads((project / ".devbase/config.toml").read_text(encoding="utf-8"))
-            self.assertNotIn("source", config["devbase"])
-            self.assertEqual(config["devbase"]["profiles"], ["core"])
+            assert "source" not in config["devbase"]
+            assert config["devbase"]["profiles"] == ["core"]
             manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["schema_version"], 3)
-            self.assertEqual(manifest["base_source"]["url"], "https://github.com/kisev/devbase.git")
-            self.assertEqual(
-                {p.name for p in (project / ".devbase").iterdir()},
-                {"manifest.json", "config.toml", "gates.toml"},
-            )
-            self.assertFalse((project / "devbase").exists())
+            assert manifest["schema_version"] == 3
+            assert manifest["base_source"]["url"] == "https://github.com/kisev/devbase.git"
+            assert {p.name for p in (project / ".devbase").iterdir()} == {
+                "manifest.json",
+                "config.toml",
+                "gates.toml",
+            }
+            assert not (project / "devbase").exists()
 
             check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-            self.assertIn("OK", check.stdout)
+            assert check.returncode == 0, check.stdout + check.stderr
+            assert "OK" in check.stdout
 
             enabled = run_cli("component-enabled", "--project", str(project), "core.prek")
-            self.assertEqual(enabled.returncode, 0)
+            assert enabled.returncode == 0
             disabled = run_cli("component-enabled", "--project", str(project), "docs.mdformat")
-            self.assertEqual(disabled.returncode, 1)
+            assert disabled.returncode == 1
 
     def test_remote_check_recomputes_fingerprint(self):
         with tempfile.TemporaryDirectory(prefix="devbase-remote-float-") as raw:
@@ -122,7 +124,7 @@ class RemoteIncludesTests(unittest.TestCase):
                 "--expected-include-sha256",
                 digest,
             )
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
             manifest_path = project / ".devbase/manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["base_fingerprint"] = "0" * 64
@@ -131,19 +133,19 @@ class RemoteIncludesTests(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
             check = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            self.assertNotEqual(check.returncode, 0)
-            self.assertIn("STALE_BASE", check.stdout)
+            assert check.returncode != 0
+            assert "STALE_BASE" in check.stdout
 
             managed = project / "LICENSE"
             managed.write_text(
                 managed.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8"
             )
             drift = run_cli("check", "--project", str(project), "--devbase", str(ROOT), "--remote")
-            self.assertNotEqual(drift.returncode, 0)
-            self.assertIn("MODIFIED LICENSE", drift.stdout)
+            assert drift.returncode != 0
+            assert "MODIFIED LICENSE" in drift.stdout
 
 
-class GitConsumerFixture(unittest.TestCase):
+class GitConsumerFixture:
     """Use native includes with an isolated Git transport and tool caches."""
 
     upstream_format = "sha1"
@@ -155,15 +157,14 @@ class GitConsumerFixture(unittest.TestCase):
         result = subprocess.run(
             args, cwd=cwd or self.project, env=run_env, text=True, capture_output=True, timeout=30
         )
-        self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
+        assert (result.returncode == 0) == (not fail), result.stdout + result.stderr
         if error:
-            self.assertIn(error, result.stderr)
+            assert error in result.stderr
         return result.stdout.strip()
 
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
+    @pytest.fixture(autouse=True)
+    def git_consumer(self, tmp_path):
+        root = tmp_path
         self.base = root / "upstream"
         self.project = root / "consumer"
         self.project.mkdir()
@@ -218,18 +219,18 @@ class GitConsumerFixture(unittest.TestCase):
         else:
             target = self.run_tool("git", "rev-parse", f"{ref}^{{commit}}", cwd=self.base)
         self.run_tool("task", "-y", "dev:setup", "--", "--target-commit", target)
-        self.assertEqual(os.access(self.project / ".git/hooks/pre-commit", os.X_OK), expect_hooks)
-        self.assertFalse(list(self.project.parent.glob("devbase.*")))
+        assert os.access(self.project / ".git/hooks/pre-commit", os.X_OK) == expect_hooks
+        assert not list(self.project.parent.glob("devbase.*"))
         self.run_tool("task", "dev:gates")
-        self.assertEqual(self.run_tool("git", "rev-parse", "--show-object-format"), "sha1")
+        assert self.run_tool("git", "rev-parse", "--show-object-format") == "sha1"
         return json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
             "commit"
         ]
 
 
-class GitConsumerTests(GitConsumerFixture):
+class TestGitConsumer(GitConsumerFixture):
     def test_readme(self):
-        self.assertEqual(self.include(), self.main)
+        assert self.include() == self.main
         for tier in ("fast", "pre-push", "full"):
             self.run_tool("task", tier)
         (self.project / "sample.py").write_text("x=1  \n")
@@ -245,7 +246,7 @@ class GitConsumerTests(GitConsumerFixture):
             DEVBASE_SOURCE=str(self.base),
             DEVBASE_TASKFILE=str(self.base / "remote/taskfile.yml"),
         )
-        self.assertEqual(self.run_tool("task", "dev:sync"), "No changes")
+        assert self.run_tool("task", "dev:sync") == "No changes"
         self.run_tool("task", "dev:check")
         del self.env["CI"], self.env["DEVBASE_SOURCE"], self.env["DEVBASE_TASKFILE"]
         with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
@@ -253,16 +254,14 @@ class GitConsumerTests(GitConsumerFixture):
         self.run_tool("git", "commit", "-qam", "test: update license", cwd=self.base)
         updated = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
         self.run_tool("task", "dev:check")
-        self.assertNotIn("Next license revision", (self.project / "LICENSE").read_text())
+        assert "Next license revision" not in (self.project / "LICENSE").read_text()
         config = self.project / ".devbase/config.toml"
         config.write_text(config.read_text().replace("Project Owner", "New Owner"))
-        self.assertIn(
-            "OUTDATED .devbase/config.toml", self.run_tool("task", "dev:check", fail=True)
-        )
+        assert "OUTDATED .devbase/config.toml" in self.run_tool("task", "dev:check", fail=True)
         self.run_tool("task", "full", fail=True)
         self.run_tool("task", "dev:sync", "--", "--target-commit", updated)
-        self.assertIn("New Owner", (self.project / "LICENSE").read_text())
-        self.assertIn("Next license revision", (self.project / "LICENSE").read_text())
+        assert "New Owner" in (self.project / "LICENSE").read_text()
+        assert "Next license revision" in (self.project / "LICENSE").read_text()
 
     def test_existing(self):
         config = self.project / ".devbase/config.toml"
@@ -271,14 +270,14 @@ class GitConsumerTests(GitConsumerFixture):
             '[devbase]\ncomponents = ["python.ruff"]\n[license]\ncopyright_holder = "Example"\ncopyright_year = "2026"\n'
         )
         extra = "tasks:\n  fast:\n    cmds: [echo mine]\n  test:\n    cmds: [echo tested]\n"
-        self.assertEqual(self.include("1.0.0", extra), self.sha)
+        assert self.include("1.0.0", extra) == self.sha
         gates = self.project / ".devbase/gates.toml"
         gates.write_text(gates.read_text().replace("full = [", 'full = ["test", '))
         before = gates.read_bytes()
         self.run_tool("task", "dev:setup")
-        self.assertEqual(gates.read_bytes(), before)
-        self.assertEqual(self.run_tool("task", "fast"), "mine")
-        self.assertIn("tested", self.run_tool("task", "full"))
+        assert gates.read_bytes() == before
+        assert self.run_tool("task", "fast") == "mine"
+        assert "tested" in self.run_tool("task", "full")
         (self.project / "sample.py").write_text("x=1\n")
         self.run_tool("git", "add", "sample.py")
         self.run_tool(
@@ -289,14 +288,16 @@ class GitConsumerTests(GitConsumerFixture):
         self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
         for task in ("dev:sync", "dev:check"):
             self.run_tool("task", task, fail=True)
-        self.assertEqual(
-            json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
-                "commit"
-            ],
-            self.sha,
+        assert (
+            (
+                json.loads((self.project / ".devbase/manifest.json").read_text())["base_source"][
+                    "commit"
+                ]
+            )
+            == self.sha
         )
 
-    def test_ci_rejects_missing_incomplete_mismatched_pair_before_engine_or_writes(self):
+    def test_ci_rejects_missing_incomplete_mismatched_pair_before_engine_or_writes(self, subtests):
         extra = "\ntasks:\n  project:\n    cmds:\n      - printf 'project-ran\\n'\n"
         self.include(extra=extra)
         manifest = self.project / ".devbase/manifest.json"
@@ -309,11 +310,8 @@ class GitConsumerTests(GitConsumerFixture):
             }
 
         before = snapshot()
-        self.assertEqual(
-            self.run_tool("task", "--offline", "project", env={"CI": "true"}),
-            "project-ran",
-        )
-        self.assertEqual(snapshot(), before)
+        assert self.run_tool("task", "--offline", "project", env={"CI": "true"}) == "project-ran"
+        assert snapshot() == before
         outside = self.base.parent / "outside-taskfile.yml"
         shutil.copyfile(self.base / "remote" / "taskfile.yml", outside)
         missing = "CI requires a verified DEVBASE_SOURCE and DEVBASE_TASKFILE pair"
@@ -344,10 +342,10 @@ class GitConsumerTests(GitConsumerFixture):
             ),
         )
         for label, env, error in cases:
-            with self.subTest(label=label):
+            with subtests.test(label=label):
                 for task in ("dev:setup", "dev:sync", "dev:check", "dev:gates", "dev:measure"):
                     self.run_tool("task", "--offline", task, fail=True, env=env, error=error)
-                    self.assertEqual(snapshot(), before)
+                    assert snapshot() == before
 
         original_manifest = manifest.read_bytes()
         old_commit = json.loads(original_manifest)["base_source"]["commit"]
@@ -355,7 +353,7 @@ class GitConsumerTests(GitConsumerFixture):
             "git", "commit", "--allow-empty", "-qm", "test: advance upstream", cwd=self.base
         )
         new_commit = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
-        self.assertNotEqual(old_commit, new_commit)
+        assert old_commit != new_commit
         self.run_tool(
             "task",
             "--offline",
@@ -364,8 +362,8 @@ class GitConsumerTests(GitConsumerFixture):
             env={"CI": "true"},
             error=missing,
         )
-        self.assertEqual(manifest.read_bytes(), original_manifest)
-        self.assertEqual(snapshot(), before)
+        assert manifest.read_bytes() == original_manifest
+        assert snapshot() == before
 
     def test_ci_verified_self_hosted_pair_preserves_pinned_behavior(self):
         self.include()
@@ -383,12 +381,9 @@ class GitConsumerTests(GitConsumerFixture):
             }
 
         before = snapshot()
-        self.assertEqual(
-            self.run_tool("task", "--offline", "dev:sync", env=pair),
-            "No changes",
-        )
-        self.assertEqual(snapshot(), before)
-        self.assertIn("OK", self.run_tool("task", "--offline", "dev:check", env=pair))
+        assert self.run_tool("task", "--offline", "dev:sync", env=pair) == "No changes"
+        assert snapshot() == before
+        assert "OK" in self.run_tool("task", "--offline", "dev:check", env=pair)
         self.run_tool(
             "task",
             "--offline",
@@ -397,7 +392,7 @@ class GitConsumerTests(GitConsumerFixture):
             env=pair,
             error="CI requires the pinned DEVBASE_TASKFILE and DEVBASE_SOURCE",
         )
-        self.assertEqual(snapshot(), before)
+        assert snapshot() == before
 
         managed = self.project / ".editorconfig"
         managed.write_text("root = true\n# local drift\n", encoding="utf-8")
@@ -410,7 +405,7 @@ class GitConsumerTests(GitConsumerFixture):
             env=pair,
             error="pinned CI sync requires a clean no-op state",
         )
-        self.assertEqual(snapshot(), before_drift)
+        assert snapshot() == before_drift
 
     def test_main_checksum_requires_review_when_include_changes(self):
         self.include()
@@ -458,8 +453,8 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(control.returncode, 0, control.stderr)
-        self.assertTrue(marker.exists())
+        assert control.returncode == 0, control.stderr
+        assert marker.exists()
         marker.unlink()
         (self.base / "remote/taskfile.yml").write_text(
             (self.base / "remote/taskfile.yml").read_text(encoding="utf-8")
@@ -477,14 +472,14 @@ class GitConsumerTests(GitConsumerFixture):
             fail=True,
             error="digest mismatch",
         )
-        self.assertFalse(marker.exists())
-        self.assertEqual(manifest.read_bytes(), before_manifest)
+        assert not marker.exists()
+        assert manifest.read_bytes() == before_manifest
         after_files = {
             p.relative_to(self.project).as_posix(): p.read_bytes()
             for p in self.project.rglob("*")
             if p.is_file() and ".git" not in p.parts and ".task" not in p.parts
         }
-        self.assertEqual(after_files, before_files)
+        assert after_files == before_files
 
     def test_declared_digest_without_native_checksum_is_refused(self):
         upstream = (self.base / "remote/taskfile.yml").read_bytes()
@@ -507,15 +502,15 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Cannot verify root Taskfile", result.stderr + result.stdout)
-        self.assertFalse((project / ".devbase").exists())
+        assert result.returncode != 0
+        assert "Cannot verify root Taskfile" in result.stderr + result.stdout
+        assert not (project / ".devbase").exists()
 
     def test_tag_move_applies_exact_planned_or_explicit_target(self):
         tag = "0.2"
         planned = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
         self.run_tool("git", "tag", tag, planned, cwd=self.base)
-        self.assertEqual(self.include(tag), planned)
+        assert self.include(tag) == planned
         self.run_tool(
             "task", "--offline", "dev:sync", "--", "--dry-run", "--target-commit", planned
         )
@@ -528,17 +523,11 @@ class GitConsumerTests(GitConsumerFixture):
             for p in self.project.rglob("*")
             if p.is_file() and ".git" not in p.parts and ".task" not in p.parts and p != manifest
         }
-        self.assertEqual(
-            self.run_tool("task", "dev:sync", "--", "--target-commit", planned), "No changes"
-        )
-        self.assertEqual(
-            json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"], planned
-        )
+        assert self.run_tool("task", "dev:sync", "--", "--target-commit", planned) == "No changes"
+        assert json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"] == planned
         self.run_tool("task", "dev:sync", "--", "--target-commit", moved)
-        self.assertEqual(
-            json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"], moved
-        )
-        self.assertEqual(
+        assert json.loads(manifest.read_text(encoding="utf-8"))["base_source"]["commit"] == moved
+        assert (
             {
                 p.relative_to(self.project).as_posix(): p.read_bytes()
                 for p in self.project.rglob("*")
@@ -546,12 +535,9 @@ class GitConsumerTests(GitConsumerFixture):
                 and ".git" not in p.parts
                 and ".task" not in p.parts
                 and p != manifest
-            },
-            before_files,
-        )
-        self.assertEqual(
-            self.run_tool("task", "dev:sync", "--", "--target-commit", moved), "No changes"
-        )
+            }
+        ) == before_files
+        assert self.run_tool("task", "dev:sync", "--", "--target-commit", moved) == "No changes"
 
     def test_old_loader_without_target_refuses_before_writes(self):
         self.include()
@@ -562,11 +548,11 @@ class GitConsumerTests(GitConsumerFixture):
         proc = run_cli(
             "sync", "--project", str(self.project), "--devbase", str(self.base), "--remote"
         )
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("verified target", proc.stderr + proc.stdout)
-        self.assertEqual(manifest.read_bytes(), before)
-        self.assertFalse((self.project / "candidate-executed").exists())
-        self.assertTrue(base_commit and digest)
+        assert proc.returncode != 0
+        assert "verified target" in proc.stderr + proc.stdout
+        assert manifest.read_bytes() == before
+        assert not (self.project / "candidate-executed").exists()
+        assert base_commit and digest
 
     def test_raw_sha_requires_checksum_and_matching_target(self):
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -601,9 +587,9 @@ class GitConsumerTests(GitConsumerFixture):
                     capture_output=True,
                     timeout=30,
                 )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("verified include checksum", result.stderr + result.stdout)
-                self.assertFalse((project / ".devbase").exists())
+                assert result.returncode != 0
+                assert "verified include checksum" in result.stderr + result.stdout
+                assert not (project / ".devbase").exists()
 
                 project2 = self.project.parent / "raw-wrong-target"
                 project2.mkdir()
@@ -628,7 +614,7 @@ class GitConsumerTests(GitConsumerFixture):
                         error="does not match the raw SHA URL",
                         env={"GIT_ALLOW_PROTOCOL": "none"},
                     )
-                    self.assertFalse((project2 / ".devbase").exists())
+                    assert not (project2 / ".devbase").exists()
             finally:
                 server.shutdown()
                 thread.join()
@@ -676,10 +662,10 @@ class GitConsumerTests(GitConsumerFixture):
             result = subprocess.run(
                 args, cwd=self.project, env=self.env, text=True, capture_output=True, timeout=30
             )
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("Fresh adoption requires", result.stderr + result.stdout)
-            self.assertFalse(marker.exists())
-            self.assertFalse((self.project / ".devbase/manifest.json").exists())
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert "Fresh adoption requires" in result.stderr + result.stdout
+            assert not marker.exists()
+            assert not (self.project / ".devbase/manifest.json").exists()
         result = subprocess.run(
             ["task", "-y", "dev:sync", "--", "--dry-run", "--target-commit", commit_a],
             cwd=self.project,
@@ -688,9 +674,9 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(marker.read_text(), "A")
-        self.assertFalse((self.project / ".devbase/manifest.json").exists())
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert marker.read_text() == "A"
+        assert not (self.project / ".devbase/manifest.json").exists()
         source.write_text(injected.replace("write('A')", "write('B')"), encoding="utf-8")
         self.run_tool("git", "commit", "-qam", "test: fresh B same include", cwd=self.base)
         commit_b = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
@@ -702,9 +688,9 @@ class GitConsumerTests(GitConsumerFixture):
             result = subprocess.run(
                 args, cwd=self.project, env=self.env, text=True, capture_output=True, timeout=30
             )
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertFalse(marker.exists())
-            self.assertFalse((self.project / ".devbase/manifest.json").exists())
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert not marker.exists()
+            assert not (self.project / ".devbase/manifest.json").exists()
         result = subprocess.run(
             ["task", "-y", "dev:setup", "--", "--target-commit", commit_b],
             cwd=self.project,
@@ -713,12 +699,12 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(marker.read_text(), "B")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert marker.read_text() == "B"
         manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
-        self.assertEqual(manifest["base_source"]["commit"], commit_b)
+        assert manifest["base_source"]["commit"] == commit_b
         for path, content in before.items():
-            self.assertEqual((self.project / path).read_bytes(), content, path)
+            assert (self.project / path).read_bytes() == content, path
 
     def test_root_taskfile_checksum_uses_actual_root_and_nesting(self):
         digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
@@ -743,9 +729,9 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Cannot verify root Taskfile", result.stderr + result.stdout)
-        self.assertFalse((project / ".devbase").exists())
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Cannot verify root Taskfile" in result.stderr + result.stdout
+        assert not (project / ".devbase").exists()
         nested = canonical
         (project / "taskfile.yml").write_text(
             canonical.replace("    checksum: *devbase_include_sha256\n", "").replace(
@@ -762,9 +748,9 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse((project / ".devbase").exists())
-        self.assertNotEqual(nested, "")
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert not (project / ".devbase").exists()
+        assert nested != ""
 
         env_project = self.project.parent / "env-override"
         env_project.mkdir()
@@ -779,9 +765,9 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        assert result.returncode == 0, result.stdout + result.stderr
         manifest = json.loads((env_project / ".devbase/manifest.json").read_text())
-        self.assertEqual(manifest["base_source"]["commit"], target)
+        assert manifest["base_source"]["commit"] == target
 
     def test_root_checksum_binding_follows_executed_include_and_allows_neighbor(self):
         remote_bytes = (self.base / "remote" / "taskfile.yml").read_bytes()
@@ -828,18 +814,17 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("devbase include", result.stderr + result.stdout)
-        self.assertFalse(marker.exists())
-        self.assertFalse((bad / ".devbase").exists())
-        self.assertEqual(
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "devbase include" in result.stderr + result.stdout
+        assert not marker.exists()
+        assert not (bad / ".devbase").exists()
+        assert (
             {
                 p.relative_to(bad).as_posix(): p.read_bytes()
                 for p in bad.rglob("*")
                 if p.is_file() and ".task" not in p.parts
-            },
-            before_bad,
-        )
+            }
+        ) == before_bad
 
         good = self.project.parent / "good-binding"
         good.mkdir()
@@ -880,16 +865,15 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(marker.read_text(), "C")
-        self.assertEqual(
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert marker.read_text() == "C"
+        assert (
             {
                 p.relative_to(good).as_posix(): p.read_bytes()
                 for p in good.rglob("*")
                 if p.is_file() and ".task" not in p.parts
-            },
-            before_good,
-        )
+            }
+        ) == before_good
 
     def test_setup_restore_uses_manifest_and_old_cli_without_new_flags(self):
         real = (self.base / "scripts/devbase.py").read_text(encoding="utf-8")
@@ -935,7 +919,7 @@ class GitConsumerTests(GitConsumerFixture):
             "--expected-include-sha256",
             digest,
         )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
         manifest_path = project / ".devbase/manifest.json"
         before_manifest = manifest_path.read_bytes()
         cache = project.parent / "cache" / "devbase"
@@ -948,10 +932,10 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("--expected-commit", (project / "legacy-argv.txt").read_text())
-        self.assertNotIn("--expected-include-sha256", (project / "legacy-argv.txt").read_text())
-        self.assertEqual(manifest_path.read_bytes(), before_manifest)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "--expected-commit" not in (project / "legacy-argv.txt").read_text()
+        assert "--expected-include-sha256" not in (project / "legacy-argv.txt").read_text()
+        assert manifest_path.read_bytes() == before_manifest
         check = subprocess.run(
             ["task", "--offline", "dev:check"],
             cwd=project,
@@ -960,8 +944,8 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn("OK", check.stdout)
+        assert check.returncode == 0, check.stdout + check.stderr
+        assert "OK" in check.stdout
 
         # A mismatch between verified loaded include and manifest restore target refuses before launch.
         (self.base / "remote/taskfile.yml").write_text(
@@ -980,10 +964,10 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertNotEqual(mismatch.returncode, 0, mismatch.stdout + mismatch.stderr)
-        self.assertIn("restore include digest mismatch", mismatch.stderr + mismatch.stdout)
-        self.assertFalse((project / "legacy-argv.txt").exists())
-        self.assertEqual(manifest_path.read_bytes(), before_manifest)
+        assert mismatch.returncode != 0, mismatch.stdout + mismatch.stderr
+        assert "restore include digest mismatch" in mismatch.stderr + mismatch.stdout
+        assert not (project / "legacy-argv.txt").exists()
+        assert manifest_path.read_bytes() == before_manifest
 
         # Explicit transition through a reviewed new sync then locked check.
         (self.base / "scripts/devbase.py").write_text(real, encoding="utf-8")
@@ -997,9 +981,9 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
+        assert sync.returncode == 0, sync.stdout + sync.stderr
         manifest = json.loads(manifest_path.read_text())
-        self.assertEqual(manifest["base_source"]["commit"], new_commit)
+        assert manifest["base_source"]["commit"] == new_commit
         check = subprocess.run(
             ["task", "--offline", "dev:check"],
             cwd=project,
@@ -1008,7 +992,7 @@ class GitConsumerTests(GitConsumerFixture):
             capture_output=True,
             timeout=30,
         )
-        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        assert check.returncode == 0, check.stdout + check.stderr
 
     def bind_consumer(self):
         git = self.project / ".git"
@@ -1030,7 +1014,7 @@ class GitConsumerTests(GitConsumerFixture):
                 block.split("```")[0] for block in blocks if block.startswith("project_task()")
             )
             functions.append(function)
-        self.assertEqual(functions[0], functions[1])
+        assert functions[0] == functions[1]
         hook = self.project / ".git/hooks/pre-push"
         hook.write_text(
             "#!/bin/sh\nset -eu\n"
@@ -1058,7 +1042,7 @@ class GitConsumerTests(GitConsumerFixture):
             try:
                 self.loopback = True
                 raw = f"http://127.0.0.1:{server.server_port}/kisev/devbase/{self.sha}/remote/taskfile.yml"
-                self.assertEqual(self.include(raw=raw), self.sha)
+                assert self.include(raw=raw) == self.sha
                 self.run_tool("task", "dev:check")
                 # HTTP loads the include without running Git before the task body.
                 self.run_tool("git", "add", "taskfile.yml")
@@ -1069,16 +1053,12 @@ class GitConsumerTests(GitConsumerFixture):
                 (self.project / ".devbase/manifest.json").unlink()
                 self.run_tool("task", "dev:setup")
                 manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
-                self.assertEqual(manifest["base_source"]["commit"], self.sha)
-                self.assertEqual((head.read_bytes(), index.read_bytes()), before)
+                assert manifest["base_source"]["commit"] == self.sha
+                assert ((head.read_bytes(), index.read_bytes())) == before
             finally:
                 server.shutdown()
                 thread.join()
 
 
-class Sha256GitConsumerTests(GitConsumerTests):
+class TestSha256GitConsumer(TestGitConsumer):
     upstream_format = "sha256"
-
-
-if __name__ == "__main__":
-    unittest.main()

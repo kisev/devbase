@@ -8,10 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
-import unittest
 from pathlib import Path
+
+import pytest
 
 from scripts import devbase as DEVBASE
 
@@ -103,11 +103,10 @@ def combined(proc: subprocess.CompletedProcess[str]) -> str:
     return (proc.stdout or "") + (proc.stderr or "")
 
 
-class CiContractsTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="devbase-ci-contracts-")
-        self.addCleanup(self._tmp.cleanup)
-        self.base = Path(self._tmp.name)
+class TestCiContracts:
+    @pytest.fixture(autouse=True)
+    def prepare(self, tmp_path) -> None:
+        self.base = tmp_path
         self.source = self.make_source()
 
     def make_source(self) -> Path:
@@ -246,28 +245,24 @@ class CiContractsTests(unittest.TestCase):
         )
         for project in (preset, explicit):
             proc = self.run_cli("sync", project)
-            self.assertEqual(proc.returncode, 0, combined(proc))
+            assert proc.returncode == 0, combined(proc)
 
-        self.assertEqual(self.snapshot(preset), self.snapshot(explicit))
+        assert self.snapshot(preset) == self.snapshot(explicit)
         preset_manifest = json.loads(
             (preset / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
         explicit_manifest = json.loads(
             (explicit / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(preset_manifest["components"], explicit_manifest["components"])
-        self.assertEqual(preset_manifest["files"], explicit_manifest["files"])
-        self.assertEqual(
-            preset_manifest["base_fingerprint"],
-            explicit_manifest["base_fingerprint"],
-        )
+        assert preset_manifest["components"] == explicit_manifest["components"]
+        assert preset_manifest["files"] == explicit_manifest["files"]
+        assert preset_manifest["base_fingerprint"] == explicit_manifest["base_fingerprint"]
         ci_components = [
             component for component in preset_manifest["components"] if component.startswith("ci.")
         ]
-        self.assertEqual(ci_components, list(CI_COMPONENTS))
-        self.assertEqual(
-            self.mapping_for(self.make_config(profiles=["core", "ci"])),
-            self.mapping_for(self.make_config(profiles=["core"], components=list(CI_COMPONENTS))),
+        assert ci_components == list(CI_COMPONENTS)
+        assert self.mapping_for(self.make_config(profiles=["core", "ci"])) == self.mapping_for(
+            self.make_config(profiles=["core"], components=list(CI_COMPONENTS))
         )
 
     def test_ci_components_are_selectable_and_excludable(self) -> None:
@@ -277,20 +272,20 @@ class CiContractsTests(unittest.TestCase):
             exclude_components=["ci.github"],
         )
         sync = self.run_cli("sync", exclude_github)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination in CI_DESTINATIONS:
-            self.assertFalse((exclude_github / destination).exists(), destination)
+            assert not (exclude_github / destination).exists(), destination
         manifest = json.loads((exclude_github / ".devbase/manifest.json").read_text())
-        self.assertIn("ci.actionlint", manifest["check_keys"])
-        self.assertIn("ci.zizmor", manifest["check_keys"])
+        assert "ci.actionlint" in manifest["check_keys"]
+        assert "ci.zizmor" in manifest["check_keys"]
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-            self.assertIn(f"name: {hook_name}", hooks)
-        self.assertNotIn("ci.github", manifest["components"])
-        self.assertIn("ci.actionlint", manifest["components"])
-        self.assertIn("ci.zizmor", manifest["components"])
-        self.assertFalse(any(path.startswith(".github/") for path in manifest["files"]))
-        self.assertEqual(self.run_cli("check", exclude_github).returncode, 0)
+            assert f"name: {hook_name}" in hooks
+        assert "ci.github" not in manifest["components"]
+        assert "ci.actionlint" in manifest["components"]
+        assert "ci.zizmor" in manifest["components"]
+        assert not any(path.startswith(".github/") for path in manifest["files"])
+        assert self.run_cli("check", exclude_github).returncode == 0
 
         exclude_checks = self.make_project(
             "exclude-ci-checks",
@@ -298,20 +293,19 @@ class CiContractsTests(unittest.TestCase):
             exclude_components=["ci.actionlint", "ci.zizmor"],
         )
         sync = self.run_cli("sync", exclude_checks)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination in CI_DESTINATIONS:
-            self.assertTrue((exclude_checks / destination).is_file(), destination)
+            assert (exclude_checks / destination).is_file(), destination
         manifest = json.loads((exclude_checks / ".devbase/manifest.json").read_text())
-        self.assertNotIn("ci.actionlint", manifest["check_keys"])
-        self.assertNotIn("ci.zizmor", manifest["check_keys"])
+        assert "ci.actionlint" not in manifest["check_keys"]
+        assert "ci.zizmor" not in manifest["check_keys"]
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-            self.assertNotIn(hook_name, hooks)
-        self.assertEqual(
-            [component for component in manifest["components"] if component.startswith("ci.")],
-            ["ci.github"],
-        )
-        self.assertEqual(self.run_cli("check", exclude_checks).returncode, 0)
+            assert hook_name not in hooks
+        assert [
+            component for component in manifest["components"] if component.startswith("ci.")
+        ] == ["ci.github"]
+        assert self.run_cli("check", exclude_checks).returncode == 0
 
         only_actionlint = self.make_project(
             "ci-actionlint-only",
@@ -319,19 +313,18 @@ class CiContractsTests(unittest.TestCase):
             components=["ci.actionlint"],
         )
         sync = self.run_cli("sync", only_actionlint)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination in CI_DESTINATIONS:
-            self.assertFalse((only_actionlint / destination).exists(), destination)
+            assert not (only_actionlint / destination).exists(), destination
         manifest = json.loads((only_actionlint / ".devbase/manifest.json").read_text())
-        self.assertIn("ci.actionlint", manifest["check_keys"])
-        self.assertNotIn("ci.zizmor", manifest["check_keys"])
+        assert "ci.actionlint" in manifest["check_keys"]
+        assert "ci.zizmor" not in manifest["check_keys"]
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertIn("name: actionlint", hooks)
-        self.assertNotIn("zizmor", hooks)
-        self.assertEqual(
-            [component for component in manifest["components"] if component.startswith("ci.")],
-            ["ci.actionlint"],
-        )
+        assert "name: actionlint" in hooks
+        assert "zizmor" not in hooks
+        assert [
+            component for component in manifest["components"] if component.startswith("ci.")
+        ] == ["ci.actionlint"]
 
         only_github = self.make_project(
             "ci-github-only",
@@ -339,58 +332,56 @@ class CiContractsTests(unittest.TestCase):
             components=["ci.github"],
         )
         sync = self.run_cli("sync", only_github)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         manifest = json.loads((only_github / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            [component for component in manifest["components"] if component.startswith("ci.")],
-            ["ci.github"],
+        assert [
+            component for component in manifest["components"] if component.startswith("ci.")
+        ] == ["ci.github"]
+        assert {path for path in manifest["files"] if path.startswith(".github/")} == set(
+            CI_DESTINATIONS
         )
-        self.assertEqual(
-            {path for path in manifest["files"] if path.startswith(".github/")},
-            set(CI_DESTINATIONS),
-        )
-        self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
+        assert not any(key.startswith("ci.") for key in manifest["check_keys"])
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertNotIn("actionlint", hooks)
-        self.assertNotIn("zizmor", hooks)
-        self.assertEqual(self.run_cli("check", only_github).returncode, 0)
+        assert "actionlint" not in hooks
+        assert "zizmor" not in hooks
+        assert self.run_cli("check", only_github).returncode == 0
 
     def test_ci_profile_is_optional_and_unknown_profile_fails_before_writes(self) -> None:
         project = self.make_project("no-ci", profiles=["core"])
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination in CI_DESTINATIONS:
-            self.assertFalse((project / destination).exists(), destination)
+            assert not (project / destination).exists(), destination
         manifest = json.loads((project / ".devbase/manifest.json").read_text())
-        self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
+        assert not any(key.startswith("ci.") for key in manifest["check_keys"])
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertNotIn("actionlint", hooks)
-        self.assertNotIn("zizmor", hooks)
-        self.assertFalse(any(component.startswith("ci.") for component in manifest["components"]))
+        assert "actionlint" not in hooks
+        assert "zizmor" not in hooks
+        assert not any(component.startswith("ci.") for component in manifest["components"])
 
         unknown = self.make_project("unknown-ci", profiles=["core", "bogus"])
         rejected = self.run_cli("sync", unknown)
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("bogus", combined(rejected))
-        self.assertFalse((unknown / ".editorconfig").exists())
-        self.assertFalse((unknown / ".devbase/devbase.py").exists())
-        self.assertFalse((unknown / ".devbase/manifest.json").exists())
+        assert rejected.returncode != 0
+        assert "bogus" in combined(rejected)
+        assert not (unknown / ".editorconfig").exists()
+        assert not (unknown / ".devbase/devbase.py").exists()
+        assert not (unknown / ".devbase/manifest.json").exists()
 
     # -- centralized catalog, checks, hooks and pins --------------------
 
-    def test_ci_catalog_is_centralized_and_artifact_destinations_are_exact(self) -> None:
-        self.assertIn("ci", DEVBASE.PROFILES)
-        self.assertIn("ci", DEVBASE.OPTIONAL_PROFILES)
+    def test_ci_catalog_is_centralized_and_artifact_destinations_are_exact(self, subtests) -> None:
+        assert "ci" in DEVBASE.PROFILES
+        assert "ci" in DEVBASE.OPTIONAL_PROFILES
         for component in CI_COMPONENTS:
-            self.assertIn(component, DEVBASE.COMPONENTS)
-            self.assertIn(component, DEVBASE.COMPONENT_TOOLS)
-            self.assertEqual(DEVBASE.COMPONENT_PROFILE[component], "ci")
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["ci.actionlint"], ("actionlint",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["ci.zizmor"], ("zizmor",))
-        self.assertEqual(DEVBASE.COMPONENT_TOOLS["ci.github"], ("github-actions",))
+            assert component in DEVBASE.COMPONENTS
+            assert component in DEVBASE.COMPONENT_TOOLS
+            assert DEVBASE.COMPONENT_PROFILE[component] == "ci"
+        assert DEVBASE.COMPONENT_TOOLS["ci.actionlint"] == (("actionlint",))
+        assert DEVBASE.COMPONENT_TOOLS["ci.zizmor"] == (("zizmor",))
+        assert DEVBASE.COMPONENT_TOOLS["ci.github"] == (("github-actions",))
 
         artifacts = [artifact for artifact in DEVBASE.CATALOG if artifact.component == "ci.github"]
-        self.assertEqual(
+        assert (
             {
                 (
                     artifact.profile,
@@ -400,119 +391,111 @@ class CiContractsTests(unittest.TestCase):
                     artifact.raw,
                 )
                 for artifact in artifacts
-            },
+            }
+        ) == (
             {
                 ("ci", source, destination, "github-actions", False)
                 for destination, source in CI_DESTINATIONS.items()
-            },
+            }
         )
-        self.assertEqual(len(artifacts), len(CI_DESTINATIONS))
-        self.assertNotIn(".github/workflows/ci.yml", CI_DESTINATIONS)
-        self.assertFalse(
-            any(artifact.destination.endswith("/ci.yml") for artifact in DEVBASE.CATALOG)
-        )
+        assert len(artifacts) == len(CI_DESTINATIONS)
+        assert ".github/workflows/ci.yml" not in CI_DESTINATIONS
+        assert not any(artifact.destination.endswith("/ci.yml") for artifact in DEVBASE.CATALOG)
         for destination, source in CI_DESTINATIONS.items():
-            with self.subTest(destination=destination):
-                self.assertTrue((REPO / source).is_file(), source)
-                self.assertTrue(
-                    (REPO / source).read_text(encoding="utf-8").startswith(MANAGED_HEADER),
-                    source,
+            with subtests.test(destination=destination):
+                assert (REPO / source).is_file(), source
+                assert (REPO / source).read_text(encoding="utf-8").startswith(MANAGED_HEADER), (
+                    source
                 )
-        self.assertFalse(list((REPO / "stacks" / "ci" / "files").rglob("ci.yml*")))
-        self.assertFalse((REPO / "stacks" / "ci" / "profile.toml").exists())
-        self.assertFalse((REPO / "stacks" / "ci" / "components").exists())
-        self.assertNotIn("load_catalog", dir(DEVBASE))
+        assert not list((REPO / "stacks" / "ci" / "files").rglob("ci.yml*"))
+        assert not (REPO / "stacks" / "ci" / "profile.toml").exists()
+        assert not (REPO / "stacks" / "ci" / "components").exists()
+        assert "load_catalog" not in dir(DEVBASE)
 
         for forbidden in ("core.secrets", "core.vulnerabilities"):
-            self.assertNotIn(forbidden, DEVBASE.COMPONENTS)
-        self.assertNotIn("ghalint", DEVBASE.COMPONENTS)
+            assert forbidden not in DEVBASE.COMPONENTS
+        assert "ghalint" not in DEVBASE.COMPONENTS
         for relative in ("scripts/devbase.py", "core/tools.toml", "mise.toml"):
             lowered = (REPO / relative).read_text(encoding="utf-8").lower()
-            self.assertNotIn("ghalint", lowered, relative)
-            self.assertNotIn("core.secrets", lowered, relative)
-            self.assertNotIn("core.vulnerabilities", lowered, relative)
+            assert "ghalint" not in lowered, relative
+            assert "core.secrets" not in lowered, relative
+            assert "core.vulnerabilities" not in lowered, relative
 
-    def test_ci_checks_render_exact_tasks_commands_and_tiers(self) -> None:
+    def test_ci_checks_render_exact_tasks_commands_and_tiers(self, subtests) -> None:
         data = tomllib.loads((REPO / "stacks/ci/checks.toml").read_text(encoding="utf-8"))
-        self.assertEqual(set(data), {"checks"})
+        assert set(data) == {"checks"}
         actual = {check["id"]: check for check in data["checks"]}
-        self.assertEqual(set(actual), set(CI_CHECKS))
+        assert set(actual) == set(CI_CHECKS)
         for check_id, expected in CI_CHECKS.items():
-            with self.subTest(check=check_id):
+            with subtests.test(check=check_id):
                 check = actual[check_id]
-                self.assertEqual(
-                    set(check),
-                    {"id", "component", "tool", "description", "command", "tiers"},
-                )
+                assert set(check) == {"id", "component", "tool", "description", "command", "tiers"}
                 for key in ("component", "tool", "command", "tiers"):
                     expected_value = expected[key]
-                    self.assertEqual(check[key], expected_value)
-                self.assertTrue(check["description"].strip())
+                    assert check[key] == expected_value
+                assert check["description"].strip()
 
         project = self.make_project("ci-tasks", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         manifest = json.loads((project / ".devbase/manifest.json").read_text())
         config = self.make_config(profiles=["core", "ci"])
         checks = {
             check.key: check for check in DEVBASE.load_profile_checks(self.source, None, config)
         }
         for check_id, expected in CI_CHECKS.items():
-            with self.subTest(check=check_id):
+            with subtests.test(check=check_id):
                 key = f"ci.{check_id}"
                 check = checks[key]
-                self.assertEqual(check.tiers, tuple(expected["tiers"]))
-                self.assertEqual(check.task_name, f"dev:check-ci-{check_id}")
-                self.assertIn(key, manifest["check_keys"])
-                self.assertEqual(check.command, expected["command"])
-        self.assertNotIn("ci.ghalint", manifest["check_keys"])
+                assert check.tiers == tuple(expected["tiers"])
+                assert check.task_name == f"dev:check-ci-{check_id}"
+                assert key in manifest["check_keys"]
+                assert check.command == expected["command"]
+        assert "ci.ghalint" not in manifest["check_keys"]
 
-    def test_ci_hook_snippets_are_file_scoped_deterministic_and_offline(self) -> None:
+    def test_ci_hook_snippets_are_file_scoped_deterministic_and_offline(self, subtests) -> None:
         actionlint_text = (REPO / "templates/hooks/ci.actionlint.yml").read_text(encoding="utf-8")
         zizmor_text = (REPO / "templates/hooks/ci.zizmor.yml").read_text(encoding="utf-8")
         for name, text in (
             ("ci.actionlint.yml", actionlint_text),
             ("ci.zizmor.yml", zizmor_text),
         ):
-            with self.subTest(hook=name):
-                self.assertIsNone(FORBIDDEN_HOOK_WORDS.search(text))
-                self.assertNotIn("@@", text)
-                self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
-        self.assertIn("- id: actionlint", actionlint_text)
-        self.assertIn(r"^\.github/workflows/[^/]+\.ya?ml$", actionlint_text)
-        self.assertIn(
-            "entry: actionlint -no-color -shellcheck= -pyflakes=",
-            actionlint_text,
-        )
-        self.assertIn("- id: zizmor-workflows", zizmor_text)
-        self.assertIn("- id: zizmor-actions", zizmor_text)
-        self.assertIn(r"^\.github/workflows/[^/]+\.ya?ml$", zizmor_text)
-        self.assertIn(r"^\.github/actions/[^/]+/action\.yml$", zizmor_text)
-        self.assertEqual(
-            zizmor_text.count("entry: zizmor --offline --format plain --no-progress --color never"),
-            2,
+            with subtests.test(hook=name):
+                assert FORBIDDEN_HOOK_WORDS.search(text) is None
+                assert "@@" not in text
+                assert re.search(r"(?m)^\s*(extends|remotes?|includes?):", text) is None
+        assert "- id: actionlint" in actionlint_text
+        assert r"^\.github/workflows/[^/]+\.ya?ml$" in actionlint_text
+        assert "entry: actionlint -no-color -shellcheck= -pyflakes=" in actionlint_text
+        assert "- id: zizmor-workflows" in zizmor_text
+        assert "- id: zizmor-actions" in zizmor_text
+        assert r"^\.github/workflows/[^/]+\.ya?ml$" in zizmor_text
+        assert r"^\.github/actions/[^/]+/action\.yml$" in zizmor_text
+        assert (
+            zizmor_text.count("entry: zizmor --offline --format plain --no-progress --color never")
+            == 2
         )
 
         project = self.make_project("ci-hooks", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         manifest = json.loads((project / ".devbase/manifest.json").read_text())
         hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         positions = [
             hooks.index(f"name: {job}")
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions")
         ]
-        self.assertEqual(positions, sorted(positions))
+        assert positions == sorted(positions)
         for name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-            with self.subTest(job=name):
+            with subtests.test(job=name):
                 block = hooks.split(f"- id: {name}\n")[1].split("- id: ")[0]
-                self.assertIn("files:", block)
-                self.assertIn("types: [file]", block)
-        self.assertNotIn("name: ruff", hooks)
+                assert "files:" in block
+                assert "types: [file]" in block
+        assert "name: ruff" not in hooks
 
-    def test_ci_gate_mapping_fast_full_and_rejections_name_ci_keys(self) -> None:
+    def test_ci_gate_mapping_fast_full_and_rejections_name_ci_keys(self, subtests) -> None:
         project = self.make_project("ci-gates", profiles=["core", "ci"])
-        self.assertEqual(self.run_cli("sync", project).returncode, 0)
+        assert self.run_cli("sync", project).returncode == 0
         config = self.make_config(profiles=["core", "ci"])
         mapping = self.mapping_for(config)
         expected = {
@@ -520,7 +503,7 @@ class CiContractsTests(unittest.TestCase):
             "ci.zizmor": "dev:check-ci-zizmor",
         }
         for key, task in expected.items():
-            self.assertEqual(mapping[key], task)
+            assert mapping[key] == task
         ci_tasks = sorted(expected.values())
         required = ["unit-test", *ci_tasks]
         fast = ["unit-test", *ci_tasks]
@@ -528,11 +511,11 @@ class CiContractsTests(unittest.TestCase):
         full = ["unit-test", *mapping.values()]
         self.write_gates(project, required, fast, prepush, full, mapping)
         ok = self.run_cli("gates", project)
-        self.assertEqual(ok.returncode, 0, combined(ok))
-        self.assertEqual(ok.stdout.strip(), "ok")
+        assert ok.returncode == 0, combined(ok)
+        assert ok.stdout.strip() == "ok"
 
         for key, task in expected.items():
-            with self.subTest(missing_mapping=key):
+            with subtests.test(missing_mapping=key):
                 missing_mapping = {k: v for k, v in mapping.items() if k != key}
                 self.write_gates(
                     project,
@@ -543,22 +526,22 @@ class CiContractsTests(unittest.TestCase):
                     missing_mapping,
                 )
                 missing = self.run_cli("gates", project)
-                self.assertNotEqual(missing.returncode, 0)
-                self.assertIn(key, combined(missing))
-                self.assertIn("not mapped", combined(missing))
+                assert missing.returncode != 0
+                assert key in combined(missing)
+                assert "not mapped" in combined(missing)
 
-            with self.subTest(missing_full=key):
+            with subtests.test(missing_full=key):
                 bad_full = [item for item in full if item != task]
                 self.write_gates(project, required, fast, prepush, bad_full, mapping)
                 not_full = self.run_cli("gates", project)
-                self.assertNotEqual(not_full.returncode, 0)
-                self.assertIn(key, combined(not_full))
-                self.assertIn("missing from full tier", combined(not_full))
+                assert not_full.returncode != 0
+                assert key in combined(not_full)
+                assert "missing from full tier" in combined(not_full)
 
         for check_id, expected_check in CI_CHECKS.items():
-            self.assertEqual(expected_check["tiers"], ["fast", "full"], check_id)
+            assert expected_check["tiers"] == ["fast", "full"], check_id
 
-    def test_ci_pins_backends_profile_tools_and_required_tools(self) -> None:
+    def test_ci_pins_backends_profile_tools_and_required_tools(self, subtests) -> None:
         canonical = tomllib.loads((REPO / "core/tools.toml").read_text(encoding="utf-8"))
         mise = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
         canonical_tools = canonical["tools"]
@@ -569,41 +552,42 @@ class CiContractsTests(unittest.TestCase):
             "aqua:zizmorcore/zizmor": "1.33.1",
         }
         for tool, version in expected_pins.items():
-            with self.subTest(tool=tool):
-                self.assertEqual(canonical_tools[tool], version)
-                self.assertEqual(mise_tools[tool], version)
-                self.assertTrue(tool.startswith("aqua:"))
-        self.assertEqual(
-            profile_tools["ci"],
-            ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"],
-        )
-        self.assertEqual(
-            profile_tools["core"],
-            ["task", "aqua:j178/prek", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
-        )
+            with subtests.test(tool=tool):
+                assert canonical_tools[tool] == version
+                assert mise_tools[tool] == version
+                assert tool.startswith("aqua:")
+        assert profile_tools["ci"] == ["aqua:rhysd/actionlint", "aqua:zizmorcore/zizmor"]
+        assert profile_tools["core"] == [
+            "task",
+            "aqua:j178/prek",
+            "python",
+            "gitleaks",
+            "trivy",
+            "aqua:jqlang/jq",
+        ]
         for plain_key in ("actionlint", "zizmor"):
-            self.assertNotIn(plain_key, canonical_tools)
-            self.assertNotIn(plain_key, mise_tools)
+            assert plain_key not in canonical_tools
+            assert plain_key not in mise_tools
         profile_tool_names = {tool for tools in profile_tools.values() for tool in tools}
         for forbidden in ("ghalint", "bun", "npm:vitepress"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, canonical_tools)
-                self.assertNotIn(forbidden, mise_tools)
-                self.assertNotIn(forbidden, profile_tool_names)
+            with subtests.test(forbidden=forbidden):
+                assert forbidden not in canonical_tools
+                assert forbidden not in mise_tools
+                assert forbidden not in profile_tool_names
         for tool in canonical_tools:
             lowered = tool.lower()
-            self.assertNotIn("ghalint", lowered)
-            self.assertNotIn("vitepress", lowered)
-            self.assertNotIn("bun", lowered)
+            assert "ghalint" not in lowered
+            assert "vitepress" not in lowered
+            assert "bun" not in lowered
 
         for tool in ("actionlint", "zizmor", "github-actions"):
-            with self.subTest(required_tool=tool):
-                self.assertIn(tool, DEVBASE.REQUIRED_TOOLS)
-                self.assertNotIn(tool, DEVBASE.OPTIONAL_TOOLS)
+            with subtests.test(required_tool=tool):
+                assert tool in DEVBASE.REQUIRED_TOOLS
+                assert tool not in DEVBASE.OPTIONAL_TOOLS
                 config = self.make_config(profiles=["core", "ci"], excluded_tools=[tool])
-                with self.assertRaises(DEVBASE.DevbaseError) as raised:
+                with pytest.raises(DEVBASE.DevbaseError) as raised:
                     DEVBASE.validate_config(config)
-                self.assertIn(tool, str(raised.exception))
+                assert tool in str(raised.value)
 
         rejected = self.make_project(
             "required-actionlint",
@@ -611,50 +595,51 @@ class CiContractsTests(unittest.TestCase):
             excluded_tools=["actionlint"],
         )
         proc = self.run_cli("sync", rejected)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("actionlint", combined(proc))
-        self.assertFalse((rejected / ".editorconfig").exists())
-        self.assertFalse((rejected / ".devbase/manifest.json").exists())
-        self.assertFalse((rejected / ".github/workflows/devbase-fast.yml").exists())
+        assert proc.returncode != 0
+        assert "actionlint" in combined(proc)
+        assert not (rejected / ".editorconfig").exists()
+        assert not (rejected / ".devbase/manifest.json").exists()
+        assert not (rejected / ".github/workflows/devbase-fast.yml").exists()
 
-        self.assertEqual(
-            DEVBASE.COMPONENT_TOOLS["core.license-policy"],
-            ("devbase-script",),
-        )
+        assert DEVBASE.COMPONENT_TOOLS["core.license-policy"] == (("devbase-script",))
         core_checks = tomllib.loads((REPO / "stacks/core/checks.toml").read_text(encoding="utf-8"))[
             "checks"
         ]
         license_check = next(check for check in core_checks if check["id"] == "license-policy")
-        self.assertEqual(license_check["tiers"], ["pre-push", "full"])
+        assert license_check["tiers"] == ["pre-push", "full"]
 
     # -- offline sync/check fixture and template consistency ------------
 
-    def test_publication_requires_explicit_boolean_and_survives_normalization(self) -> None:
-        self.assertIs(DEVBASE.load_config(REPO / ".devbase/config.toml")["publish_ci"], True)
+    def test_publication_requires_explicit_boolean_and_survives_normalization(
+        self, subtests
+    ) -> None:
+        assert DEVBASE.load_config(REPO / ".devbase/config.toml")["publish_ci"] is True
         project = self.make_project("publication", profiles=["core", "ci"])
         config_path = project / ".devbase/config.toml"
         for value in (True, False, "true", 1, "other/action@main"):
-            with self.subTest(value=value):
+            with subtests.test(value=value):
                 config = self.make_config(profiles=["core", "ci"])
                 config["publish_ci"] = value
                 DEVBASE.dump_config(config, config_path)
                 normalized = DEVBASE.load_config(config_path)
-                self.assertEqual(normalized["publish_ci"], value)
+                assert normalized["publish_ci"] == value
                 sync = self.run_cli("sync", project)
-                self.assertEqual(sync.returncode, 0, combined(sync))
+                assert sync.returncode == 0, combined(sync)
                 prefix = "$/" if value is True else "./"
                 for path in (project / ".github/workflows").glob("devbase-*.yml"):
-                    self.assertIn(f"uses: {prefix}.github/actions/devbase-setup", path.read_text())
-                self.assertEqual(self.run_cli("check", project).returncode, 0)
+                    assert f"uses: {prefix}.github/actions/devbase-setup" in path.read_text()
+                assert self.run_cli("check", project).returncode == 0
 
-    def test_isolated_fixture_sync_check_is_offline_and_matches_task_1_1_sources(self) -> None:
+    def test_isolated_fixture_sync_check_is_offline_and_matches_task_1_1_sources(
+        self, subtests
+    ) -> None:
         project = self.make_project("ci-sync", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination, source in CI_DESTINATIONS.items():
-            with self.subTest(destination=destination):
+            with subtests.test(destination=destination):
                 path = project / destination
-                self.assertTrue(path.is_file(), destination)
+                assert path.is_file(), destination
                 content = path.read_text(encoding="utf-8")
                 expected = (
                     (REPO / source)
@@ -665,38 +650,36 @@ class CiContractsTests(unittest.TestCase):
                         "actionlint 1.7.12 lacks $/ support",
                     )
                 )
-                self.assertEqual(content, expected)
-                self.assertTrue(content.startswith(MANAGED_HEADER))
-        self.assertFalse((project / ".github/workflows/ci.yml").exists())
+                assert content == expected
+                assert content.startswith(MANAGED_HEADER)
+        assert not (project / ".github/workflows/ci.yml").exists()
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["schema_version"], 3)
-        self.assertEqual(
-            manifest["base_source"],
+        assert manifest["schema_version"] == 3
+        assert manifest["base_source"] == (
             {
                 "url": DEVBASE.BASE_SOURCE_URL,
                 "commit": self._git(self.source, "rev-parse", "HEAD"),
-            },
+            }
         )
-        self.assertEqual(
-            {path for path in manifest["files"] if path.startswith(".github/")},
-            set(CI_DESTINATIONS),
+        assert {path for path in manifest["files"] if path.startswith(".github/")} == set(
+            CI_DESTINATIONS
         )
         for destination, source in CI_DESTINATIONS.items():
             entry = manifest["files"][destination]
-            self.assertEqual(entry["source"], source)
-            self.assertEqual(entry["profile"], "ci")
-            self.assertEqual(entry["tool"], "github-actions")
+            assert entry["source"] == source
+            assert entry["profile"] == "ci"
+            assert entry["tool"] == "github-actions"
 
         check = self.run_cli("check", project)
-        self.assertEqual(check.returncode, 0, combined(check))
-        self.assertEqual(check.stdout.strip(), "OK")
+        assert check.returncode == 0, combined(check)
+        assert check.stdout.strip() == "OK"
         second = self.run_cli("sync", project)
-        self.assertEqual(second.returncode, 0, combined(second))
-        self.assertIn("No changes", second.stdout)
+        assert second.returncode == 0, combined(second)
+        assert "No changes" in second.stdout
 
-        self.assertRegex(manifest["runtime_sha256"], r"^[0-9a-f]{64}$")
-        self.assertFalse(any(path.startswith(".devbase/") for path in manifest["files"]))
+        assert re.search(r"^[0-9a-f]{64}$", manifest["runtime_sha256"]) is not None
+        assert not any(path.startswith(".devbase/") for path in manifest["files"])
         managed_outputs = [project / destination for destination in CI_DESTINATIONS]
         for path in managed_outputs:
             text = path.read_text(encoding="utf-8")
@@ -708,16 +691,16 @@ class CiContractsTests(unittest.TestCase):
                 "AKIA",
                 "BEGIN PRIVATE KEY",
             ):
-                self.assertNotIn(forbidden, text, f"{path.name}: {forbidden}")
+                assert forbidden not in text, f"{path.name}: {forbidden}"
 
     def test_excluding_ci_github_after_sync_removes_managed_outputs_and_preserves_callers(
         self,
     ) -> None:
         project = self.make_project("exclude-ci-github-after-sync", profiles=["core", "ci"])
         sync = self.run_cli("sync", project)
-        self.assertEqual(sync.returncode, 0, combined(sync))
+        assert sync.returncode == 0, combined(sync)
         for destination in CI_DESTINATIONS:
-            self.assertTrue((project / destination).is_file(), destination)
+            assert (project / destination).is_file(), destination
 
         caller = project / ".github/workflows/ci.yml"
         docs_caller = project / ".github/workflows/docs.yml"
@@ -739,24 +722,24 @@ class CiContractsTests(unittest.TestCase):
         updated = self.make_config(profiles=["core", "ci"], exclude_components=["ci.github"])
         DEVBASE.dump_config(updated, project / ".devbase" / "config.toml")
         resync = self.run_cli("sync", project)
-        self.assertEqual(resync.returncode, 0, combined(resync))
+        assert resync.returncode == 0, combined(resync)
 
         for destination in CI_DESTINATIONS:
-            self.assertFalse((project / destination).exists(), destination)
-        self.assertEqual(caller.read_text(encoding="utf-8"), caller_text)
-        self.assertEqual(docs_caller.read_text(encoding="utf-8"), docs_text)
+            assert not (project / destination).exists(), destination
+        assert caller.read_text(encoding="utf-8") == caller_text
+        assert docs_caller.read_text(encoding="utf-8") == docs_text
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
-        self.assertNotIn("ci.github", manifest["components"])
-        self.assertFalse(any(path.startswith(".github/") for path in manifest["files"]))
-        self.assertIn("ci.actionlint", manifest["check_keys"])
-        self.assertIn("ci.zizmor", manifest["check_keys"])
-        self.assertEqual(self.run_cli("check", project).returncode, 0)
+        assert "ci.github" not in manifest["components"]
+        assert not any(path.startswith(".github/") for path in manifest["files"])
+        assert "ci.actionlint" in manifest["check_keys"]
+        assert "ci.zizmor" in manifest["check_keys"]
+        assert self.run_cli("check", project).returncode == 0
 
-    def test_dogfooded_and_bootstrap_gates_map_ci_tasks_in_fast_and_full(self) -> None:
+    def test_dogfooded_and_bootstrap_gates_map_ci_tasks_in_fast_and_full(self, subtests) -> None:
         root_tasks = (REPO / "taskfile.yml").read_text()
         for tier in DEVBASE.TIERS:
-            self.assertIn(f"- task --offline dev:{tier}", task_block(root_tasks, tier))
+            assert f"- task --offline dev:{tier}" in task_block(root_tasks, tier)
         expected_mapping = {
             "ci.actionlint": "dev:check-ci-actionlint",
             "ci.zizmor": "dev:check-ci-zizmor",
@@ -765,27 +748,23 @@ class CiContractsTests(unittest.TestCase):
 
         def assert_ci_gates(gates: dict, where: str) -> None:
             for tier in ("required", "fast", "full"):
-                with self.subTest(where=where, tier=tier):
-                    self.assertTrue(
-                        expected_tasks.issubset(set(gates[tier])),
-                        f"{where} {tier} missing CI tasks",
+                with subtests.test(where=where, tier=tier):
+                    assert expected_tasks.issubset(set(gates[tier])), (
+                        f"{where} {tier} missing CI tasks"
                     )
-            with self.subTest(where=where, mapping=True):
+            with subtests.test(where=where, mapping=True):
                 profile_checks = gates["profile_checks"]
                 for key, task in expected_mapping.items():
-                    self.assertEqual(profile_checks.get(key), task, f"{where}: {key}")
+                    assert profile_checks.get(key) == task, f"{where}: {key}"
 
         dogfood, checks = DEVBASE._load_gate_context(REPO, None)
-        self.assertEqual(DEVBASE.validate_gates_data(dogfood, checks), [])
+        assert DEVBASE.validate_gates_data(dogfood, checks) == []
         assert_ci_gates(dogfood, ".devbase/gates.toml")
 
         bootstrap_templates = sorted(
             (REPO / "templates/bootstrap").glob("*/.devbase/gates.toml.tmpl")
         )
-        self.assertIn(
-            REPO / "templates/bootstrap/_common/.devbase/gates.toml.tmpl",
-            bootstrap_templates,
-        )
+        assert REPO / "templates/bootstrap/_common/.devbase/gates.toml.tmpl" in bootstrap_templates
         checked: list[str] = []
         for path in bootstrap_templates:
             gates = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -793,9 +772,5 @@ class CiContractsTests(unittest.TestCase):
                 continue
             checked.append(path.relative_to(REPO).as_posix())
             assert_ci_gates(gates, path.relative_to(REPO).as_posix())
-        self.assertIn("templates/bootstrap/_common/.devbase/gates.toml.tmpl", checked)
-        self.assertGreaterEqual(len(checked), 6)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert "templates/bootstrap/_common/.devbase/gates.toml.tmpl" in checked
+        assert len(checked) >= 6

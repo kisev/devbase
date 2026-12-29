@@ -2,6 +2,11 @@
 # from GitHub by default. CI sets DEVBASE_TASKFILE to the verified local include.
 version: '3'
 
+# Keep direct checks and tier invocations on the same prepared environment.
+env:
+  UV_LOCKED: '1'
+  UV_OFFLINE: '1'
+
 vars:
   DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "@@DEVBASE_TASKFILE_SHA256@@"
 includes:
@@ -17,9 +22,9 @@ tasks:
       - task: dev:setup
 
   test:
-    desc: Run @@PROJECT_NAME@@ tests with standard-library unittest
+    desc: Run @@PROJECT_NAME@@ tests with pytest and pytest-xdist
     cmds:
-      - python3 -m unittest discover -s tests -v
+      - task --offline dev:check-python-pytest
 
   devbase-check:
     desc: Check DevBase managed files, content fingerprint and gates

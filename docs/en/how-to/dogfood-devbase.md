@@ -17,6 +17,21 @@ Active project config files in the repository root are **materialized managed fi
   `LICENSE`;
 - `.devbase/manifest.json`, `config.toml`, `gates.toml`.
 
+## Run the development tests
+
+Activate mise and run these commands from the DevBase checkout. Repeat `uv sync --locked` after lockfile changes.
+The development environment supplies imports for `ty` even when you only run `task fast`.
+
+```bash
+mise install
+uv sync --locked
+task test
+```
+
+DevBase runs `uv run --locked --offline pytest` with pytest-xdist by default. To debug a specific module
+serially, run `uv run --locked --offline pytest -n 0 tests/test_toolchain.py`.
+Each of `task pre-push` and `task full` runs the suite once. Commit hooks and `task fast` skip it.
+
 ## DevBase's own selection
 
 DevBase dogfoods component selection with the `core` and `ci` presets plus explicit docs and python components it

@@ -196,9 +196,11 @@ fenced-блоки. Полная проверка `mdformat` для докуме�
 Python 3.12 сохранял YAML frontmatter, тогда как markdownlint по-прежнему проверяет Markdown, а все гейты остаются
 неизменными. Ни один тест не вызывает `npx` или сеть.
 
+Перед переходом в офлайн подготовьте зависимости для разработки командой `uv sync --locked`.
+
 ```bash
-python3 -m unittest tests.test_devbase_skill -v
-python3 -m unittest tests.test_docs_examples -v
+uv run --locked --offline pytest tests/test_devbase_skill.py
+uv run --locked --offline pytest tests/test_docs_examples.py
 task fast
 task pre-push
 task full

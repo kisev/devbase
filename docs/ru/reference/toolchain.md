@@ -51,9 +51,11 @@ staticcheck = "2026.2.2"
 - `python.ty` использует `ty = "1.5.0"`. Его сгенерированный `ty.toml` настраивает Python 3.12 и исключает
   `.devbase/`.
 - `python.uv` закрепляет `uv = "0.14.0"` (mise registry, Apache-2.0 OR MIT).
-- `python.pytest` закрепляет `"pipx:pytest" = "9.2.0"` (backend pipx, MIT).
+- `"pipx:pytest" = "9.2.0"` позволяет установить pytest отдельно (backend pipx, MIT).
+- DevBase и шаблон Python используют одно окружение uv с pytest 9.2.0 и pytest-xdist 3.9.0
+  (оба под MIT). Активируйте Python из mise и выполните `uv sync --locked` до проверки типов или тестов.
 - Предпочтительный набор: `uv`/`ruff`/`ty`/pytest.
-- Стартовые проекты остаются на стандартной библиотеке.
+- CLI из шаблона использует только стандартную библиотеку.
 - Pytest не входит в `fast` и commit-хуки.
 
 ### Node и TypeScript

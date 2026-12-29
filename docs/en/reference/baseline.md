@@ -1160,6 +1160,32 @@ Ordinary staged Tombi ran lint and format once each. Only tree checks applied th
 `task --offline dev:check-python-ruff-check` and `task --offline dev:check-docs-tombi-format` each launched the
 tool once and exited 0 on both revisions. Nested Task launches per command fell from one in 0.3.0 to zero.
 
+## Parallel pytest checks on 2026-12-29
+
+Linux x86-64, 24 logical CPUs, Python 3.15.3, uv 0.14.0, Task 3.55.0. Both runs used prepared tools.
+The comparison covers the public local gate, including checks outside pytest. CI also runs a separate measurement.
+
+| Checkout | Command | Exit | Test seconds | Total seconds |
+| --- | --- | --- | --- | --- |
+| `373ac18` | `task full` | 0 | 298.366 | 317.85 |
+| Pytest migration on `373ac18`, 14 workers | `task full` | 0 | 30.57 | 50.35 |
+
+`uv sync --locked` installed pytest 9.2.0 and pytest-xdist 3.9.0. Both distributions declare MIT.
+The advisory inventory still reports incomplete license evidence. The two compact gate tests launched Task
+56 times in total, down from 136. The seven bootstrap suites now share their common checks.
+
+An exported tree lacked Git history. Repeating discovery in a clone passed 484 cases and 2,157 subtests.
+The first parallel migration run exposed 11 cache placement errors. Moving the caches outside the fixture
+projects fixed them. Formatting checks also caught generated pytest cache documentation and Markdown and TOML
+formatting issues. The corrected `task --offline fast` passed in 14.17 seconds (exit 0).
+`uv run --locked --offline pytest -q --durations=20 --tb=short` passed 489 cases and 2,152 subtests in
+41.54 seconds (exit 0). Four former subtests became separate cases and the standalone pin check moved to
+the lock assertions. A new CI preparation test and a second explicit sequence account for the other changes.
+
+Both generated projects passed offline. Each longer tier ran both greeting cases once and failed on an injected
+assertion. Two workers took about a second for this tiny suite. Serial debugging took about 0.04 seconds.
+Use a project name distinct from the test dependencies so uv can resolve the lock.
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in
