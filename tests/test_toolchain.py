@@ -16,7 +16,7 @@ SCRIPT = REPO / "scripts" / "devbase.py"
 # Tool key in mise/tools.toml -> executable name to invoke.
 TOOL_BINARIES = {
     "task": "task",
-    "lefthook": "lefthook",
+    "aqua:j178/prek": "prek",
     "python": "python",
     "node": "node",
     "gitleaks": "gitleaks",
@@ -51,6 +51,7 @@ BACKEND_PREFIXES = ("npm:", "pypi:", "pipx:", "aqua:", "go:")
 
 # Logical check tool name -> (canonical pin key, executable binary).
 LOGICAL_CHECK_TOOL_PINS = {
+    "prek": ("aqua:j178/prek", "prek"),
     "uv": ("uv", "uv"),
     "pytest": ("pipx:pytest", "pytest"),
     "oxlint": ("npm:oxlint", "oxlint"),
@@ -79,6 +80,7 @@ def _load_devbase_module():
 DEVBASE = _load_devbase_module()
 
 EXPECTED_PINS = {
+    "aqua:j178/prek": "0.6.2",
     "aqua:jqlang/jq": "1.8.2",
     "npm:markdownlint-cli2": "0.25.0",
     "pipx:mdformat": "1.0.0",
@@ -147,11 +149,11 @@ class ToolchainTests(unittest.TestCase):
                 self.assertIn(tool, canonical_tools, f"profile tool {tool} has no canonical pin")
                 self.assertIn(tool, mise_tools, f"profile tool {tool} is not pinned in mise.toml")
                 self.assertEqual(mise_tools[tool], canonical_tools[tool])
-        self.assertTrue({"task", "lefthook", "python"}.issubset(profile_tool_names))
+        self.assertTrue({"task", "aqua:j178/prek", "python"}.issubset(profile_tool_names))
         self.assertEqual(
             profile_tools,
             {
-                "core": ["task", "lefthook", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
+                "core": ["task", "aqua:j178/prek", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
                 "docs": [
                     "node",
                     "aqua:owenlamont/ryl",
@@ -189,6 +191,7 @@ class ToolchainTests(unittest.TestCase):
                 self.assertNotIn(scanner, profile_tool_names)
                 self.assertFalse(any(scanner in key.lower() for key in canonical_tools))
         removed_tools = (
+            "lefthook",
             "bun",
             "ghalint",
             "npm:vitepress",
@@ -198,7 +201,7 @@ class ToolchainTests(unittest.TestCase):
                 self.assertNotIn(tool, canonical_tools)
                 self.assertNotIn(tool, mise_tools)
                 self.assertNotIn(tool, profile_tool_names)
-        for plain_key in ("actionlint", "zizmor"):
+        for plain_key in ("actionlint", "zizmor", "prek"):
             with self.subTest(plain_tool_key=plain_key):
                 self.assertNotIn(plain_key, canonical_tools)
                 self.assertNotIn(plain_key, mise_tools)
@@ -234,6 +237,7 @@ class ToolchainTests(unittest.TestCase):
         self.assertEqual(
             set(LOGICAL_CHECK_TOOL_PINS),
             {
+                "prek",
                 "uv",
                 "pytest",
                 "oxlint",
@@ -281,10 +285,8 @@ class ToolchainTests(unittest.TestCase):
     def test_external_runtime_inputs_and_selected_checks_are_bound(self) -> None:
         for relative in (
             "scripts/devbase.py",
-            "scripts/devbase_hooks.py",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
-            "stacks/core/files/.devbase/lefthook.yml.tmpl",
+            "templates/hooks/core.prek.yml",
             "packs/licenses/license_policy.py",
         ):
             with self.subTest(runtime_input=relative):
@@ -310,6 +312,10 @@ class ToolchainTests(unittest.TestCase):
                 (REPO / "stacks" / "core" / "checks.toml").read_text(encoding="utf-8")
             )["checks"]
         }
+        self.assertEqual(
+            core_checks["prek-validate"]["command"],
+            "prek validate-config .pre-commit-config.yaml",
+        )
         self.assertEqual(
             core_checks["license-policy"]["command"],
             'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',

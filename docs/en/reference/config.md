@@ -189,9 +189,8 @@ Unselected components produce no artifacts, runtime tasks or hook jobs.
 ## Base source and CI checkout contract
 
 Consumers add the remote Taskfile include
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. They also add the remote
-lefthook `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-`configs: [remote/lefthook.yml]`. Then they run `task dev:setup`.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Run `task dev:setup`
+on a prepared checkout. Sync creates a missing `.pre-commit-config.yaml` for prek.
 
 No local DevBase checkout is required.
 `task dev:setup` initializes new projects and restores `base_source.commit` on existing clones.

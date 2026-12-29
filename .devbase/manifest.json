@@ -1,13 +1,13 @@
 {
-  "base_fingerprint": "8bbd4dd6436c44f7a6af45f1fdefcf3004f89a1090796e55f5355a7a7dfe4970",
-  "base_revision": "de9556b09be6a1081b902adfb83dc317842702476d924f7ede5258cc443d5a13",
+  "base_fingerprint": "25f64a77a4111be2bb39b3729a92aff860018b393922db930a96c958800ed60d",
+  "base_revision": "d3f3c86ab33151b354a9196b059d936d89efc7a9f466799ca05d175b7ff45e85",
   "base_source": {
-    "commit": "de9556b09be6a1081b902adfb83dc317842702476d924f7ede5258cc443d5a13",
+    "commit": "d3f3c86ab33151b354a9196b059d936d89efc7a9f466799ca05d175b7ff45e85",
     "url": "https://github.com/kisev/devbase.git"
   },
   "check_keys": [
     "core.sync-check",
-    "core.lefthook-validate",
+    "core.prek-validate",
     "core.license-policy",
     "docs.ryl-check",
     "docs.ryl-format",
@@ -24,7 +24,7 @@
   "components": [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -126,6 +126,6 @@
     }
   },
   "profiles": ["core", "ci"],
-  "runtime_sha256": "3bfbfd216ec2358015dad882fa206d3677cbd89100f075a1bd49a7155726233d",
+  "runtime_sha256": "9ee718ce4b0b2cecbdebbca809aed8f68d69611a0d85fe38962c46c3ce54eb9f",
   "schema_version": 3
 }

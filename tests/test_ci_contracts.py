@@ -283,9 +283,9 @@ class CiContractsTests(unittest.TestCase):
         manifest = json.loads((exclude_github / ".devbase/manifest.json").read_text())
         self.assertIn("ci.actionlint", manifest["check_keys"])
         self.assertIn("ci.zizmor", manifest["check_keys"])
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-            self.assertIn(f"name: {hook_name}", lefthook)
+            self.assertIn(f"name: {hook_name}", hooks)
         self.assertNotIn("ci.github", manifest["components"])
         self.assertIn("ci.actionlint", manifest["components"])
         self.assertIn("ci.zizmor", manifest["components"])
@@ -304,9 +304,9 @@ class CiContractsTests(unittest.TestCase):
         manifest = json.loads((exclude_checks / ".devbase/manifest.json").read_text())
         self.assertNotIn("ci.actionlint", manifest["check_keys"])
         self.assertNotIn("ci.zizmor", manifest["check_keys"])
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         for hook_name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-            self.assertNotIn(hook_name, lefthook)
+            self.assertNotIn(hook_name, hooks)
         self.assertEqual(
             [component for component in manifest["components"] if component.startswith("ci.")],
             ["ci.github"],
@@ -325,9 +325,9 @@ class CiContractsTests(unittest.TestCase):
         manifest = json.loads((only_actionlint / ".devbase/manifest.json").read_text())
         self.assertIn("ci.actionlint", manifest["check_keys"])
         self.assertNotIn("ci.zizmor", manifest["check_keys"])
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertIn("name: actionlint", lefthook)
-        self.assertNotIn("zizmor", lefthook)
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
+        self.assertIn("name: actionlint", hooks)
+        self.assertNotIn("zizmor", hooks)
         self.assertEqual(
             [component for component in manifest["components"] if component.startswith("ci.")],
             ["ci.actionlint"],
@@ -350,9 +350,9 @@ class CiContractsTests(unittest.TestCase):
             set(CI_DESTINATIONS),
         )
         self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertNotIn("actionlint", lefthook)
-        self.assertNotIn("zizmor", lefthook)
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
+        self.assertNotIn("actionlint", hooks)
+        self.assertNotIn("zizmor", hooks)
         self.assertEqual(self.run_cli("check", only_github).returncode, 0)
 
     def test_ci_profile_is_optional_and_unknown_profile_fails_before_writes(self) -> None:
@@ -363,9 +363,9 @@ class CiContractsTests(unittest.TestCase):
             self.assertFalse((project / destination).exists(), destination)
         manifest = json.loads((project / ".devbase/manifest.json").read_text())
         self.assertFalse(any(key.startswith("ci.") for key in manifest["check_keys"]))
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
-        self.assertNotIn("actionlint", lefthook)
-        self.assertNotIn("zizmor", lefthook)
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
+        self.assertNotIn("actionlint", hooks)
+        self.assertNotIn("zizmor", hooks)
         self.assertFalse(any(component.startswith("ci.") for component in manifest["components"]))
 
         unknown = self.make_project("unknown-ci", profiles=["core", "bogus"])
@@ -478,20 +478,18 @@ class CiContractsTests(unittest.TestCase):
                 self.assertIsNone(FORBIDDEN_HOOK_WORDS.search(text))
                 self.assertNotIn("@@", text)
                 self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
-        self.assertIn("- name: actionlint", actionlint_text)
-        self.assertIn('glob: ".github/workflows/*.{yml,yaml}"', actionlint_text)
+        self.assertIn("- id: actionlint", actionlint_text)
+        self.assertIn(r"^\.github/workflows/[^/]+\.ya?ml$", actionlint_text)
         self.assertIn(
-            "run: actionlint -no-color -shellcheck= -pyflakes= {staged_files}",
+            "entry: actionlint -no-color -shellcheck= -pyflakes=",
             actionlint_text,
         )
-        self.assertIn("- name: zizmor-workflows", zizmor_text)
-        self.assertIn("- name: zizmor-actions", zizmor_text)
-        self.assertIn('glob: ".github/workflows/*.{yml,yaml}"', zizmor_text)
-        self.assertIn('glob: ".github/actions/*/action.yml"', zizmor_text)
+        self.assertIn("- id: zizmor-workflows", zizmor_text)
+        self.assertIn("- id: zizmor-actions", zizmor_text)
+        self.assertIn(r"^\.github/workflows/[^/]+\.ya?ml$", zizmor_text)
+        self.assertIn(r"^\.github/actions/[^/]+/action\.yml$", zizmor_text)
         self.assertEqual(
-            zizmor_text.count(
-                "run: zizmor --offline --format plain --no-progress --color never {staged_files}"
-            ),
+            zizmor_text.count("entry: zizmor --offline --format plain --no-progress --color never"),
             2,
         )
 
@@ -499,21 +497,18 @@ class CiContractsTests(unittest.TestCase):
         sync = self.run_cli("sync", project)
         self.assertEqual(sync.returncode, 0, combined(sync))
         manifest = json.loads((project / ".devbase/manifest.json").read_text())
-        lefthook = DEVBASE.render_hooks(self.source, manifest["components"])
+        hooks = DEVBASE.render_hooks(self.source, manifest["components"])
         positions = [
-            lefthook.index(f"name: {job}")
+            hooks.index(f"name: {job}")
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions")
         ]
         self.assertEqual(positions, sorted(positions))
         for name in ("actionlint", "zizmor-workflows", "zizmor-actions"):
             with self.subTest(job=name):
-                match = re.search(rf"(?m)^    - name: {re.escape(name)}\n(?:      .*\n)+", lefthook)
-                self.assertIsNotNone(match, name)
-                assert match is not None
-                block = match.group(0)
-                self.assertIn("{staged_files}", block)
-                self.assertRegex(block, r"glob: \"\.github/(workflows|actions)/")
-        self.assertNotIn("name: ruff", lefthook)
+                block = hooks.split(f"- id: {name}\n")[1].split("- id: ")[0]
+                self.assertIn("files:", block)
+                self.assertIn("types: [file]", block)
+        self.assertNotIn("name: ruff", hooks)
 
     def test_ci_gate_mapping_fast_full_and_rejections_name_ci_keys(self) -> None:
         project = self.make_project("ci-gates", profiles=["core", "ci"])
@@ -584,7 +579,7 @@ class CiContractsTests(unittest.TestCase):
         )
         self.assertEqual(
             profile_tools["core"],
-            ["task", "lefthook", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
+            ["task", "aqua:j178/prek", "python", "gitleaks", "trivy", "aqua:jqlang/jq"],
         )
         for plain_key in ("actionlint", "zizmor"):
             self.assertNotIn(plain_key, canonical_tools)

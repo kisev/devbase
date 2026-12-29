@@ -36,7 +36,7 @@ component and all selected core and license-policy checks remain required.
 values must never be printed into command output, logs, fixtures, examples, docs or commits, `--no-banner` keeps output
 deterministic and `--exit-code 1` makes any finding fail the check. Do not disable redaction or publish raw findings.
 Fixture files contain no secret material, and tests use only a non-secret synthetic environment marker to prove the
-redaction wiring. The existing staged `secret-scan` hook in `core.lefthook`
+redaction wiring. The existing staged `secret-scan` hook in `core.prek`
 (`gitleaks protect --staged --redact --no-banner`) stays the only secret hook; the security profile adds no duplicate
 hook.
 

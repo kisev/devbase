@@ -210,113 +210,6 @@ tasks:
                           fail("Root Taskfile has ambiguous includes for the executed taskfile")
 
 
-          def verify_lefthook(commit):
-              candidates = [
-                  Path(name)
-                  for name in ("lefthook.yml", "lefthook.yaml")
-                  if Path(name).exists() or Path(name).is_symlink()
-              ]
-              if len(candidates) != 1:
-                  fail("Verified raw SHA mode requires one project lefthook.yml")
-              path = candidates[0]
-              if path.is_symlink() or not path.is_file():
-                  fail("Verified raw SHA mode requires a regular project lefthook.yml")
-              lines = []
-              for raw in path.read_text(encoding="utf-8").splitlines():
-                  line = strip_comment(raw)
-                  if not line.strip():
-                      continue
-                  prefix = line[: len(line) - len(line.lstrip())]
-                  if "\t" in prefix:
-                      fail("Verified raw SHA mode requires supported Lefthook indentation")
-                  lines.append((len(prefix), line.strip()))
-              tops = [i for i, (indent, content) in enumerate(lines) if indent == 0 and content == "remotes:"]
-              if len(tops) != 1:
-                  fail("Verified raw SHA mode requires one Lefthook remotes block")
-              start = tops[0]
-              block = []
-              for item in lines[start + 1 :]:
-                  if item[0] == 0:
-                      break
-                  block.append(item)
-              if not block:
-                  fail("Verified raw SHA mode requires one DevBase Lefthook remote")
-              item_indent = min(indent for indent, _ in block)
-              if not any(indent == item_indent and content.startswith("- ") for indent, content in block):
-                  fail("Verified raw SHA mode requires a supported Lefthook remotes list")
-              entries = []
-              current = None
-              pending_list = None
-              for indent, content in block:
-                  if indent == item_indent and content.startswith("- "):
-                      if current is not None:
-                          entries.append(current)
-                      current = {}
-                      pending_list = None
-                      rest = content[2:].strip()
-                      if ": " not in rest and not rest.endswith(":"):
-                          fail("Verified raw SHA mode requires supported Lefthook remote fields")
-                      key, _, value = rest.partition(":")
-                      key, value = key.strip(), value.strip()
-                      if key in current:
-                          fail("Verified raw SHA mode rejects duplicate Lefthook remote fields")
-                      current[key] = value
-                      if key == "configs" and not value:
-                          pending_list = []
-                      continue
-                  if current is None or indent <= item_indent:
-                      fail("Verified raw SHA mode requires supported Lefthook remotes list")
-                  if pending_list is not None:
-                      if indent > item_indent and content.startswith("- "):
-                          pending_list.append(content[2:].strip().strip("\"'"))
-                          continue
-                      current["configs"] = pending_list
-                      pending_list = None
-                  if ":" not in content:
-                      fail("Verified raw SHA mode requires supported Lefthook remote fields")
-                  key, _, value = content.partition(":")
-                  key, value = key.strip(), value.strip()
-                  if key in current:
-                      fail("Verified raw SHA mode rejects duplicate Lefthook remote fields")
-                  if key == "configs" and not value:
-                      pending_list = []
-                  current[key] = value
-              if current is not None:
-                  if pending_list is not None:
-                      current["configs"] = pending_list
-                  entries.append(current)
-              parsed = []
-              for entry in entries:
-                  if set(entry) != {"git_url", "ref", "configs"}:
-                      fail("Verified raw SHA mode requires git_url, ref and configs")
-                  git_url = entry["git_url"].strip("\"'")
-                  ref = entry["ref"].strip("\"'")
-                  configs_raw = entry["configs"]
-                  if isinstance(configs_raw, list):
-                      configs = configs_raw
-                  elif configs_raw.startswith("[") and configs_raw.endswith("]"):
-                      configs = [
-                          item.strip().strip("\"'")
-                          for item in configs_raw[1:-1].split(",")
-                          if item.strip()
-                      ]
-                  else:
-                      fail("Verified raw SHA mode requires supported configs list")
-                  parsed.append((git_url, ref, configs))
-              devbase = [entry for entry in parsed if entry[0] == repo]
-              if len(devbase) != 1:
-                  fail("Verified raw SHA mode requires exactly one DevBase Lefthook remote")
-              if any(
-                  configs == ["remote/lefthook.yml"] and git_url != repo
-                  for git_url, _, configs in parsed
-              ):
-                  fail("Verified raw SHA mode rejects ambiguous Lefthook remote configs")
-              git_url, ref, configs = devbase[0]
-              if ref != commit:
-                  fail("Verified raw SHA mode requires the same ref in Lefthook")
-              if configs != ["remote/lefthook.yml"]:
-                  fail("Verified raw SHA mode requires remote/lefthook.yml config")
-
           def include_digest(root):
               path = root / "remote/taskfile.yml"
               if path.is_symlink() or not path.is_file():
@@ -391,14 +284,16 @@ tasks:
               if not sha.fullmatch(ref) or not url.endswith(f"/kisev/devbase/{ref}/remote/taskfile.yml"):
                   fail("Expected a full DevBase SHA")
               raw_mode = True
-          if command in ("setup", "hook", "hook-check", "staged"):
-              args += ["--ref", ref]
-
           def launch(source, *options):
               engine = source / "scripts/devbase.py"
               if not engine.is_file() or engine.is_symlink():
                   fail("Missing DevBase engine: run task dev:setup")
-              sys.exit(subprocess.call([sys.executable, "-I", "-B", str(engine), command, *options, *args]))
+              result = subprocess.call([sys.executable, "-I", "-B", str(engine), command, *options, *args])
+              if not result and command == "setup" and not os.environ.get("CI"):
+                  selected = json.loads(manifest.read_bytes())["components"]
+                  if any((source / "templates/hooks" / f"{name}.yml").is_file() for name in selected):
+                      result = subprocess.call(["prek", "install", "--config", ".pre-commit-config.yaml"])
+              sys.exit(result)
 
           def launch_verified(source, commit, digest):
               if not commit or not full_sha.fullmatch(commit):
@@ -434,7 +329,7 @@ tasks:
                   fail("Invalid DevBase provenance: run task dev:sync")
               return commit, digest
 
-          # Keep the active staged index for shared hooks, isolate other Git operations.
+          # Retain the consumer index for working-tree checks only.
           for name in ("DIR COMMON_DIR WORK_TREE INDEX_FILE IMPLICIT_WORK_TREE OBJECT_DIRECTORY "
                        "ALTERNATE_OBJECT_DIRECTORIES QUARANTINE_PATH PREFIX GRAFT_FILE SHALLOW_FILE "
                        "REPLACE_REF_BASE NAMESPACE").split():
@@ -529,7 +424,6 @@ tasks:
           if raw_mode and command in ("setup", "sync"):
               if not declared_include:
                   fail("Raw SHA apply requires a verified include checksum")
-              verify_lefthook(ref)
 
           with tempfile.TemporaryDirectory(prefix="devbase.") as tmp:
               def git(*argv):
@@ -625,15 +519,3 @@ tasks:
   dev:check-*:
     <<: *entry
     desc: Run a selected component check
-
-  dev:hook:
-    <<: *entry
-    desc: Verify the offline hook environment and run Lefthook
-
-  dev:hook-check:
-    <<: *entry
-    desc: Verify the offline hook environment
-
-  dev:staged:
-    <<: *entry
-    desc: Run selected staged checks

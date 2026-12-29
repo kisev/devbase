@@ -73,7 +73,7 @@ The template has no `[licenses]` configuration. Excluding rust.deny removes only
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `rust.rustfmt.yml`: `rustfmt --check {staged_files}` on `*.rs`.
+- `rust.rustfmt.yml`: `rustfmt --check` on `*.rs`.
 - `rust.clippy`, `rust.nextest` and `rust.deny` have no hook snippets; lint, tests and dependency policy checks stay
   in the `pre-push`/`full` task tiers, not in `pre-commit`.
 

@@ -11,7 +11,7 @@ from scripts import devbase
 ROOT = Path(__file__).resolve().parents[1]
 FAST = [
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-docs-ryl-check",

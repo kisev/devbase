@@ -1,4 +1,0 @@
-pre-commit:
-  jobs:
-    - name: devbase-staged
-      run: task --offline dev:staged

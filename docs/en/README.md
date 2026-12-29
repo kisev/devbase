@@ -7,7 +7,7 @@ tasks, consult reference for exact contracts, and read explanation for the desig
 
 ## Tutorials
 
-- [Getting started](tutorials/getting-started.md) — adopt DevBase from remote GitHub Taskfile and lefthook includes
+- [Getting started](tutorials/getting-started.md) — adopt DevBase from remote GitHub Taskfile include
   with `task dev:setup` and a runnable component example.
 
 ## How-to guides
@@ -26,9 +26,6 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   fingerprint.
 - [Manage drift](how-to/manage-drift.md) — handle modified or missing managed files, local-edit and `LICENSE` conflicts.
 - [Measure gates](how-to/measure-gates.md) — measure tier and task durations with `task dev:measure`.
-- [Diagnose before Task](how-to/diagnose.md) — run reviewed standalone standard-library script bytes before Task
-  to inspect known 0.2.0 files and return one JSON v1 document; static causes and unknown boundaries only, without
-  auto-installation, full compatibility proof or OS isolation.
 - [Dogfood DevBase](how-to/dogfood-devbase.md) — DevBase's own component selection and source-vs-materialized files.
 - [Install the toolchain](how-to/install-toolchain.md) — install pinned tools and verify binary starts.
 
@@ -47,9 +44,6 @@ tasks, consult reference for exact contracts, and read explanation for the desig
   validation errors.
 - [CLI](reference/cli.md) — `sync`, `check`, `measure`, `gates` and the standalone license pack `licenses` command,
   flags and exit codes.
-- [Diagnostics reference](reference/diagnostics.md) — frozen JSON v1 contract, exit codes, safe-read and
-  unknown/neighbor boundaries for standalone `scripts/diagnose.py`; it does not replace Task checks or prove full hook
-  compatibility.
 - [Docs-site template](reference/docs-site.md) — VitePress `1.6.4` layout, pins, locales, Pages caller, optional
   `llms` output and offline/license boundaries.
 - [Gates](reference/gates.md) — tier contract, `[profile_checks]`, audit scheduling and review rules.

@@ -49,7 +49,7 @@ extra dependency.
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `go.fmt.yml`: runs `files=$(gofmt -l {staged_files}) && test -z "$files"` on staged `*.go` files only.
+- `go.fmt.yml`: runs `files=$(gofmt -l -- "$@") && test -z "$files"` on staged `*.go` files only.
 - `go.vet`, `go.staticcheck` and `go.govulncheck` have no hook snippet; vet, lint and vulnerability scanning stay out
   of `pre-commit`.
 

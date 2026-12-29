@@ -26,7 +26,7 @@ Remote adoption uses:
 
 - the remote Taskfile include
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- the remote lefthook `remotes` config (`configs: [remote/lefthook.yml]`);
+- project-owned `.pre-commit-config.yaml` for prek;
 - `task dev:setup`.
 
 No local DevBase checkout, symlink or `source` path is required.

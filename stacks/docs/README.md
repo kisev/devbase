@@ -63,12 +63,12 @@ to `full`; projects map `<profile>.<id>` check keys to runtime tasks under `[pro
 Each component has its own snippet in `templates/hooks/`, expanded under `pre-commit.jobs` only when that component is
 selected:
 
-- `docs.ryl.yml`: `ryl check {staged_files}` and `ryl format --check {staged_files}` on `*.{yaml,yml}`.
-- `docs.tombi.yml`: `tombi lint --offline {staged_files}` and `tombi format --check --offline {staged_files}` on
+- `docs.ryl.yml`: `ryl check` and `ryl format --check` on `*.{yaml,yml}`.
+- `docs.tombi.yml`: `tombi lint --offline` and `tombi format --check --offline` on
   `*.toml`.
-- `docs.markdownlint.yml`: `markdownlint-cli2 {staged_files}` on `*.{md,markdown}` (using auto-detected
+- `docs.markdownlint.yml`: `markdownlint-cli2` on `*.{md,markdown}` (using auto-detected
   `.markdownlint-cli2.jsonc`).
-- `docs.mdformat.yml`: `mdformat --check --exclude 'skills/**' {staged_files}` on `*.{md,markdown}`, preserving
+- `docs.mdformat.yml`: `mdformat --check` with `exclude: '^skills/'` on `*.{md,markdown}`, preserving
   skill frontmatter while keeping markdownlint coverage intact.
 
 All jobs are file-scoped, deterministic and run offline against local config files. No generative LLM/OCR or network

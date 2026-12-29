@@ -25,8 +25,8 @@ Profile groups:
 Profiles are additive (`core`, `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci`, `security`).
 Optional profiles are `docs`, `shell`, `python`, `rust`, `node`, `typescript`, `go`, `ci` and `security`.
 
-`.devbase/config.toml` selects effective components. Remote adoption omits `source` and uses remote Taskfile and
-lefthook includes with `task dev:setup`. Local self-hosted DevBase uses `source = "."`.
+`.devbase/config.toml` selects effective components. Remote adoption omits `source` and uses the remote Taskfile
+include with `task dev:setup`. Local self-hosted DevBase uses `source = "."`.
 Example consumer selection:
 
 ```toml
@@ -57,7 +57,7 @@ ruff = []
 - Profile and component metadata is centralized. There are no per-profile metadata files or component fragments.
   Source templates and executable checks live only under `stacks/<profile>/`. Selected artifacts are materialized as
   managed files and recorded in the manifest.
-- `.devbase/gates.toml`, root `taskfile.yml`, `lefthook.yml`, `AGENTS.md`, docs, `mise.toml` and
+- `.devbase/gates.toml`, root `taskfile.yml`, `AGENTS.md`, docs, `mise.toml` and
   `.devbase/config.toml` are project-owned and never written by sync.
 
 Every behavior change in DevBase goes through `openspec/changes/<name>/` with delta specs, design for shared behavior,
@@ -81,49 +81,24 @@ includes:
     checksum: *devbase_include_sha256
 ```
 
-Keep project jobs alongside the guard in root `lefthook.yml`:
-
-```yaml
-no_auto_install: true
-remotes:
-  - git_url: https://github.com/kisev/devbase.git
-    ref: main
-    configs: [remote/lefthook.yml]
-
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
-```
+Sync creates a missing project-owned `.pre-commit-config.yaml` with selected local jobs. Maintain it manually.
+Use `"aqua:j178/prek" = "0.6.2"` (MIT). Map `core.prek-validate` to `prek-validate`.
+Run `prek validate-config .pre-commit-config.yaml` explicitly so a missing file fails.
 
 No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release tags become
-normal after a release. Match both refs. For a full commit SHA, use
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default and the same
-SHA as the Lefthook ref. Keep tool caches outside Git.
+normal after a release. For a full commit SHA use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default.
+Keep tool caches outside Git.
 
 The engine `scripts/devbase.py` is standard-library only. It operates offline on a supplied checkout without fetching
 `base_source` itself.
 
-- On first adoption, `task dev:setup` initializes missing config and gates, syncs the selected ref and installs
-  the Git preflight. On a clone, setup restores the exact manifest commit without changing tracked files.
+- On first adoption, `task dev:setup` initializes missing config and gates, syncs the selected revision and installs
+  hooks. On a clone, setup restores the exact manifest commit without changing tracked files.
   If that commit is unavailable or conflicts with a SHA pin, stop. Never substitute a newer `main`.
-- Run setup again to recover a missing Task include, launcher or damaged runtime. The include checks the private
+- Run setup again to recover a missing Task include or damaged runtime. The include checks the private
   `$XDG_CACHE_HOME/devbase/<commit>/<runtime_sha256>` inventory before executing cached code.
   Use an absolute external cache root (default `~/.cache`). Links, unexpected files or changed bytes block execution.
-- Migrating active stock Lefthook wrappers requires preview and approval with
-  `DEVBASE_HOOK_MIGRATION=approve DEVBASE_HOOK_MAINTENANCE=all-git-stopped` after every owner has stopped all Git
-  operations in affected worktrees. DevBase verifies separate old-byte/mode backups and atomically replaces one
-  tested Linux x86-64 path at a time when the hook and hooks directory are owner-only writable, the hook has one link,
-  the hooks directory is on verified local ext4-family or tmpfs storage, the target identity still matches, the
-  trusted pinned Lefthook 2.3.3 binary path is independently verified and the setup lock and confirmed window hold.
-  Only exact stock bytes with that verified binary path qualify; DevBase never executes a path from the candidate
-  wrapper and refuses unconfirmed paths without changing modes or files. Ordinary setup without an active replacement
-  needs no confirmation. Interruption leaves each hook with old or new bytes, not a missing hook, but does not make a
-  multi-hook set atomic and does not protect against arbitrary writers. Keep backups. An interrupted process or any
-  failure after backups/replacements began leaves `.git/devbase-setup.lock` with owner review steps; preflight
-  refusal before migration starts leaves no new lock. An owner who verified no installer or Git operation is active
-  must remove the empty lock explicitly, never by PID or age. DevBase has no automatic whole-set or stale-lock
-  recovery.
 - Only `task dev:sync` follows updates. Review `task dev:sync -- --dry-run --target-commit <full SHA>` first and
   apply the same explicit target commit; fresh `task dev:setup -- --target-commit <full SHA>` also needs an exact
   target. Keep one reviewed YAML anchor for `DEVBASE_TASKFILE_SHA256` and native `checksum: *alias`.
@@ -141,17 +116,17 @@ The engine `scripts/devbase.py` is standard-library only. It operates offline on
 
 ### Migrate a pilot project
 
-1. Save edits and replace both project-owned entrypoints as shown above. Inspect the Git common directory
-   shared by linked worktrees. If an existing `pre-commit` hook, custom `core.hooksPath` or Lefthook checkout
-   conflicts, stop. Coordinate with all owners, preserve their jobs and resolve ownership before retrying setup.
-   Never delete or overwrite a shared checkout or hook automatically.
-2. With explicit operator permission, run `task dev:sync -- --dry-run` and inspect the planned removals.
+1. Save edits and inspect active hooks, `core.hooksPath` and linked worktrees with all owners.
+   Native installation may chain an existing `pre-commit` script and duplicate jobs. Stop on unresolved ownership.
+2. With explicit operator permission, update the Task include and preview the target as above.
    Sync retires only regular, manifest-owned legacy engine, Taskfile, hook and license files matching recorded
    hashes. Edited, linked or unowned legacy files require manual reconciliation even with `--resolve overwrite`.
-3. Run `task dev:sync`, then `task dev:setup`. Keep only `config.toml`, `gates.toml` and `manifest.json`
-   under `.devbase/`. Preserve unrelated files and review the diff.
-4. Verify with `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline full`.
-   To roll back, restore the reviewed project revision and its matching setup together.
+3. Apply the reviewed sync and reconcile project checks. Keep only `config.toml`, `gates.toml` and `manifest.json`
+   under `.devbase/`. Use `lefthook uninstall` only for confirmed stock hooks. Have owners retire identified
+   custom or legacy DevBase scripts explicitly. Preserve unrelated hooks.
+4. On a prepared checkout run `task dev:setup`, `task --offline dev:check` and `task --offline full`.
+   Test each event through Git and verify each expected check runs once. For rollback restore the reviewed
+   revision, pins, configuration and matching installation together.
 
 ## Manifest and provenance
 
@@ -257,30 +232,15 @@ other selected checks. Tool admission remains a separate permissive-only require
 `dev:check-*` resolves only selected checks from the verified catalog. Project tasks override `fast`, `pre-push`
 and `full` aliases. Nested Task calls run offline.
 
-Only `task dev:setup` installs the Git preflight. Never run Lefthook's installer separately.
-The installed `pre-commit` runs `task --offline dev:hook` before Lefthook, even for empty commits.
-Setup installs configured `commit-msg` and `pre-push` too. Run `task --offline dev:hook-check`
-to verify the actual executable wrappers. Use `use_stdin: true` for jobs that consume push input.
-It checks the runtime, selection, cached launcher bytes and effective jobs. Missing inputs block the commit.
-Shared setup and `hook-check` verify all affected worktrees' actual hooks paths, `core.hooksPath` origin/scope,
-merged Lefthook groups, personal configuration, launcher conflicts and extra known wrappers before shared writes
-and under the setup lock; incompatible state refuses with zero shared changes and preserves user hooks. Inventory
-anchors tool lookup to the initiating tree, refuses `LEFTHOOK_CONFIG` and mandatory dispatcher/tag/nested-job
-suppression, verifies staged snapshots through the private `_pre_commit` marker, rejects duplicate actual git-dir/index
-identities, and avoids following links or touching unmanaged hook events/files.
-Simple unconditional `pre-push` groups made only of allowlisted `commands` and/or `jobs` are forced on every
-push; mixed, filtered, conditional and personal-filtered groups keep native Lefthook file selection.
-Direct Lefthook runs retain `devbase-guard`, which can be skipped on an empty index.
-The native remote cache holds only the shared YAML launcher. It calls `task --offline dev:staged`.
-Its key follows native Lefthook 2.3.3 ref encoding by doubling each `-` (`test-ref` becomes `devbase-test--ref`);
-`main`, `0.2.0` and full 40/64-character SHAs keep their paths, unsupported refs fail before shared writes, and stale
-single-hyphen paths are left untouched.
-DevBase renders selected jobs into a private temporary config with `DEVBASE_RUNTIME` set to the absolute source.
-Keep the original Git bindings and active staged index during checks. Never fetch at hook time.
+Only `task dev:setup` installs hooks via `prek install`. Direct engine setup, sync and CI install no hooks.
+Use `default_install_hook_types` and matching `stages` for optional `commit-msg` and `pre-push` jobs.
+For a project gate on every push, including empty commits, set `always_run: true` and `pass_filenames: false`
+and call the project task offline. Keep Git environment cleanup local to the Task invocation.
 
-Remote Lefthook jobs are deterministic and file-scoped. Excluding `core.lefthook` skips its core jobs while
-retaining other selected components. Hooks contain no generative LLM/OCR review and no license audit hook. The
-existing staged `secret-scan` job in `core.lefthook` remains the only commit-level secret hook.
+Local prek jobs are deterministic and file-scoped. They need no hook cache or DevBase dispatcher.
+Excluding `core.prek` skips core jobs while retaining independently selected hooks and the prek pin.
+The staged `secret-scan` in `core.prek` remains the only commit-level secret hook. Keep license reporting
+and generative LLM/OCR review out of commit hooks.
 
 ## Tool admission
 
@@ -368,11 +328,9 @@ enable it with `openspec config profile` and `openspec update`.
 No secrets belong in files, fixtures, examples, docs, logs or commits. Keep credentials only in environment variables
 and never print them. Tests and fixtures must run offline without network dependencies or secret material.
 
-The pre-Task diagnostic is a standalone reviewed copy of `scripts/diagnose.py` (`python3 -I -B`). Running it from a
-checkout executes that checkout's bytes and is not automatically trusted; it is not auto-installed, does not prove full
-hook compatibility, repair files or provide OS isolation, and reports only bounded static facts and unknown boundaries.
-See the [diagnose guide](../../../docs/en/how-to/diagnose.md) and
-[diagnostics reference](../../../docs/en/reference/diagnostics.md).
+If Task cannot load the project, inspect the root `taskfile.yml`, its YAML, include URL and checksum,
+and check tool availability before running project code. Restore missing or malformed inputs from a reviewed
+revision. Only in a trusted, prepared checkout run `task --offline dev:check` and inspect native hook errors.
 
 Hooks stay offline against local config with no hook-time base fetch or generative review.
 

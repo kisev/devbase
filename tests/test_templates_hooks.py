@@ -5,7 +5,6 @@ from __future__ import annotations
 import configparser
 import importlib.util
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -15,6 +14,8 @@ import tomllib
 import unittest
 from pathlib import Path
 from typing import ClassVar
+
+from tests.remote_target import fixture_env
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
@@ -85,10 +86,8 @@ def hook_job_markers(profile: str) -> set[str]:
         path = REPO / "templates" / "hooks" / f"{component}.yml"
         if not path.is_file():
             continue
-        for match in re.finditer(
-            r"(?m)^\s*-\s+name:\s*(\S+)\s*$", path.read_text(encoding="utf-8")
-        ):
-            markers.add(f"name: {match.group(1)}")
+        for match in re.finditer(r"(?m)^\s*-\s+id:\s*(\S+)\s*$", path.read_text(encoding="utf-8")):
+            markers.add(f"- id: {match.group(1)}")
     return markers
 
 
@@ -100,10 +99,10 @@ EXPECTED_CHECKS: dict[str, dict[str, tuple[str, str, str, tuple[str, ...]]]] = {
             'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project . --devbase "$DEVBASE_RUNTIME"',
             ("fast", "pre-push", "full"),
         ),
-        "lefthook-validate": (
-            "core.lefthook",
-            "lefthook",
-            "lefthook validate",
+        "prek-validate": (
+            "core.prek",
+            "prek",
+            "prek validate-config .pre-commit-config.yaml",
             ("fast", "full"),
         ),
         "license-policy": (
@@ -329,28 +328,12 @@ def render_template(
     return PLACEHOLDER_RE.sub(replace, text)
 
 
-def compose_lefthook(
+def compose_prek(
     profiles: tuple[str, ...] = PROFILE_ORDER,
     components: tuple[str, ...] = (),
     exclude_components: tuple[str, ...] = (),
 ) -> str:
     return DEVBASE.render_hooks(REPO, selected_components(profiles, components, exclude_components))
-
-
-def task_block(text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def command_variants(command: str) -> tuple[str, ...]:
-    escaped = json.dumps(command)[1:-1]
-    return (command, escaped, json.dumps(command), command.replace("'", "''"))
 
 
 def run_command(
@@ -389,7 +372,7 @@ class TemplateFilesTests(unittest.TestCase):
             for path in root.glob("**/*.tmpl")
             if path.is_file()
         }
-        self.assertEqual(declared | {DEVBASE.HOOK_TEMPLATE}, actual)
+        self.assertEqual(declared, actual)
 
     def test_templates_use_only_supported_placeholders(self) -> None:
         allowed_exact = {
@@ -799,7 +782,7 @@ class ProfileCheckContractTests(unittest.TestCase):
                 "secrets",
                 "vulnerabilities",
                 "sync-check",
-                "lefthook-validate",
+                "prek-validate",
                 "license-policy",
             },
         )
@@ -814,33 +797,33 @@ class HookSnippetTests(unittest.TestCase):
     )
 
     EXPECTED_COMMANDS: ClassVar[dict[str, tuple[str, ...]]] = {
+        "core.prek": (
+            "gitleaks protect --staged --redact --no-banner",
+            "git diff --cached --check",
+        ),
         "docs.ryl": (
-            "ryl check {staged_files}",
-            "ryl format --check {staged_files}",
+            "ryl check",
+            "ryl format --check",
         ),
         "docs.tombi": (
-            "tombi lint --offline {staged_files}",
-            "tombi format --check --offline {staged_files}",
+            "tombi lint --offline",
+            "tombi format --check --offline",
         ),
-        "docs.markdownlint": ("markdownlint-cli2 {staged_files}",),
-        "docs.mdformat": ("mdformat --check --exclude 'skills/**' {staged_files}",),
-        "shell.shellcheck": ("shellcheck {staged_files}",),
-        "shell.shfmt": (
-            'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt --staged',
-        ),
+        "docs.markdownlint": ("markdownlint-cli2",),
+        "docs.mdformat": ("mdformat --check",),
+        "shell.shellcheck": ("shellcheck --",),
+        "shell.shfmt": ("shfmt -d --",),
         "python.ruff": (
-            "ruff check --force-exclude {staged_files}",
-            "ruff format --check --force-exclude {staged_files}",
+            "ruff check --force-exclude",
+            "ruff format --check --force-exclude",
         ),
-        "rust.rustfmt": ("rustfmt --check {staged_files}",),
-        "node.oxlint": ("oxlint {staged_files}",),
-        "typescript.oxlint": ("oxlint {staged_files}",),
+        "rust.rustfmt": ("rustfmt --check",),
+        "node.oxlint": ("oxlint",),
+        "typescript.oxlint": ("oxlint",),
         "python.uv": ("uv lock --check --offline",),
-        "go.fmt": ('files=$(gofmt -l {staged_files}) && test -z "$files"',),
-        "ci.actionlint": ("actionlint -no-color -shellcheck= -pyflakes= {staged_files}",),
-        "ci.zizmor": (
-            "zizmor --offline --format plain --no-progress --color never {staged_files}",
-        ),
+        "go.fmt": ('files=$(gofmt -l -- "$@") && test -z "$files"',),
+        "ci.actionlint": ("actionlint -no-color -shellcheck= -pyflakes=",),
+        "ci.zizmor": ("zizmor --offline --format plain --no-progress --color never",),
     }
 
     def test_component_hook_snippets_exist(self) -> None:
@@ -884,30 +867,22 @@ class HookSnippetTests(unittest.TestCase):
                 self.assertIsNone(
                     self.FORBIDDEN_WORDS.search(text), f"forbidden command or wording in {path}"
                 )
-                self.assertNotIn("@@", text)
-                self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
+                rendered = DEVBASE.render_hooks(REPO, [component])
+                self.assertNotIn("@@", rendered)
+                self.assertNotRegex(rendered, r"(?m)^\s*(extends|remotes?|includes?):")
+                self.assertIn("repo: local", rendered)
                 for command in expected_commands:
-                    self.assertIn(command, text)
-
-                job_blocks = re.split(r"(?m)^- ", text)
-                job_blocks = [
-                    block
-                    for block in job_blocks
-                    if block.strip() and not block.lstrip().startswith("#")
-                ]
-                self.assertGreaterEqual(len(job_blocks), len(expected_commands))
-                for block in job_blocks:
-                    with self.subTest(component=component, job=block.splitlines()[0]):
-                        self.assertIn("name:", block)
-                        self.assertIn("glob:", block)
-                        self.assertIn("run:", block)
-                        if component in self.EXPECTED_COMMANDS and any(
-                            "{staged_files}" in command for command in expected_commands
-                        ):
-                            self.assertIn("{staged_files}", block)
-                for line in text.splitlines():
-                    if line.strip() and not line.lstrip().startswith("#"):
-                        self.assertRegex(line, r"^- |^  \S")
+                    self.assertIn(command, rendered)
+                jobs = rendered.split("      - id: ")[1:]
+                self.assertGreaterEqual(len(jobs), len(expected_commands))
+                for job in jobs:
+                    self.assertIn("language: unsupported", job)
+                    self.assertIn("entry:", job)
+                    if component == "core.prek":
+                        self.assertIn("pass_filenames: false", job)
+                    else:
+                        self.assertIn("files:", job)
+                        self.assertIn("types: [file]", job)
 
     def test_docs_mdformat_check_and_hook_exclude_skills(self) -> None:
         docs_checks = tomllib.loads(
@@ -917,7 +892,8 @@ class HookSnippetTests(unittest.TestCase):
         self.assertIn("--exclude 'skills/**'", mdformat["command"])
         self.assertEqual(mdformat["tiers"], ["fast", "full"])
         hook = (REPO / "templates" / "hooks" / "docs.mdformat.yml").read_text(encoding="utf-8")
-        self.assertIn("mdformat --check --exclude 'skills/**' {staged_files}", hook)
+        self.assertIn("mdformat --check", hook)
+        self.assertIn("exclude: '^skills/'", hook)
         readme = (REPO / "stacks" / "docs" / "README.md").read_text(encoding="utf-8")
         self.assertIn("--exclude 'skills/**'", readme)
         self.assertIn("markdownlint", readme)
@@ -926,17 +902,17 @@ class HookSnippetTests(unittest.TestCase):
         docs_hook = (REPO / "templates" / "hooks" / "docs.markdownlint.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("markdownlint-cli2 {staged_files}", docs_hook)
+        self.assertIn("markdownlint-cli2", docs_hook)
         config_template = TEMPLATES["docs.markdownlint"][".markdownlint-cli2.jsonc"]
         self.assertEqual(config_template, "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl")
         self.assertFalse((REPO / "stacks" / "docs" / "files" / ".markdownlint.json.tmpl").exists())
 
-    def test_composed_lefthook_config_validates(self) -> None:
-        lefthook = shutil.which("lefthook")
-        self.assertIsNotNone(lefthook, "lefthook must be installed for hook validation")
-        assert lefthook is not None
+    def test_composed_prek_config_validates(self) -> None:
+        prek = shutil.which("prek")
+        self.assertIsNotNone(prek, "prek must be installed for hook validation")
+        assert prek is not None
 
-        composed = compose_lefthook(PROFILE_ORDER)
+        composed = compose_prek(PROFILE_ORDER)
         self.assertNotIn("@@", composed)
         ordered_markers = (
             "name: secret-scan",
@@ -970,27 +946,27 @@ class HookSnippetTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as tmp,
             ):
                 project = Path(tmp)
-                (project / "lefthook.yml").write_text(
-                    compose_lefthook(profiles, components, excluded), encoding="utf-8"
+                (project / DEVBASE.HOOK_CONFIG).write_text(
+                    compose_prek(profiles, components, excluded), encoding="utf-8"
                 )
-                init = run_command(["git", "init", "-q"], project)
-                self.assertEqual(init.returncode, 0, init.stderr)
-                result = run_command([lefthook, "validate"], project)
+                env = fixture_env()
+                env["PREK_HOME"] = str(project / "cache")
+                result = run_command(
+                    [prek, "validate-config", DEVBASE.HOOK_CONFIG], project, env=env
+                )
                 self.assertEqual(
                     result.returncode,
                     0,
-                    f"lefthook validate failed for profiles={profiles} components={components} "
+                    f"prek validate failed for profiles={profiles} components={components} "
                     f"excluded={excluded}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
                 )
 
-    def test_core_lefthook_template_has_required_base_jobs(self) -> None:
-        template = (REPO / DEVBASE.HOOK_TEMPLATE).read_text(encoding="utf-8")
+    def test_core_prek_template_has_required_base_jobs(self) -> None:
+        template = DEVBASE.render_hooks(REPO, ["core.prek"])
         self.assertIn("gitleaks protect --staged --redact --no-banner", template)
         self.assertIn("git diff --cached --check", template)
         self.assertEqual(template.count("gitleaks"), 1)
-        self.assertEqual(template.count("@@HOOK_JOBS@@"), 1)
-        self.assertIn("pre-commit:", template)
-        self.assertIn("NOT a commit or push hook", template)
+        self.assertIn("default_install_hook_types: [pre-commit]", template)
         self.assertNotRegex(template, r"(?m)^\s*(extends|remotes?|includes?):")
 
 
@@ -1003,12 +979,12 @@ class TaskfileFragmentTests(unittest.TestCase):
             "dev:check",
             "dev:measure",
             "dev:check-*",
-            "dev:hook",
-            "dev:hook-check",
-            "dev:staged",
+            "dev:setup",
         ):
             with self.subTest(task=task_name):
                 self.assertIn(f"{task_name}:", text)
+        self.assertNotIn("dev:hook", text)
+        self.assertNotIn("dev:staged", text)
         self.assertNotIn(".devbase/devbase.py", text)
         self.assertNotIn(".devbase/taskfile.yml", text)
         self.assertIn("{{.ROOT_DIR}}", text)
@@ -1028,7 +1004,7 @@ class RenderingIntegrationTests(unittest.TestCase):
 
     def _sync(self, project: Path) -> subprocess.CompletedProcess[str]:
         script = self._assert_script_available()
-        env = os.environ.copy()
+        env = fixture_env()
         for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             env.pop(key, None)
         return run_command(
@@ -1073,19 +1049,20 @@ class RenderingIntegrationTests(unittest.TestCase):
         )
         (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
 
-    def _assert_generated_checks(self, taskfile: str, profiles: tuple[str, ...]) -> None:
-        for profile in profiles:
-            for check_id, (_component, _tool, command, _tiers) in load_profile_checks(
-                profile
-            ).items():
-                task_name = f"dev:check-{profile}-{check_id}"
-                with self.subTest(profile=profile, check=check_id):
-                    block = task_block(taskfile, task_name)
-                    variants = command_variants(command)
-                    self.assertTrue(
-                        any(variant in block for variant in variants),
-                        f"{task_name} does not include command {command!r}:\n{block}",
-                    )
+    def _assert_selected_checks(self, checks, profiles: tuple[str, ...]) -> None:
+        expected = {
+            f"dev:check-{profile}-{check_id}": metadata
+            for profile in profiles
+            for check_id, metadata in load_profile_checks(profile).items()
+        }
+        self.assertEqual(len(checks), len(expected))
+        self.assertEqual(
+            {
+                check.task_name: (check.component, check.tool, check.command, check.tiers)
+                for check in checks
+            },
+            expected,
+        )
 
     def test_all_profiles_render_deterministically(self) -> None:
         # node and typescript intentionally share destination paths and require
@@ -1107,20 +1084,18 @@ class RenderingIntegrationTests(unittest.TestCase):
             self.assertFalse((project / ".markdownlint.json").exists())
 
             manifest = json.loads((project / ".devbase/manifest.json").read_bytes())
-            lefthook = DEVBASE.render_hooks(REPO, manifest["components"])
+            prek = DEVBASE.render_hooks(REPO, manifest["components"])
             markers = ("markdownlint", "shellcheck", "ruff-check", "rustfmt", "oxlint")
             self.assertEqual(
-                [lefthook.index(marker) for marker in markers],
-                sorted(lefthook.index(marker) for marker in markers),
+                [prek.index(marker) for marker in markers],
+                sorted(prek.index(marker) for marker in markers),
             )
 
             checks = DEVBASE.load_profile_checks(
                 REPO, None, DEVBASE.load_config(project / ".devbase/config.toml")
             )
             self.assertEqual(manifest["check_keys"], [check.key for check in checks])
-            self._assert_generated_checks(
-                DEVBASE.render_profile_check_tasks(checks, ""), all_profiles
-            )
+            self._assert_selected_checks(checks, all_profiles)
 
             rendered_destinations = {
                 destination
@@ -1209,27 +1184,19 @@ class RenderingIntegrationTests(unittest.TestCase):
                 checks = DEVBASE.load_profile_checks(
                     REPO, None, DEVBASE.load_config(project / ".devbase/config.toml")
                 )
-                managed_taskfile = DEVBASE.render_profile_check_tasks(checks, "")
-                self._assert_generated_checks(managed_taskfile, ("core", selected))
-                for profile in PROFILE_ORDER:
-                    if profile != selected:
-                        self.assertNotIn(
-                            f"dev:check-{profile}-",
-                            managed_taskfile,
-                            f"unselected profile {profile} generated check task for selection {selected}",
-                        )
+                self._assert_selected_checks(checks, ("core", selected))
 
                 manifest = json.loads((project / ".devbase/manifest.json").read_bytes())
-                lefthook = DEVBASE.render_hooks(REPO, manifest["components"])
+                prek = DEVBASE.render_hooks(REPO, manifest["components"])
                 selected_markers = hook_job_markers(selected)
                 for profile in PROFILE_ORDER:
                     markers = hook_job_markers(profile)
                     if profile == selected:
                         for marker in markers:
-                            self.assertIn(marker, lefthook)
+                            self.assertIn(marker, prek)
                     else:
                         for marker in markers - selected_markers:
-                            self.assertNotIn(marker, lefthook)
+                            self.assertNotIn(marker, prek)
                 for destination in (*PROFILE_TEMPLATES["core"], *PROFILE_TEMPLATES[selected]):
                     self.assertNotIn(
                         "@@",

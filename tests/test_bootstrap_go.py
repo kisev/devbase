@@ -80,7 +80,6 @@ RENDERED_FILES = {
     "go.mod",
     "internal/app/app.go",
     "internal/app/app_test.go",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
 }
@@ -99,13 +98,12 @@ PROJECT_OWNED_PATHS = (
     "go.mod",
     "internal/app/app.go",
     "internal/app/app_test.go",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
 )
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -117,7 +115,7 @@ EXPECTED_PROFILE_CHECKS = {
 EXPECTED_TIERS = {
     "required": {
         "devbase-check",
-        "lefthook-validate",
+        "prek-validate",
         "dev:check-ci-actionlint",
         "dev:check-ci-zizmor",
         "dev:check-core-license-policy",
@@ -129,7 +127,7 @@ EXPECTED_TIERS = {
     },
     "fast": {
         "devbase-check",
-        "lefthook-validate",
+        "prek-validate",
         "dev:check-ci-actionlint",
         "dev:check-ci-zizmor",
         "dev:check-go-gofmt",
@@ -138,7 +136,7 @@ EXPECTED_TIERS = {
     },
     "pre-push": {
         "devbase-check",
-        "lefthook-validate",
+        "prek-validate",
         "dev:check-ci-actionlint",
         "dev:check-ci-zizmor",
         "test",
@@ -149,7 +147,7 @@ EXPECTED_TIERS = {
     },
     "full": {
         "devbase-check",
-        "lefthook-validate",
+        "prek-validate",
         "dev:check-ci-actionlint",
         "dev:check-ci-zizmor",
         "test",
@@ -162,7 +160,7 @@ EXPECTED_TIERS = {
 }
 EXPECTED_TOOLS = {
     "task": "3.55.0",
-    "lefthook": "2.3.3",
+    "aqua:j178/prek": "0.6.2",
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
@@ -176,7 +174,7 @@ EXPECTED_TOOLS = {
 EXPECTED_COMPONENTS = [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -458,7 +456,6 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 first / ".devbase" / "gates.toml",
                 first / "mise.toml",
                 first / "taskfile.yml",
-                first / "lefthook.yml",
                 first / ".github" / "workflows" / "ci.yml",
             ):
                 self.assertNotIn("commitlint", read(config_path).lower(), f"in {config_path}")
@@ -572,7 +569,7 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                 fast_calls,
                 {
                     "devbase-check",
-                    "lefthook-validate",
+                    "prek-validate",
                     "dev:check-ci-actionlint",
                     "dev:check-ci-zizmor",
                     "dev:check-go-gofmt",
@@ -763,7 +760,6 @@ class BootstrapGoTemplateTests(unittest.TestCase):
                     tomllib.loads(read(project / relative))
             for path, root_keys in (
                 (project / "taskfile.yml", ("version", "includes", "tasks")),
-                (project / "lefthook.yml", ("remotes",)),
                 (
                     project / ".github/workflows/ci.yml",
                     ("name", "on", "permissions", "jobs"),
@@ -910,13 +906,13 @@ class BootstrapGoFixtureTests(unittest.TestCase):
             self.assertNotIn("dev:check-core-secrets", commands)
             self.assertNotIn("dev:check-core-vulnerabilities", commands)
 
-            generated_lefthook = devbase.render_hooks(ROOT, manifest["components"])
-            self.assertIn("- name: gofmt", generated_lefthook)
-            self.assertIn('glob: "*.go"', generated_lefthook)
-            self.assertIn("gofmt -l {staged_files}", generated_lefthook)
-            self.assertNotIn("govulncheck", generated_lefthook)
-            self.assertNotIn("staticcheck", generated_lefthook)
-            self.assertNotIn("go vet", generated_lefthook)
+            hooks = (project / ".pre-commit-config.yaml").read_text()
+            self.assertIn("id: gofmt", hooks)
+            self.assertIn(r"\.go$", hooks)
+            self.assertIn('gofmt -l -- "$@"', hooks)
+            self.assertNotIn("govulncheck", hooks)
+            self.assertNotIn("staticcheck", hooks)
+            self.assertNotIn("go vet", hooks)
 
             for relative in PROJECT_OWNED_PATHS:
                 self.assertEqual(

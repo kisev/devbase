@@ -15,6 +15,7 @@ DevBase закрепляет выбранные инструменты в `core/
 
 ```toml
 [tools]
+"aqua:j178/prek" = "0.6.2"
 python = "3.15.3"
 tombi = "1.12.1"
 node = "26.15.1"

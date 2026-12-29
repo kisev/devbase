@@ -12,6 +12,12 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ### Changed
 
+- **Breaking**. [Migrate from Lefthook](../docs/en/how-to/update-base.md) to prek 0.6.2 before setup.
+  Projects own `.pre-commit-config.yaml`. The hook launcher, `dev:hook`, `dev:hook-check` and `dev:staged` are gone.
+  Staged Tombi runs lint and format only. The optional uv schema check remains in `fast` and `full`.
+- **Breaking**. Removed `scripts/diagnose.py` and its JSON v1 interface.
+  See [troubleshooting](../docs/en/reference/cli.md).
+- Checks with literal arguments now run directly in the project root without a second Task process.
 - **Breaking**. The license task reports evidence, possible conflicts and missing coverage without blocking.
   Trivy identifies licenses and jq reads the bundled OSADL snapshot for single identifiers.
   The old policy table, exceptions, MIT evaluator and JSON verdicts are retired.
@@ -27,8 +33,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
   emit one UTF-8 JSON v1 document with separate required/requested/available/checked facts, simultaneous provable
   causes and explicit unknown boundaries. Running it from a cold checkout executes that checkout's bytes and is not
   automatically trusted; it is not auto-installed, does not prove full hook compatibility, perform repairs or provide
-  OS isolation. See the [diagnose guide](../docs/en/how-to/diagnose.md) and
-  [diagnostics reference](../docs/en/reference/diagnostics.md).
+  OS isolation. See the [diagnose guide](https://github.com/kisev/devbase/blob/0.3.0/docs/en/how-to/diagnose.md) and
+  [diagnostics reference](https://github.com/kisev/devbase/blob/0.3.0/docs/en/reference/diagnostics.md).
 - The [architecture guide](../docs/en/explanation/architecture.md) now distinguishes the current rules for managed
   files and mandatory `core` from the proposed changes to component selection and local configuration.
 

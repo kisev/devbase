@@ -16,6 +16,8 @@ import unittest
 from pathlib import Path
 from typing import TypedDict
 
+from tests.remote_target import fixture_env
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 
@@ -49,17 +51,6 @@ includes:
   devbase:
     taskfile: '{{.DEVBASE_TASKFILE | default "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main"}}'
     flatten: true
-"""
-ROOT_LEFTHOOK = """no_auto_install: true
-remotes:
-  - git_url: https://github.com/kisev/devbase.git
-    ref: main
-    configs: [remote/lefthook.yml]
-
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
 """
 
 
@@ -129,7 +120,7 @@ def write_gates_from_profiles(project: Path, profiles: list[str]) -> dict[str, s
 
 class PythonStackTests(unittest.TestCase):
     def _offline_env(self) -> dict[str, str]:
-        env = os.environ.copy()
+        env = fixture_env()
         unreachable_proxy = "http://127.0.0.1:9"
         for key in (
             "http_proxy",
@@ -145,8 +136,6 @@ class PythonStackTests(unittest.TestCase):
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
         cache = Path(tempfile.mkdtemp(prefix="devbase-python-cache-"))
         self.addCleanup(shutil.rmtree, cache, ignore_errors=True)
         env["XDG_CACHE_HOME"] = str(cache)
@@ -217,7 +206,7 @@ class PythonStackTests(unittest.TestCase):
             if source is None:
                 source = REPO
             commit = subprocess.check_output(
-                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True, env=fixture_env()
             ).strip()
             digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
             extra = (*extra, "--expected-commit", commit, "--expected-include-sha256", digest)
@@ -328,9 +317,9 @@ class PythonStackTests(unittest.TestCase):
         self.assertIsNone(FORBIDDEN_HOOK_WORDS.search(text))
         self.assertNotIn("@@", text)
         self.assertNotRegex(text, r"(?m)^\s*(extends|remotes?|includes?):")
-        self.assertIn("- name: uv-lock", text)
-        self.assertIn('glob: "{pyproject.toml,uv.lock}"', text)
-        self.assertIn("run: uv lock --check", text)
+        self.assertIn("- id: uv-lock", text)
+        self.assertIn(r"^(pyproject\.toml|uv\.lock)$", text)
+        self.assertIn("entry: uv lock --check", text)
         self.assertNotIn("{staged_files}", text)
         self.assertFalse(
             (REPO / "templates" / "hooks" / "python.pytest.yml").exists(),
@@ -472,9 +461,7 @@ class PythonStackTests(unittest.TestCase):
                 runtime = self._runtime_dir(project, env)
                 for runtime_input in (
                     "scripts/devbase.py",
-                    "scripts/devbase_hooks.py",
                     "remote/taskfile.yml",
-                    "remote/lefthook.yml",
                     "stacks/python/checks.toml",
                     "templates/hooks/python.uv.yml",
                     "packs/licenses/license_policy.py",
@@ -527,9 +514,9 @@ class PythonStackTests(unittest.TestCase):
 
             rendered = DEVBASE.render_hooks(runtime, manifest["components"])
             self.assertIn("name: uv-lock", rendered)
-            self.assertIn("run: uv lock --check", rendered)
-            self.assertIn("pyproject.toml", rendered)
-            self.assertIn("uv.lock", rendered)
+            self.assertIn("entry: uv lock --check", rendered)
+            self.assertIn(r"pyproject\.toml", rendered)
+            self.assertIn(r"uv\.lock", rendered)
             self.assertIn("name: ruff-check", rendered)
             self.assertIn("name: ruff-format", rendered)
             self.assertNotIn("pytest", rendered.lower())
@@ -762,8 +749,8 @@ class PythonStackTests(unittest.TestCase):
                     lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
                     self.assertIn(command, lines)
             rendered = DEVBASE.render_hooks(runtime, manifest["components"])
-            self.assertIn("ruff check --force-exclude {staged_files}", rendered)
-            self.assertIn("ruff format --check --force-exclude {staged_files}", rendered)
+            self.assertIn("ruff check --force-exclude", rendered)
+            self.assertIn("ruff format --check --force-exclude", rendered)
             self.assertNotIn("name: ty", rendered)
 
     def test_isolated_offline_fixture_sync_and_check(self) -> None:
@@ -781,7 +768,6 @@ class PythonStackTests(unittest.TestCase):
             (project / "pyproject.toml").write_text(pyproject, encoding="utf-8")
             (project / "uv.lock").write_text(lockfile, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
 
             bootstrap = self._run_cli("sync", project, env)
             self._assert_ok(bootstrap, "offline fixture bootstrap sync")
@@ -853,29 +839,14 @@ class PythonStackTests(unittest.TestCase):
             )
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("lefthook"), "lefthook must be installed")
+        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
         env = self._offline_env()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root / "project"
             self._write_config(project, ["core", "python"])
-            (project / "remote").mkdir(parents=True)
-            (project / "remote" / "lefthook.yml").write_bytes(
-                (REPO / "remote" / "lefthook.yml").read_bytes()
-            )
-            (project / "lefthook.yml").write_text(
-                "no_auto_install: true\n"
-                "extends: [remote/lefthook.yml]\n"
-                "\n"
-                "pre-commit:\n"
-                "  jobs:\n"
-                "    - name: devbase-guard\n"
-                "      run: task --offline dev:hook-check\n",
-                encoding="utf-8",
-            )
             sync = self._run_cli("sync", project, env)
             self._assert_ok(sync, "staged hook fixture sync")
-            runtime = self._runtime_dir(project, env)
 
             self._assert_ok(
                 run_command(["git", "init", "-qb", "main"], project, env),
@@ -908,17 +879,7 @@ class PythonStackTests(unittest.TestCase):
             hook_env = env.copy()
             hook_env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
             staged = run_command(
-                [
-                    sys.executable,
-                    "-I",
-                    "-B",
-                    str(runtime / "scripts" / "devbase.py"),
-                    "staged",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(runtime),
-                ],
+                ["prek", "run"],
                 project,
                 hook_env,
             )
@@ -938,17 +899,7 @@ class PythonStackTests(unittest.TestCase):
             self._make_fake_tools(fake_bin, ("ruff",), log, exit_code=7)
             log.unlink(missing_ok=True)
             failure = run_command(
-                [
-                    sys.executable,
-                    "-I",
-                    "-B",
-                    str(runtime / "scripts" / "devbase.py"),
-                    "staged",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(runtime),
-                ],
+                ["prek", "run"],
                 project,
                 hook_env,
             )

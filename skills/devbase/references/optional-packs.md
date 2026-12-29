@@ -165,7 +165,7 @@ mandatory core.
 
 - `security.secrets` generates `dev:check-security-secrets` with `gitleaks = "8.30.1"` and command
   `gitleaks dir . --redact --no-banner --exit-code 1` in `full` only. Redaction is mandatory. Findings fail non-zero
-  without echoing secret values. There is no duplicate secret hook: the existing `core.lefthook` staged `secret-scan`
+  without echoing secret values. There is no duplicate secret hook: the existing `core.prek` staged `secret-scan`
   job stays the only commit hook.
 - `security.vulnerabilities` generates `dev:check-security-vulnerabilities` with existing Trivy `0.77.0` and command
   `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`
@@ -192,12 +192,12 @@ from local DevBase templates and writes no network resources.
   `--force`. `--force` overwrites only planned destinations while preserving unrelated project files. Mutating render or
   `--force` requires explicit operator permission.
 - `_common` provides `.devbase/config.toml` with no local `source` for remote adoption, `.devbase/gates.toml`,
-  `taskfile.yml` with the remote GitHub include and `flatten: true`, `lefthook.yml` with the remote `remotes` config
-  `remote/lefthook.yml`, `no_auto_install: true` and `devbase-guard`, `mise.toml`,
+  `taskfile.yml` with the remote GitHub include and `flatten: true`, `mise.toml`,
   a project-owned `.github/workflows/ci.yml` caller, bilingual `docs/en/` and
   `docs/ru/` indexes, root `CHANGELOG.md` language chooser and `changelog/en.md`/`changelog/ru.md` initial changelog
   files with language-switch links.
 - Generated projects run `task dev:setup` and need no local DevBase checkout, symlink or `source` path.
+  First sync creates a missing `.pre-commit-config.yaml`. Only setup runs `prek install`.
 - It selects `core` and `ci` by default. Each template overlay adds its selected stack profile and overrides.
   Examples include `core`, `ci`, `python`, `core`, `ci`, `rust`, and `core`, `docs`, `ci` for docs-site. The final
   tauri template selects `core`, `ci`, `rust` and `typescript`.

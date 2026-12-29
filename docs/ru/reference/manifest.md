@@ -18,14 +18,14 @@
   },
   "runtime_sha256": "<64 lowercase hexadecimal digits>",
   "config_fingerprint": "<normalized config hash>",
-  "check_keys": ["core.sync-check", "core.lefthook-validate", "core.license-policy"],
+  "check_keys": ["core.sync-check", "core.prek-validate", "core.license-policy"],
   "base_fingerprint": "<content fingerprint over selected base inputs>",
   "base_revision": "<diagnostic git HEAD>",
   "profiles": ["core"],
   "components": [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy"
@@ -65,8 +65,8 @@
 - `base_revision` — git HEAD источника DevBase при sync. Это только диагностические метаданные. Продвижение git HEAD
   без изменения содержимого базы не меняет `base_fingerprint` и не делает проект устаревшим.
 
-`runtime_sha256` связывает коммит с отсортированными путями и хешами файлов: точками входа Task и Lefthook,
-движком, адаптером хуков, выбранными шаблонами, проверками, метаданными инструментов и пакетами.
+`runtime_sha256` связывает коммит с отсортированными путями и хешами файлов, включая точку входа Task,
+движок, выбранные шаблоны, проверки, метаданные инструментов и пакеты.
 Значение содержит 64 шестнадцатеричные цифры в нижнем регистре. Схема 3 без этого поля устарела.
 Выбранный `license_policy.py` входит во внешнюю проверенную среду. Прежняя таблица политики исключена.
 `packs/licenses/LICENSE.tmpl` рендерит корневое управляемое назначение `LICENSE` и остаётся вне `.devbase/`.
@@ -88,7 +88,7 @@
 
 - удалённый include Taskfile
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- удалённую запись `remotes` lefthook (`configs: [remote/lefthook.yml]`);
+- проектный файл `.pre-commit-config.yaml` для prek;
 - `task dev:setup`.
 
 Локальная копия DevBase, символическая ссылка или путь `source` не требуются.
@@ -167,8 +167,7 @@ CI setup падает fail-closed на отсутствующем, legacy или
 `.github/workflows/ci.yml` никогда не управляется.
 
 В CI шаг setup — единственный путь checkout источника базы. Локально удалённые задачи настройки получают выбранный ref
-явно. Команды движка работают с переданной копией и не загружают `base_source`. Хуки работают офлайн с локальной
-конфигурацией и управляемым инструментом кэшем удалённых include.
+явно. Команды движка работают с переданной копией и не загружают `base_source`. Хуки работают офлайн.
 
 См. [Обновление содержимого базы](../how-to/update-base.md), [Конфигурацию](config.md), [CLI](cli.md),
 [Справочник CI](ci.md) и [Архитектуру](../explanation/architecture.md).

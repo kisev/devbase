@@ -18,51 +18,8 @@ SCRIPT = REPO / "scripts" / "devbase.py"
 BASE_SOURCE_URL = "https://github.com/kisev/devbase.git"
 FULL_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
-CHECK_FILE = """# DevBase executable check contract for the core profile.
-
-[[checks]]
-id = "sync-check"
-component = "core.sync"
-tool = "devbase-script"
-description = "Check managed files, base fingerprint and gates"
-command = "python3 .devbase/devbase.py check --project ."
-tiers = ["fast", "pre-push", "full"]
-
-[[checks]]
-id = "lefthook-validate"
-component = "core.lefthook"
-tool = "lefthook"
-description = "Validate local lefthook configuration"
-command = "lefthook validate"
-tiers = ["fast", "full"]
-
-[[checks]]
-id = "license-policy"
-component = "core.license-policy"
-tool = "devbase-script"
-description = "Report license compatibility and coverage gaps offline"
-command = 'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
-tiers = ["pre-push", "full"]
-"""
-
 SOURCE_TEXT_FILES = {
     "stacks/core/files/.editorconfig.tmpl": "root = true\n",
-    "stacks/core/files/.devbase/taskfile.yml.tmpl": (
-        "version: '3'\n\ntasks:\n@@PROFILE_CHECK_TASKS@@\n"
-    ),
-    "stacks/core/files/.devbase/lefthook.yml.tmpl": (
-        "pre-commit:\n  parallel: true\n  jobs:\n@@HOOK_JOBS@@\n"
-    ),
-    "stacks/core/checks.toml": CHECK_FILE,
-    "core/tools.toml": (
-        "schema_version = 1\n\n"
-        "[tools]\n"
-        'task = "3.55.0"\n'
-        'lefthook = "2.3.3"\n'
-        'python = "3.12"\n'
-        'gitleaks = "8.30.1"\n'
-        'trivy = "0.77.0"\n'
-    ),
     "packs/licenses/LICENSE.tmpl": (
         "MIT License\n\n"
         "Copyright (c) @@CONFIG:license.copyright_year@@ "
@@ -109,6 +66,7 @@ class BaseSourceTests(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            env=self._offline_env(),
             check=False,
         )
         if check and proc.returncode != 0:
@@ -118,7 +76,10 @@ class BaseSourceTests(unittest.TestCase):
         return proc
 
     def _offline_env(self) -> dict[str, str]:
-        env = os.environ.copy()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["HOME"] = str(self.base)
+        env["XDG_CACHE_HOME"] = str(self.base / "cache")
+        env["GIT_ALLOW_PROTOCOL"] = "file"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         unreachable = "http://127.0.0.1:9"
         for key in (
@@ -140,9 +101,15 @@ class BaseSourceTests(unittest.TestCase):
 
     def make_source(self, branch: str = "main") -> Path:
         source = Path(tempfile.mkdtemp(prefix="source-", dir=self.base))
-        (source / "scripts").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
-        shutil.copyfile(REPO / "scripts/devbase_hooks.py", source / "scripts/devbase_hooks.py")
+        for name in (
+            "scripts/devbase.py",
+            "core/tools.toml",
+            "stacks/core/checks.toml",
+            "templates/hooks/core.prek.yml",
+        ):
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / name, target)
         shutil.copytree(REPO / "remote", source / "remote")
         for relative, content in SOURCE_TEXT_FILES.items():
             path = source / relative
@@ -922,7 +889,8 @@ class BaseSourceTests(unittest.TestCase):
         self._git(source, "remote", "add", "origin", BASE_SOURCE_URL)
         project = self.make_project(source)
         self.sync_local(project)
-        lefthook = DEVBASE.render_hooks(source, ["core.lefthook"])
+        hooks = (project / ".pre-commit-config.yaml").read_text()
+        self.assertIn("repo: local", hooks)
         for forbidden in (
             "base_source",
             "git fetch",
@@ -933,7 +901,7 @@ class BaseSourceTests(unittest.TestCase):
             "https://",
             "remotes:",
         ):
-            self.assertNotIn(forbidden, lefthook)
+            self.assertNotIn(forbidden, hooks)
         before = self.snapshot(project)
         check = self.run_cli("check", project=project)
         self.assertEqual(check.returncode, 0, self.combined(check))

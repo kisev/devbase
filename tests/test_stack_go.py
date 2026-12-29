@@ -15,6 +15,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests.remote_target import fixture_env
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 
@@ -86,6 +88,7 @@ class GoStackTests(unittest.TestCase):
                 "user.email=devbase-go-test@example.invalid",
                 *args,
             ],
+            env=fixture_env(),
             capture_output=True,
             text=True,
             check=True,
@@ -96,9 +99,6 @@ class GoStackTests(unittest.TestCase):
         source.mkdir()
         (source / "scripts").mkdir()
         shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
-        shutil.copyfile(
-            REPO / "scripts" / "devbase_hooks.py", source / "scripts" / "devbase_hooks.py"
-        )
         shutil.copytree(REPO / "remote", source / "remote")
         shutil.copytree(REPO / "stacks" / "core", source / "stacks" / "core")
         shutil.copytree(REPO / "stacks" / "go", source / "stacks" / "go")
@@ -159,7 +159,7 @@ class GoStackTests(unittest.TestCase):
         project: Path,
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        run_env = os.environ.copy()
+        run_env = fixture_env()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             run_env.pop(key, None)
@@ -187,7 +187,7 @@ class GoStackTests(unittest.TestCase):
             if source is None:
                 source = REPO
             commit = subprocess.check_output(
-                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True, env=fixture_env()
             ).strip()
             digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
             extra = (*extra, "--expected-commit", commit, "--expected-include-sha256", digest)
@@ -268,7 +268,7 @@ class GoStackTests(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         del source
         runtime = self.runtime_dir(project)
-        run_env = os.environ.copy()
+        run_env = fixture_env()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             run_env.pop(key, None)
@@ -387,9 +387,7 @@ class GoStackTests(unittest.TestCase):
             runtime = self.runtime_dir(project)
             for runtime_input in (
                 "scripts/devbase.py",
-                "scripts/devbase_hooks.py",
                 "remote/taskfile.yml",
-                "remote/lefthook.yml",
                 "stacks/go/checks.toml",
                 "templates/hooks/go.fmt.yml",
                 "packs/licenses/license_policy.py",
@@ -506,22 +504,13 @@ class GoStackTests(unittest.TestCase):
             source,
             profiles=["core"],
             components=["go.fmt"],
-            exclude_components=["core.lefthook", "core.license-policy"],
+            exclude_components=["core.prek", "core.license-policy"],
         )
         project = self.make_project(config, name="gofmt-consumer")
         checks = {check.key: check for check in DEVBASE.load_profile_checks(source, None, config)}
         self.assertEqual(set(checks), {"core.sync-check", "go.gofmt"})
-        gofmt_body = DEVBASE.render_profile_check_tasks([checks["go.gofmt"]], "")
-        native_taskfile = f"version: '3'\ntasks:\n{gofmt_body}\n"
         (project / "taskfile.yml").write_text(
-            native_taskfile
-            + "\n"
-            + "  dev:check-core-sync-check:\n"
-            + '    desc: "Synthetic consumer tier placeholder"\n'
-            + '    dir: "{{.ROOT_DIR}}"\n'
-            + "    cmds:\n"
-            + '      - ":"\n',
-            encoding="utf-8",
+            "version: '3'\nincludes:\n  base:\n    taskfile: '{{.DEVBASE_TASKFILE}}'\n    flatten: true\n"
         )
         (project / ".devbase" / "gates.toml").write_text(
             "\n".join(
@@ -540,8 +529,6 @@ class GoStackTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        native_dir = self.base / "gofmt-native-task"
-        native_dir.mkdir()
         fake_bin = self.base / "gofmt-fake-bin"
         fake_bin.mkdir()
         log = self.base / "gofmt-invocations.log"
@@ -561,6 +548,12 @@ class GoStackTests(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
         }
+        env["DEVBASE_SOURCE"] = str(source)
+        env["DEVBASE_TASKFILE"] = str(source / "remote/taskfile.yml")
+        for binary in ("git", "python3"):
+            (fake_bin / binary).symlink_to(shutil.which(binary) or self.fail(binary))
+        sync = self.run_cli("sync", project=project, env=env)
+        self.assertEqual(sync.returncode, 0, self.combined(sync))
         cases = (
             ("formatted", "", 0, ()),
             ("unformatted", "main.go\n", 0, ("Failed to run task", "exit status 1")),
@@ -604,16 +597,9 @@ class GoStackTests(unittest.TestCase):
                         log.unlink(missing_ok=True)
                         if route == "component":
                             result = subprocess.run(
-                                [
-                                    str(task_path),
-                                    "--offline",
-                                    "--taskfile",
-                                    "-",
-                                    "dev:check-go-gofmt",
-                                ],
-                                cwd=native_dir,
+                                [str(task_path), "--offline", "dev:check-go-gofmt"],
+                                cwd=project,
                                 env=env,
-                                input=native_taskfile,
                                 capture_output=True,
                                 text=True,
                                 check=False,
@@ -637,13 +623,13 @@ class GoStackTests(unittest.TestCase):
     def test_gofmt_hook_scope_and_govulncheck_absence_from_hooks_and_prepush(self) -> None:
         hook_path = REPO / "templates" / "hooks" / "go.fmt.yml"
         hook_text = hook_path.read_text(encoding="utf-8")
-        self.assertIn("- name: gofmt", hook_text)
-        self.assertIn('glob: "*.go"', hook_text)
-        self.assertEqual(hook_text.count("- name:"), 1)
-        run_lines = [line for line in hook_text.splitlines() if line.strip().startswith("run:")]
+        self.assertIn("- id: gofmt", hook_text)
+        self.assertIn(r"\.go$", hook_text)
+        self.assertEqual(hook_text.count("- id:"), 1)
+        run_lines = [line for line in hook_text.splitlines() if line.strip().startswith("entry:")]
         self.assertEqual(len(run_lines), 1)
         self.assertIn("gofmt -l", run_lines[0])
-        self.assertIn("{staged_files}", run_lines[0])
+        self.assertIn('"$@"', run_lines[0])
         self.assertIn("test -z", run_lines[0])
 
         for component in ("go.vet", "go.staticcheck", "go.govulncheck"):
@@ -666,8 +652,8 @@ class GoStackTests(unittest.TestCase):
         self.assert_thin_devbase(project)
         rendered = self.render_hooks(source, project)
         self.assertIn("name: gofmt", rendered)
-        self.assertIn('glob: "*.go"', rendered)
-        self.assertIn("gofmt -l {staged_files}", rendered)
+        self.assertIn(r"\.go$", rendered)
+        self.assertIn('gofmt -l -- "$@"', rendered)
         self.assertNotIn("govulncheck", rendered)
         self.assertNotIn("staticcheck", rendered)
         self.assertNotIn("go vet", rendered)
@@ -882,35 +868,18 @@ class GoStackTests(unittest.TestCase):
         )
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("lefthook"), "lefthook must be installed")
+        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
         source = self.make_source()
         project = self.make_project(
             self.make_config(source, profiles=["core", "go"]), name="staged-hooks"
         )
-        (project / "remote").mkdir(parents=True)
-        (project / "remote" / "lefthook.yml").write_bytes(
-            (REPO / "remote" / "lefthook.yml").read_bytes()
-        )
-        (project / "lefthook.yml").write_text(
-            "no_auto_install: true\n"
-            "extends: [remote/lefthook.yml]\n"
-            "\n"
-            "pre-commit:\n"
-            "  jobs:\n"
-            "    - name: devbase-guard\n"
-            "      run: task --offline dev:hook-check\n",
-            encoding="utf-8",
-        )
         sync = self.run_cli("sync", project=project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        runtime = self.runtime_dir(project)
-        env = os.environ.copy()
+        env = fixture_env()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             env.pop(key, None)
         env["XDG_CACHE_HOME"] = str(self.base / "cache")
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
         for command in (
             ["git", "init", "-qb", "main"],
             ["git", "config", "user.name", "DevBase Stack Test"],
@@ -939,17 +908,7 @@ class GoStackTests(unittest.TestCase):
         hook_env = env.copy()
         hook_env["PATH"] = f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"
         staged = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,
@@ -958,7 +917,7 @@ class GoStackTests(unittest.TestCase):
         )
         self.assertEqual(staged.returncode, 0, self.combined(staged))
         lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertIn("gofmt -l sample.go", lines)
+        self.assertIn("gofmt -l -- sample.go", lines)
         self.assertFalse(
             any(
                 "govulncheck" in line or "staticcheck" in line or "go vet" in line for line in lines
@@ -968,17 +927,7 @@ class GoStackTests(unittest.TestCase):
         self.make_fake_tools(fake_bin, ("gofmt",), log, exit_code=9)
         log.unlink(missing_ok=True)
         failure = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,
@@ -987,7 +936,7 @@ class GoStackTests(unittest.TestCase):
         )
         self.assertNotEqual(failure.returncode, 0)
         self.assertIn(
-            "gofmt -l sample.go",
+            "gofmt -l -- sample.go",
             log.read_text(encoding="utf-8").splitlines() if log.exists() else [],
         )
 

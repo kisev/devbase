@@ -71,18 +71,23 @@ in the target model. Delivery MUST preserve work that Git cannot recover.
 
 ### Requirement: Native execution and justified custom logic
 
-The charter MUST prefer native reuse and execution by Task, Lefthook, CI and the selected tools.
-A proposal for custom logic MUST identify an observed problem, the limitation of a simpler native
-solution and a proportionate, verifiable remedy. General agent workflows and skill distribution
-remain outside DevBase.
+The charter MUST prefer native execution by Task, prek, CI and selected tools. Custom logic
+MUST be justified by a demonstrated problem, the limitation of a simpler option and a
+proportionate remedy. DevBase MUST accept the native hook manager's limits without adding
+a second hook manager. General agent workflows and skill distribution remain outside DevBase.
 
 #### Scenario: A proposal repeats a native operation
 
-- **WHEN** an existing Task command can run the selected formatter with all required checks
-- **THEN** the charter gives no justification for an additional command dispatcher or standalone installer CLI
+- **WHEN** Task can already run a selected formatter
+- **THEN** the charter gives no justification for an additional command dispatcher or installer CLI
 
 #### Scenario: A native hook reports success without running its job
 
-- **WHEN** a reproducible missing remote configuration silently skips a required check
-- **THEN** a narrowly scoped guard can qualify if the proposal shows the native limitation,
-  a failing example and a working control without duplicating hook scheduling
+- **WHEN** a reproducible native skip makes a required check unreliable
+- **THEN** the project retains the check in its mandatory gate and documents the hook limitation
+
+#### Scenario: A hook use case exceeds native support
+
+- **WHEN** a project requires uninterrupted access to unstaged edits during hook execution
+- **THEN** guidance states the limitation and offers separate worktrees for concurrent edits
+- **AND** DevBase supplies no index snapshots or worktree coordinator

@@ -1,4 +1,6 @@
-# DevBase go.fmt component hook jobs (staged files only, deterministic).
-- name: gofmt
-  glob: "*.go"
-  run: files=$(gofmt -l {staged_files}) && test -z "$files"
+- id: gofmt
+  name: gofmt
+  language: unsupported
+  entry: sh -c 'files=$(gofmt -l -- "$@") && test -z "$files"' gofmt
+  files: '\.go$'
+  types: [file]

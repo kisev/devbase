@@ -64,7 +64,6 @@ COMMON_DESTINATIONS = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
 }
@@ -99,11 +98,10 @@ PROJECT_OWNED_PATHS = EXPECTED_RENDERED_FILES - {
     "AGENTS.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
 }
 EXPECTED_TOOLS = {
     "task": "3.55.0",
-    "lefthook": "2.3.3",
+    "aqua:j178/prek": "0.6.2",
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
@@ -122,7 +120,7 @@ EXPECTED_TOOLS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -137,7 +135,7 @@ EXPECTED_PROFILE_CHECKS = {
 }
 REQUIRED_TASKS = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "test",
@@ -153,7 +151,7 @@ REQUIRED_TASKS = {
 }
 FAST_TASKS = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-rust-rustfmt",
@@ -166,7 +164,7 @@ FULL_TASKS = REQUIRED_TASKS
 EXPECTED_COMPONENTS = [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -467,7 +465,6 @@ def assert_no_stale_contracts(test: unittest.TestCase, text: str, where: str) ->
 def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
     source = root / "fixture-source"
     (source / "scripts").mkdir(parents=True)
-    shutil.copy2(REPO / "scripts/devbase_hooks.py", source / "scripts")
     shutil.copytree(REPO / "remote", source / "remote")
     (source / "core").mkdir(parents=True)
     shutil.copy2(DEVBASE_SCRIPT, source / "scripts" / "devbase.py")
@@ -989,7 +986,10 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertNotIn(".devbase/taskfile.yml", taskfile)
             self.assertNotIn("remotes:", taskfile)
             self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
+            self.assertIn(
+                "prek validate-config .pre-commit-config.yaml",
+                task_block(taskfile, "prek-validate"),
+            )
             test_block = task_block(taskfile, "test")
             self.assertIn("npm test", test_block)
             self.assertIn("cargo nextest run", test_block)
@@ -999,7 +999,7 @@ class TauriTemplateRenderTests(unittest.TestCase):
                 task_calls(task_block(taskfile, "fast")),
                 {
                     "devbase-check",
-                    "lefthook-validate",
+                    "prek-validate",
                     "dev:check-ci-actionlint",
                     "dev:check-ci-zizmor",
                     "dev:check-rust-rustfmt",
@@ -1243,7 +1243,6 @@ class TauriTemplateRenderTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, combined(proc))
             for relative, root_keys in {
                 "taskfile.yml": ("version", "includes", "tasks"),
-                "lefthook.yml": ("remotes",),
                 ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
             }.items():
                 path = project / relative
@@ -1258,7 +1257,7 @@ class TauriFixtureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env["XDG_CACHE_HOME"] = str(root / "cache")
-            source, _commit = make_isolated_source(root, env)
+            source, source_commit = make_isolated_source(root, env)
             project = root / "project"
             render = render_tauri(
                 project,
@@ -1276,27 +1275,20 @@ class TauriFixtureTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
             self.assertNotIn("DEVBASE_SOURCE", readme)
             caller_before = (project / ".github/workflows/ci.yml").read_bytes()
-            proc = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts" / "devbase.py"),
-                    "setup",
-                    "--ref",
-                    "main",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    *target_args(source),
-                ],
+            env.pop("CI", None)
+            env.update(
+                DEVBASE_SOURCE=str(source), DEVBASE_TASKFILE=str(source / "remote/taskfile.yml")
+            )
+            setup = run_command(
+                ["task", "--offline", "dev:setup", "--", "--target-commit", source_commit],
                 project,
                 env,
             )
-            self.assertEqual(proc.returncode, 0, combined(proc))
-            self.assertIn(
-                "task --offline dev:hook", (project / ".git/hooks/pre-commit").read_text()
-            )
+            self.assertEqual(setup.returncode, 0, combined(setup))
+            hook = project / ".git/hooks/pre-commit"
+            self.assertTrue(os.access(hook, os.X_OK))
+            self.assertIn("prek", hook.read_text())
+            self.assertTrue((project / ".pre-commit-config.yaml").is_file())
             for relative in (
                 ".devbase/manifest.json",
                 ".github/workflows/devbase-fast.yml",
@@ -1360,7 +1352,9 @@ class TauriFixtureTests(unittest.TestCase):
             self.assertEqual((project / "deny.toml").read_bytes(), deny_before)
 
             expected_after = (
-                EXPECTED_MANAGED_FILES | {".devbase/manifest.json"} | set(project_owned_before)
+                EXPECTED_MANAGED_FILES
+                | {".devbase/manifest.json", ".pre-commit-config.yaml"}
+                | set(project_owned_before)
             )
             self.assertEqual(set(snapshot_tree(project)), expected_after)
             for destination in sorted(EXPECTED_MANAGED_FILES):
@@ -1458,29 +1452,29 @@ class TauriFixtureTests(unittest.TestCase):
             ):
                 self.assertNotIn(absent, "\n".join(commands))
 
-            managed_lefthook = devbase.render_hooks(source, manifest["components"])
+            hooks = (project / ".pre-commit-config.yaml").read_text()
             for needle in (
                 "gitleaks protect --staged --redact --no-banner",
-                "name: actionlint",
+                "id: actionlint",
                 "actionlint -no-color -shellcheck= -pyflakes=",
-                "name: zizmor-workflows",
-                "zizmor --offline --format plain --no-progress --color never {staged_files}",
-                "name: rustfmt",
-                "rustfmt --check {staged_files}",
-                "name: oxlint",
-                "oxlint {staged_files}",
+                "id: zizmor-workflows",
+                "zizmor --offline --format plain --no-progress --color never",
+                "id: rustfmt",
+                "rustfmt --check",
+                "id: oxlint",
+                "entry: oxlint",
             ):
-                self.assertIn(needle, managed_lefthook)
+                self.assertIn(needle, hooks)
             for absent in (
-                "name: nextest",
-                "name: deny",
-                "name: vitest",
-                "name: tsc",
-                "name: oxfmt",
-                "name: python-",
-                "name: gofmt",
+                "id: nextest",
+                "id: deny",
+                "id: vitest",
+                "id: tsc",
+                "id: oxfmt",
+                "id: python-",
+                "id: gofmt",
             ):
-                self.assertNotIn(absent, managed_lefthook)
+                self.assertNotIn(absent, hooks)
 
             oxlint = json.loads((project / ".oxlintrc.json").read_text(encoding="utf-8"))
             self.assertIn("typescript", oxlint["plugins"])

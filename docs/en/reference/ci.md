@@ -28,9 +28,8 @@ directory; external
 their components are selected and cannot be excluded through `overrides.excluded_tools`.
 
 Hook snippets are deterministic, file-scoped and offline; they pass only staged files and contain no network command or
-generative LLM/OCR review. Consumers reach shared jobs through the remote lefthook config (`configs: [remote/lefthook.yml]`
-on `https://github.com/kisev/devbase.git`), whose jobs check selected components before running and skip unselected
-tools. `ghalint` is optional guidance only: it is not primary, shipped, pinned, generated as a task or invoked by a
+generative LLM/OCR review. Selected jobs run locally via prek and `.pre-commit-config.yaml`.
+`ghalint` is optional guidance only: it is not primary, shipped, pinned, generated as a task or invoked by a
 workflow job, and it never replaces or supplements `actionlint` or `zizmor`.
 
 ## Pins, backends and licenses
@@ -103,7 +102,7 @@ base source; locally, the remote Taskfile include
 `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and `task dev:setup` acquire the
 selected ref temporarily (default `main`; release tags become normal after a release, and a full commit SHA is
 optional). The standard-library engine operates on a supplied checkout without fetching `base_source` itself, and hooks
-run offline against local config with lefthook's tool-managed remote config cache.
+run offline against local config.
 
 1. It reads `.devbase/manifest.json` with standard-library Python, requires manifest `schema_version = 3` and a `base_source`
    object, validates that `base_source.url` is exactly the canonical public HTTPS URL

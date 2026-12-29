@@ -40,14 +40,14 @@ For example, a core project with its own `test` and `build` tasks can use:
 ```toml
 required = [
   "dev:check-core-sync-check",
-  "dev:check-core-lefthook-validate",
+  "dev:check-core-prek-validate",
   "dev:check-core-license-policy",
   "test",
   "build",
 ]
 
 [tier_end]
-fast = "dev:check-core-lefthook-validate"
+fast = "dev:check-core-prek-validate"
 pre-push = "test"
 ```
 
@@ -83,7 +83,7 @@ tutorial selection (`core` plus docs and python components, no shell; `core` inc
 `core.license-policy`):
 
 - `"core.sync-check" = "devbase-check"`
-- `"core.lefthook-validate" = "lefthook-validate"`
+- `"core.prek-validate" = "prek-validate"`
 - `"core.license-policy" = "dev:check-core-license-policy"`
 - `"docs.ryl-check" = "dev:check-docs-ryl-check"`
 - `"docs.ryl-format" = "dev:check-docs-ryl-format"`
@@ -159,7 +159,7 @@ status of every other check. See [License audit](license-policy.md) and
 
 The root `taskfile.yml` delegates each public tier to its matching offline `dev:` task.
 Edit `.devbase/gates.toml` to change the order. The two local wrappers need explicit mappings.
-Generated check names are inferred. `dev:fast` now runs `devbase-check` and `lefthook-validate`
+Generated check names are inferred. `dev:fast` now runs `devbase-check` and `prek-validate`
 before the CI linters. All 13 fast checks end with ty. `dev:pre-push` and `dev:full` now start
 with that prefix and append license policy, tests and OpenSpec validation, in that order.
 Invalid configuration can stop dispatch before the first task. Run `task --offline dev:check`
@@ -194,7 +194,6 @@ in `pre-push`/`full`. Generative LLM/OCR review is a separate review stage and M
 and the license policy check, and `task full` is the complete merge gate. Use `task dev:measure` for tier timings; see
 [Measure gates](../how-to/measure-gates.md) and [CLI](cli.md).
 
-Hook lifecycle expectations are test-only: disposable-repository regressions use real `git hook run` dispatch and
-observe required IDs and exact commands out-of-band. They distinguish permitted skips from missing starts/finishes,
-duplicate or unknown executions, exec failures and nonzero command results without changing hook stdout or adding
-consumer jobs. These fixtures do not use the current checkout's Git index.
+Native hook tests make real commits and pushes in disposable repositories. They check which files reached the
+selected tools, count project checks, exercise failures and verify restoration of pending edits. Only the test
+fixtures record invocations. No consumer jobs or additional Git hooks are needed.

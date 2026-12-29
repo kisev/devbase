@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
+from tests.remote_target import fixture_env
 from tests.test_ci_workflows import extract_step_run, read_template
 
 REPO = Path(__file__).resolve().parents[1]
@@ -36,41 +37,16 @@ tasks:
 
 """
 
-ROOT_LEFTHOOK = """no_auto_install: true
-extends:
-  - remote/lefthook.yml
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
-"""
 
-
-def runtime_tasks(project: Path) -> str:
+def selected_commands(project: Path) -> dict[str, str]:
     config = devbase.load_config(project / ".devbase/config.toml")
-    checks = devbase.load_profile_checks(REPO, None, config)
-    return "tasks:\n" + devbase.render_profile_check_tasks(checks, "")
+    return {
+        check.task_name: check.command for check in devbase.load_profile_checks(REPO, None, config)
+    }
 
 
-def runtime_hooks(project: Path) -> str:
-    config = devbase.load_config(project / ".devbase/config.toml")
-    return devbase.render_hooks(REPO, devbase.effective_components(config))
-
-
-def task_block(text: str, task_name: str) -> str:
-    pattern = re.compile(rf"(?m)^  {re.escape(task_name)}:\s*$")
-    match = pattern.search(text)
-    if match is None:
-        raise AssertionError(f"task {task_name} not found in taskfile")
-    rest = text[match.end() :]
-    next_task = re.search(r"(?m)^  \S[^\n]*:\s*$", rest)
-    end = next_task.start() if next_task else len(rest)
-    return match.group(0) + "\n" + rest[:end]
-
-
-def command_variants(command: str) -> tuple[str, ...]:
-    escaped = json.dumps(command)[1:-1]
-    return (command, escaped, json.dumps(command), command.replace("'", "''"))
+def project_hooks(project: Path) -> str:
+    return (project / devbase.HOOK_CONFIG).read_text(encoding="utf-8")
 
 
 def write_gates(project: Path, entries: dict[str, tuple[str, list[str]]]) -> None:
@@ -117,7 +93,7 @@ def run_command(
 
 class OfflineProjectTests(unittest.TestCase):
     def _offline_env(self) -> dict[str, str]:
-        env = os.environ.copy()
+        env = fixture_env()
         # Make any accidental network access fail fast while keeping local tools usable.
         unreachable_proxy = "http://127.0.0.1:9"
         for key in (
@@ -139,8 +115,6 @@ class OfflineProjectTests(unittest.TestCase):
         env["DEVBASE_SOURCE"] = str(REPO)
         env["DEVBASE_TASKFILE"] = str(REPO / "remote/taskfile.yml")
         env["GIT_TERMINAL_PROMPT"] = "0"
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
         return env
 
     def _assert_ok(self, result: subprocess.CompletedProcess[str], context: str) -> None:
@@ -187,7 +161,7 @@ class OfflineProjectTests(unittest.TestCase):
         config.mkdir(parents=True)
         (config / "config.toml").write_text(
             '[devbase]\nprofiles = ["core"]\ncomponents = ["security.secrets"]\n'
-            'exclude_components = ["core.license", "core.lefthook"]\n'
+            'exclude_components = ["core.license", "core.prek"]\n'
             f"source = {json.dumps(str(REPO))}\n"
         )
         (config / "gates.toml").write_text(
@@ -295,11 +269,48 @@ class OfflineProjectTests(unittest.TestCase):
             with self.subTest(path=name, scanner="missing"):
                 verify(name)
 
+    def test_markdown_commands_preserve_globs_and_pipeline_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "markdown project"
+            config = project / ".devbase/config.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text(
+                '[devbase]\ncomponents = ["docs.markdownlint", "docs.mdformat"]\n'
+                'exclude_components = ["core.license"]\n'
+                f"source = {json.dumps(str(REPO))}\n"
+            )
+            (project / "taskfile.yml").write_text(TASKFILE)
+            env = self._offline_env()
+            self._assert_ok(run_command(["task", "--offline", "dev:sync"], project, env), "sync")
+            (project / "file with spaces.md").touch()
+            (config.parent / "ignored.md").touch()
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            trace = tools / "args"
+            for name in ("markdownlint-cli2", "mdformat"):
+                tool = tools / name
+                tool.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TRACE"\nexit "$TOOL_STATUS"\n')
+                tool.chmod(0o755)
+            env.update(PATH=f"{tools}{os.pathsep}{env['PATH']}", TRACE=str(trace), TOOL_STATUS="0")
+            lint = run_command(["task", "--offline", "dev:check-docs-markdownlint"], project, env)
+            self._assert_ok(lint, "markdownlint")
+            self.assertEqual(
+                trace.read_text().splitlines(),
+                ["**/*.md", "#.agents/**", "#.git/**", "#.devbase/**"],
+            )
+            env["TOOL_STATUS"] = "23"
+            formatter = run_command(["task", "--offline", "dev:check-docs-mdformat"], project, env)
+            self.assertNotEqual(formatter.returncode, 0)
+            self.assertEqual(
+                trace.read_text().splitlines(),
+                ["--check", "--exclude", "skills/**", "./file with spaces.md"],
+            )
+
     def test_offline_sync_check_own_task_and_commit(self) -> None:
         self.assertTrue(
             SCRIPT.is_file(), "scripts/devbase.py is required for the offline project integration"
         )
-        for binary in ("task", "lefthook", "git"):
+        for binary in ("task", "prek", "git"):
             self.assertIsNotNone(
                 shutil.which(binary), f"{binary} must be installed for the offline project test"
             )
@@ -329,7 +340,6 @@ class OfflineProjectTests(unittest.TestCase):
             )
             (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
             entries: dict[str, tuple[str, list[str]]] = {}
             for profile in ("core", "docs", "python"):
                 checks = tomllib.loads(
@@ -379,7 +389,7 @@ class OfflineProjectTests(unittest.TestCase):
                 [
                     "core.sync",
                     "core.taskfile",
-                    "core.lefthook",
+                    "core.prek",
                     "core.editorconfig",
                     "core.license",
                     "core.license-policy",
@@ -498,40 +508,37 @@ class OfflineProjectTests(unittest.TestCase):
             self._assert_ok(task_own, "task own")
             self.assertIn("offline-own-ok", task_own.stdout)
 
-            managed_taskfile = runtime_tasks(project)
-            license_block = task_block(managed_taskfile, "dev:check-core-license-policy")
-            self.assertIn(
-                json.dumps(
-                    'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
-                ),
-                license_block,
+            commands = selected_commands(project)
+            self.assertEqual(
+                commands["dev:check-core-license-policy"],
+                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
             )
-            for profile in ("core", "docs", "python"):
-                checks = tomllib.loads(
-                    (REPO / "stacks" / profile / "checks.toml").read_text(encoding="utf-8")
-                )["checks"]
-                for check in checks:
-                    task_name = f"dev:check-{profile}-{check['id']}"
-                    block = task_block(managed_taskfile, task_name)
-                    self.assertTrue(
-                        any(variant in block for variant in command_variants(check["command"])),
-                        f"{task_name} does not include command {check['command']!r}:\n{block}",
-                    )
-            for profile in ("shell", "rust", "node", "typescript", "go", "ci", "security"):
-                self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
-            managed_lefthook = runtime_hooks(project)
-            self.assertNotIn("name: license-policy", managed_lefthook)
-            self.assertIn("name: uv-lock", managed_lefthook)
-            self.assertIn("run: uv lock --check", managed_lefthook)
-            self.assertNotIn("pytest", managed_lefthook.lower())
-            self.assertIn("name: ryl-check", managed_lefthook)
-            self.assertIn("name: ruff-check", managed_lefthook)
-            for text, name in ((managed_taskfile, "taskfile"), (managed_lefthook, "lefthook")):
+            self.assertEqual(
+                commands,
+                {
+                    f"dev:check-{profile}-{check['id']}": check["command"]
+                    for profile in ("core", "docs", "python")
+                    for check in tomllib.loads(
+                        (REPO / "stacks" / profile / "checks.toml").read_text()
+                    )["checks"]
+                },
+            )
+            hooks = project_hooks(project)
+            self.assertNotIn("name: license-policy", hooks)
+            self.assertIn("name: uv-lock", hooks)
+            self.assertIn("entry: uv lock --check", hooks)
+            self.assertNotIn("pytest", hooks.lower())
+            self.assertIn("name: ryl-check", hooks)
+            self.assertIn("name: ruff-check", hooks)
+            for text, name in (
+                ("\n".join(commands.values()), "selected commands"),
+                (hooks, "prek"),
+            ):
                 self.assertNotIn("http://", text, f"remote URL in {name}")
                 self.assertNotIn("https://", text, f"remote URL in {name}")
                 self.assertNotIn("@@", text, f"unrendered placeholder in {name}")
-            self.assertNotRegex(managed_taskfile, r"(?m)^\s*(includes|remote|remotes):")
-            self.assertNotRegex(managed_lefthook, r"(?m)^\s*(extends|remote|remotes):")
+            self.assertFalse((project / ".devbase/taskfile.yml").exists())
+            self.assertNotRegex(hooks, r"(?m)^\s*(extends|remote|remotes):")
 
             init = run_command(["git", "init", "-q"], cwd=project, env=env)
             self._assert_ok(init, "git init")
@@ -543,10 +550,10 @@ class OfflineProjectTests(unittest.TestCase):
                 configured = run_command(["git", "config", key, value], cwd=project, env=env)
                 self._assert_ok(configured, f"git config {key}")
 
-            (project / "remote").mkdir()
-            shutil.copyfile(REPO / "remote/lefthook.yml", project / "remote/lefthook.yml")
-            validate = run_command(["lefthook", "validate"], cwd=project, env=env)
-            self._assert_ok(validate, "lefthook validate")
+            validate = run_command(
+                ["prek", "validate-config", devbase.HOOK_CONFIG], cwd=project, env=env
+            )
+            self._assert_ok(validate, "prek validate")
 
             install_hooks = run_command(["task", "dev:setup"], cwd=project, env=env)
             self._assert_ok(install_hooks, "task dev:setup")
@@ -667,7 +674,6 @@ class OfflineProjectTests(unittest.TestCase):
             )
             (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
             caller = project / ".github" / "workflows" / "ci.yml"
             caller.parent.mkdir(parents=True)
             caller_text = "# project-owned caller\nname: Project CI\n"
@@ -713,7 +719,7 @@ class OfflineProjectTests(unittest.TestCase):
                 )
             self.assertNotIn(".github/workflows/ci.yml", manifest["files"])
             self.assertEqual(caller.read_text(encoding="utf-8"), caller_text)
-            taskfile = runtime_tasks(project)
+            commands = selected_commands(project)
             for task_name, command in (
                 ("dev:check-ci-actionlint", "actionlint -no-color -shellcheck= -pyflakes="),
                 (
@@ -721,15 +727,14 @@ class OfflineProjectTests(unittest.TestCase):
                     "zizmor --offline --format plain --no-progress --color never .github/workflows",
                 ),
             ):
-                block = task_block(taskfile, task_name)
-                self.assertIn(command, block)
-            lefthook = runtime_hooks(project)
+                self.assertEqual(commands[task_name], command)
+            prek = project_hooks(project)
             for job in ("actionlint", "zizmor-workflows", "zizmor-actions"):
-                self.assertIn(f"name: {job}", lefthook)
-            self.assertIn("{staged_files}", lefthook)
+                self.assertIn(f"name: {job}", prek)
+            self.assertIn("files:", prek)
             for text, name in (
-                (taskfile, "taskfile"),
-                (lefthook, "lefthook"),
+                ("\n".join(commands.values()), "selected commands"),
+                (prek, "prek"),
                 (
                     (project / ".github" / "actions" / "devbase-setup" / "action.yml").read_text(
                         encoding="utf-8"
@@ -793,7 +798,6 @@ class OfflineProjectTests(unittest.TestCase):
             )
             (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
             entries: dict[str, tuple[str, list[str]]] = {}
             for profile in profiles:
                 checks = tomllib.loads(
@@ -838,7 +842,7 @@ class OfflineProjectTests(unittest.TestCase):
             self.assertIn("[sources]", deny_text)
             self.assertNotIn("[licenses]", deny_text)
             self.assertNotIn("[advisories]", deny_text)
-            taskfile = runtime_tasks(project)
+            commands = selected_commands(project)
             for task_name in (
                 "dev:check-typescript-oxlint",
                 "dev:check-typescript-oxfmt-format",
@@ -851,14 +855,14 @@ class OfflineProjectTests(unittest.TestCase):
                 "dev:check-go-staticcheck",
                 "dev:check-go-govulncheck",
             ):
-                self.assertIn(f"  {task_name}:\n", taskfile)
-            lefthook = runtime_hooks(project)
-            self.assertIn("name: oxlint", lefthook)
-            self.assertIn("name: gofmt", lefthook)
-            self.assertNotIn("vitest", lefthook.lower())
-            self.assertNotIn("govulncheck", lefthook.lower())
-            self.assertNotIn("nextest", lefthook.lower())
-            self.assertNotIn("cargo deny", lefthook.lower())
+                self.assertIn(task_name, commands)
+            prek = project_hooks(project)
+            self.assertIn("name: oxlint", prek)
+            self.assertIn("name: gofmt", prek)
+            self.assertNotIn("vitest", prek.lower())
+            self.assertNotIn("govulncheck", prek.lower())
+            self.assertNotIn("nextest", prek.lower())
+            self.assertNotIn("cargo deny", prek.lower())
 
             dry_run = run_command(["task", "dev:sync", "--", "--dry-run"], cwd=project, env=env)
             self._assert_ok(dry_run, "expanded profile dry-run")
@@ -952,7 +956,6 @@ class OfflineProjectTests(unittest.TestCase):
             )
             (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
             entries: dict[str, tuple[str, list[str]]] = {}
             checks = tomllib.loads(
                 (REPO / "stacks" / "core" / "checks.toml").read_text(encoding="utf-8")
@@ -1058,7 +1061,6 @@ class OfflineProjectTests(unittest.TestCase):
             )
             (project / ".devbase" / "config.toml").write_text(config, encoding="utf-8")
             (project / "taskfile.yml").write_text(TASKFILE, encoding="utf-8")
-            (project / "lefthook.yml").write_text(ROOT_LEFTHOOK, encoding="utf-8")
 
             bootstrap = run_command(
                 [
@@ -1074,7 +1076,7 @@ class OfflineProjectTests(unittest.TestCase):
             self._assert_ok(bootstrap, "component bootstrap sync")
             fixture_files = {
                 ".devbase/config.toml",
-                "lefthook.yml",
+                ".pre-commit-config.yaml",
                 "taskfile.yml",
             }
             self.assertEqual(
@@ -1125,7 +1127,7 @@ class OfflineProjectTests(unittest.TestCase):
                 [
                     "core.sync",
                     "core.taskfile",
-                    "core.lefthook",
+                    "core.prek",
                     "core.editorconfig",
                     "core.license",
                     "core.license-policy",
@@ -1141,47 +1143,27 @@ class OfflineProjectTests(unittest.TestCase):
                 },
             )
 
-            managed_taskfile = runtime_tasks(project)
-            for profile, check_id in (
-                ("core", "sync-check"),
-                ("core", "lefthook-validate"),
-                ("core", "license-policy"),
-                ("docs", "ryl-check"),
-                ("docs", "ryl-format"),
-            ):
-                checks = tomllib.loads(
-                    (REPO / "stacks" / profile / "checks.toml").read_text(encoding="utf-8")
-                )["checks"]
-                check = next(item for item in checks if item["id"] == check_id)
-                task_name = f"dev:check-{profile}-{check_id}"
-                block = task_block(managed_taskfile, task_name)
-                self.assertTrue(
-                    any(variant in block for variant in command_variants(check["command"])),
-                    f"{task_name} does not include command {check['command']!r}:\n{block}",
-                )
-            for task_name in (
-                "dev:check-docs-tombi-lint",
-                "dev:check-docs-tombi-format",
-                "dev:check-docs-markdownlint",
-                "dev:check-docs-mdformat",
-            ):
-                self.assertNotIn(task_name, managed_taskfile)
-            for profile in (
-                "shell",
-                "python",
-                "rust",
-                "node",
-                "typescript",
-                "go",
-                "ci",
-                "security",
-            ):
-                self.assertNotIn(f"dev:check-{profile}-", managed_taskfile)
+            commands = selected_commands(project)
+            self.assertEqual(
+                set(commands),
+                {
+                    "dev:check-core-sync-check",
+                    "dev:check-core-prek-validate",
+                    "dev:check-core-license-policy",
+                    "dev:check-docs-ryl-check",
+                    "dev:check-docs-ryl-format",
+                },
+            )
+            self.assertEqual(commands["dev:check-docs-ryl-check"], "ryl check .")
+            self.assertEqual(commands["dev:check-docs-ryl-format"], "ryl format --check .")
+            omitted = run_command(["task", "--offline", "dev:check-docs-tombi-lint"], project, env)
+            self.assertNotEqual(omitted.returncode, 0)
+            self.assertIn("unselected", omitted.stderr)
 
-            managed_lefthook = runtime_hooks(project)
-            self.assertNotIn("name: license-policy", managed_lefthook)
-            self.assertIn("name: ryl-check", managed_lefthook)
-            self.assertIn("name: ryl-format", managed_lefthook)
+            hooks = project_hooks(project)
+            self.assertNotIn("name: license-policy", hooks)
+            self.assertIn("name: ryl-check", hooks)
+            self.assertIn("name: ryl-format", hooks)
             for marker in (
                 "name: markdownlint",
                 "name: tombi-lint",
@@ -1194,7 +1176,7 @@ class OfflineProjectTests(unittest.TestCase):
                 "name: rustfmt",
                 "name: oxlint",
             ):
-                self.assertNotIn(marker, managed_lefthook)
+                self.assertNotIn(marker, hooks)
 
             write_gates(
                 project,
@@ -1203,8 +1185,8 @@ class OfflineProjectTests(unittest.TestCase):
                         "dev:check-core-sync-check",
                         ["fast", "pre-push", "full"],
                     ),
-                    "core.lefthook-validate": (
-                        "dev:check-core-lefthook-validate",
+                    "core.prek-validate": (
+                        "dev:check-core-prek-validate",
                         ["fast", "full"],
                     ),
                     "core.license-policy": (

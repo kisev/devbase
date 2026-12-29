@@ -47,7 +47,6 @@ COMMON_DESTINATIONS = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
 }
@@ -75,7 +74,6 @@ PROJECT_OWNED_PATHS = {
     ".devbase/config.toml",
     ".devbase/gates.toml",
     "taskfile.yml",
-    "lefthook.yml",
     "mise.toml",
     ".github/workflows/ci.yml",
     "CHANGELOG.md",
@@ -86,7 +84,7 @@ PROJECT_OWNED_PATHS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -109,7 +107,7 @@ CORE_CI_CHECK_TASKS = (
 EXPECTED_COMPONENTS = {
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -122,7 +120,7 @@ EXPECTED_COMPONENTS = {
 }
 EXPECTED_TOOLS = (
     "task",
-    "lefthook",
+    "aqua:j178/prek",
     "python",
     "gitleaks",
     "trivy",
@@ -148,7 +146,7 @@ MANAGED_FILES = (
 )
 GENERATED_CHECK_TASKS = (
     "dev:check-core-sync-check",
-    "dev:check-core-lefthook-validate",
+    "dev:check-core-prek-validate",
     "dev:check-core-license-policy",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
@@ -528,11 +526,14 @@ class PythonTemplateRenderTests(unittest.TestCase):
                 task_block(taskfile, "test"),
             )
             self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
+            self.assertIn(
+                "prek validate-config .pre-commit-config.yaml",
+                task_block(taskfile, "prek-validate"),
+            )
             fast_calls = task_calls(task_block(taskfile, "fast"))
             for expected in (
                 "devbase-check",
-                "lefthook-validate",
+                "prek-validate",
                 "dev:check-ci-actionlint",
                 "dev:check-ci-zizmor",
                 *PYTHON_CHECK_TASKS,
@@ -763,7 +764,6 @@ class PythonTemplateRenderTests(unittest.TestCase):
             self.render_python(project)
             for relative, root_keys in {
                 "taskfile.yml": ("version", "includes", "tasks"),
-                "lefthook.yml": ("remotes",),
                 ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
             }.items():
                 with self.subTest(yaml=relative):
@@ -917,14 +917,14 @@ class PythonSyncCheckFixtureTests(unittest.TestCase):
                 self.assertIn(command, "\n".join(commands.values()))
             self.assertNotIn("pytest", "\n".join(commands).lower())
 
-            generated_lefthook = devbase.render_hooks(ROOT, manifest["components"])
-            self.assertIn("name: ruff-check", generated_lefthook)
-            self.assertIn("name: ruff-format", generated_lefthook)
-            self.assertIn("name: uv-lock", generated_lefthook)
-            self.assertNotIn("pytest", generated_lefthook.lower())
-            self.assertNotIn("name: ty", generated_lefthook)
-            self.assertNotIn("http://", generated_lefthook)
-            self.assertNotIn("https://", generated_lefthook)
+            hooks = (project / ".pre-commit-config.yaml").read_text()
+            self.assertIn("id: ruff-check", hooks)
+            self.assertIn("id: ruff-format", hooks)
+            self.assertIn("id: uv-lock", hooks)
+            self.assertNotIn("pytest", hooks.lower())
+            self.assertNotIn("id: ty", hooks)
+            self.assertNotIn("http://", hooks)
+            self.assertNotIn("https://", hooks)
 
             for workflow in (
                 ".github/workflows/devbase-fast.yml",

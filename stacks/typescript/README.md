@@ -83,7 +83,7 @@ configuration.
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `typescript.oxlint.yml`: `oxlint {staged_files}` on `*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`.
+- `typescript.oxlint.yml`: `oxlint` on `*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`.
 - `typescript.oxfmt`, `typescript.tsc` and `typescript.vitest` have no hook snippet; their checks stay in the task
   tiers.
 

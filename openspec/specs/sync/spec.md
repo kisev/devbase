@@ -124,14 +124,16 @@ selected; an excluded `core.license` leaves the project's own license untouched.
 
 ### Requirement: Hooks do not depend on the network
 
-Shared hooks MUST resolve all DevBase inputs offline. Only explicit setup, update and CI provisioning MAY
-fetch the source. The engine MUST use supplied local inputs without performing network acquisition.
+After explicit installation, selected local hooks MUST run with the pinned tools through prek
+and the project’s root `.pre-commit-config.yaml`. Hook execution MUST NOT acquire DevBase or
+require a DevBase hook cache. Only explicit setup, update and CI provisioning MAY fetch
+the source. The engine MUST use supplied local inputs offline.
 
 #### Scenario: Commit works offline
 
-- **WHEN** a developer commits after setup with network denied
-- **THEN** selected checks use verified local inputs and preserve the original index
-- **AND** missing or invalid required caches block the commit without any fetch attempt
+- **WHEN** a prepared project stages an invalid Python file and commits with no network
+- **THEN** the selected Ruff job rejects the commit and the developer can correct the file
+- **AND** a missing required binary fails the job without a network repair
 
 #### Scenario: CI setup resolves base_source before invoking engine
 

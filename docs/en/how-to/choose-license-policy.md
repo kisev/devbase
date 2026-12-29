@@ -5,7 +5,7 @@
 DevBase 0.3.0 still enforces the old policy. Use a disposable checkout to rehearse the
 [reviewed update](update-base.md) before changing an existing project.
 
-1. Save the current revision, Task and Lefthook pins, include checksum, manifest and local settings in Git.
+1. Save the current revision, Task and prek pins, include checksum, manifest and local settings in Git.
    Keep the project's own LICENSE by excluding `core.license` where appropriate. This choice is independent
    of the `core.license-policy` audit. Do not change the license to resolve a warning.
 2. Select a revision containing the audit, preview the update and review the diff. Follow the normal sync

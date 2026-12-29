@@ -6,12 +6,14 @@ Consumers adopt a project through:
 
 - the remote Taskfile include
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- the remote lefthook `remotes` config (`configs: [remote/lefthook.yml]`);
+- project-owned `.pre-commit-config.yaml` for prek;
 - `task dev:setup`.
 
 No local DevBase checkout, symlink or `source` path is required.
 
-Task sets `DEVBASE_RUNTIME` for subprocesses. Internal CLI syntax:
+Task sets `DEVBASE_RUNTIME` for subprocesses. After selection and runtime verification, checks
+with plain arguments run directly in the project root. Task still handles commands with
+shell syntax. Both paths preserve output and failures. Internal CLI syntax:
 
 ```text
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" setup|sync|check|measure|gates [--project DIR] [--devbase DIR] [--remote]
@@ -23,11 +25,9 @@ The standalone advisory license command lives in the license pack.
 python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses [--project DIR]
 ```
 
-The pre-Task diagnostic `scripts/diagnose.py` is separate from `scripts/devbase.py`, is not auto-installed or run by
-DevBase tasks, and executes only the bytes of the copy you invoke; a cold checkout is not thereby trusted. Review the
-script before running it and see [diagnose before Task](../how-to/diagnose.md) and the
-[diagnostics reference](diagnostics.md). Its bounded static report does not prove full hook compatibility, repair files
-or provide OS isolation.
+If Task cannot load the project, inspect the root `taskfile.yml`, its YAML, include URL and checksum,
+and check tool availability before running project code. Restore missing or malformed inputs from a reviewed
+revision. Only in a trusted, prepared checkout run `task --offline dev:check` and inspect native hook errors.
 
 ## Arguments and base acquisition
 
@@ -82,79 +82,15 @@ record; after exchange, retry reuses the verified generation. The publisher neve
 including after failed post-exchange verification. Abandoned sibling staging data is not cleaned automatically.
 Guarantees cover cooperating local processes and supported local filesystems, not arbitrary writers or network
 filesystems. See [Update the base content](../how-to/update-base.md) for recovery guidance.
-Setup installs `task --offline dev:hook`. The guard runs `task --offline dev:hook-check` for direct runs.
-Setup also installs `commit-msg` and `pre-push` when present in the merged Lefthook configuration.
-Offline hook-check verifies the bytes and executable status of every required Git wrapper.
-Shared setup verifies every affected worktree before writing a shared launcher or wrapper and repeats verification
-under the setup lock. It checks actual Git hooks directories, effective `core.hooksPath` value with origin and scope,
-expected hook groups from each tree's effective merged Lefthook configuration, personal Lefthook configuration,
-conflicting launcher state, extra known DevBase or stock wrappers and existing user hooks. Refusal names the tree,
-path, origin/scope and reason and leaves shared files unchanged. Inventory reads Git metadata and the offline
-declarative Lefthook dump only; it never runs another tree's hooks, Taskfile or job commands and disables network
-protocols. Every tree's effective hooks path must be the shared local hooks directory; explicit `core.hooksPath`
-values resolving there are accepted, while arbitrary, relative or worktree paths that differ or fail to resolve are
-refused. Personal configuration that adds or removes a hook group or changes remote/extends metadata is refused;
-personal jobs inside an existing valid group remain allowed. Extra known wrappers for unconfigured groups are
-reported for owner review and never removed, while unknown user hooks for unmanaged events are preserved. Offline
-hook-check applies the same shared path, group and extra-known-wrapper checks. A single compatible tree needs no
-extra dump and keeps working normally. Preview promises unchanged Git wrappers only; compatible preview and setup
-may still prepare runtime, cache and the shared launcher. Inventory resolves empty and relative `PATH` entries
-against the initiating worktree so sibling tool directories and child Git lookups are never used, without changing
-project task environments. Ambient `LEFTHOOK_CONFIG` overrides are refused before shared writes. Mandatory
-pre-commit dispatchers (`devbase-guard`, `devbase-staged`), the `devbase-runtime` tag and every selected nested staged
-job name derived from the project manifest and runtime templates cannot be excluded through `exclude_tags`;
-project-only exclusions remain allowed. Known-wrapper inspection covers only managed events (`pre-commit`,
-`commit-msg`, `pre-push`), does not follow symlinks and uses bounded single reads; foreign events and files, including
-a configured stock `post-commit` wrapper, unreadable files and unrelated backups, are preserved. A staged snapshot
-requires the private marker and index identity written by `_pre_commit` and is verified against real worktrees and
-their effective configuration; ordinary copied `.git` trees are refused, and duplicate actual Git directories or
-indexes by path or existing device/inode between registered worktrees are refused.
-Active stock wrapper migration keeps the preview and approval modes and additionally requires
-`DEVBASE_HOOK_MAINTENANCE=all-git-stopped` when every owner has stopped all Git operations for the maintenance
-window. Before replacing anything Setup verifies separate copies of each old wrapper's bytes and mode, then prepares
-and verifies one complete wrapper in the same hooks directory and atomically replaces only one active path on tested
-Linux x86-64. Replacement requires owner-only write modes on both the executable hook and hooks directory, a
-single-link target, a hooks directory on verified local ext4-family or tmpfs storage, the existing setup lock and the
-confirmed window; broader write modes, unknown, network, overlay or ambiguous filesystems and unverified platforms
-refuse without changing modes or hooks. Only exact stock bytes referencing the independently verified path of the
-trusted pinned Lefthook 2.3.3 binary qualify; the candidate path is never executed and unconfirmed paths are preserved
-with a refusal. Ordinary setup without an active replacement does not require the confirmation. Refusal or
-interruption leaves each prior path with exact old or new bytes, not a missing hook or a whole-set atomic transition.
-Unknown files that appear concurrently are not overwritten. An interrupted process or a failure after backups or
-replacements began, including an I/O error, leaves `.git/devbase-setup.lock` and reports its path with owner review
-steps; preflight refusal before migration begins leaves no new lock. Repeat setup refuses until owners verify no hook
-installer or Git operation is active and explicitly remove the empty lock. DevBase does not reclaim stale locks by
-PID or age, recover a whole hook set, or protect against arbitrary non-cooperating writers or untested platforms.
-DevBase removes `LEFTHOOK_VERBOSE` only for `lefthook dump --format json`. With `LEFTHOOK_VERBOSE=1`,
-hook jobs still emit verbose diagnostics. A failed dump or invalid JSON blocks dispatch before jobs.
-The extra hooks check prerequisites before forwarding Git arguments and stdin to Lefthook.
-Use `use_stdin: true` for an entry reading push updates. Native job and command filters still apply.
-For the effective merged `pre-push` group, DevBase forces execution only when the whole group consists of simple
-unconditional `jobs` and/or `commands` entries from `lefthook dump --format json`. Group keys are limited to `jobs`,
-`commands`, `parallel` and `piped`; each entry may contain only `run`, `use_stdin`, `env`, `fail_text` and `tags`
-(plus `name` for jobs and the command name key). `run` must be non-empty and contain none of the Lefthook 2.3.3 file
-template substrings `{files}`, `{all_files}`, `{staged_files}` or `{push_files}`, including inside quotes or shell
-text such as `${push_files}`; unrelated shell parameters such as `${profiles:-prod}` are not file templates. `tags`
-do not skip an entry by themselves, but explicit `LEFTHOOK_EXCLUDE` exclusions by name or tag remain honored;
-group-level `exclude_tags` and other tag selection are not supported. Classification uses the effective merged dump:
-fields that Lefthook itself omits from that dump, such as `priority` on a job, are not boundaries, while any visible
-key outside the allowlist, such as `interactive`, `timeout`, `root`, `stage_fixed`, `files`, `script` or a command
-`priority`, keeps native selection.
-In a supported group the existing single wrapper invocation uses `--force`: one call per push for empty stdin,
-matching upstream, a new branch, an empty commit ahead, multiple refs and deletion. Arguments, stdin including the
-final line feed, order and multiplicity, failure propagation and LFS behavior are unchanged. Body exit code 42
-blocks the push; 0 allows it.
-Any other effective group, including mixed groups with a filtered entry, a personal `lefthook-local.yml` filter,
-conditional `skip`/`only`, a file template or an unknown option, keeps Lefthook's native file selection: an
-unmatched `glob` runs zero times and a matching `glob` runs once. Mixed groups are not forced, so an unconditional
-entry can still be skipped when the pushed diff has no matching files; DevBase does not promise a universal
-pre-push guarantee for them. Previously skipped simple unconditional `commands` now run on every push, so expect
-new failures or extra work on empty pushes where such commands exist.
-The shared remote launcher cache uses native Lefthook 2.3.3 ref encoding: each `-` in a ref becomes `--`, so
-`test-ref` uses `devbase-test--ref`; `main`, `0.2.0` and full 40/64-character SHA refs keep their existing paths.
-Unsupported refs fail before shared writes, unrelated legacy paths stay untouched, and setup, native `lefthook dump`,
-`dev:hook-check` and `dev:staged` verify the native key.
-The cached launcher calls `task --offline dev:staged`. See [Recovery](../how-to/update-base.md).
+
+Only `task dev:setup` invokes `prek install` for selected hooks. Direct engine setup, sync and CI
+do not install Git hooks. [Review active scripts](../how-to/update-base.md) before installation.
+Native installation can move an existing script and run both. DevBase provides no automatic migration.
+
+Sync creates a missing project-owned `.pre-commit-config.yaml` with selected local jobs.
+Maintain it manually after changes. Run `prek validate-config .pre-commit-config.yaml` explicitly
+so a missing file fails. Use `default_install_hook_types` and matching `stages` for optional
+`commit-msg` and `pre-push` jobs. See [staged inputs](stacks.md) for native limitations.
 
 ### `sync [--dry-run] [--resolve overwrite] [--target-commit SHA]`
 
@@ -185,8 +121,8 @@ explicitly replaces it without touching project-owned files.
 For a moving ref, pass a full lowercase `--target-commit SHA` matching the reviewed root include
 checksum; apply fetches that exact commit and verifies the include digest before launching the new
 engine. Without the flag, an existing manifest sync uses its locked manifest commit. Missing or
-mismatched target/digest, a declared variable without native Task checksum, or missing/mismatched
-raw-SHA Lefthook ref fails non-zero before candidate execution and without project writes. Old
+mismatched target/digest, a declared variable without native Task checksum or a conflicting raw SHA
+fails non-zero before candidate execution and without project writes. Old
 cached loaders without target binding are refused for remote writes.
 
 An explicit `task dev:sync`, including the remote task that acquires the selected ref, is the reviewed update flow for
@@ -304,8 +240,7 @@ Project-owned `.github/workflows/ci.yml` and its triggers are never created or m
 `.github/workflows/devbase-*.yml` and `.github/actions/devbase-setup/action.yml` are never hand-edited.
 
 Pinned CI sync is the only exact-commit checkout path in CI. Locally remote tasks acquire the selected ref explicitly.
-Engine commands operate on a supplied checkout without fetching `base_source`. Hooks run offline with tool-managed remote
-include caches.
+Engine commands operate on a supplied checkout without fetching `base_source`. Hooks run offline with local config.
 
 Local self-hosted DevBase keeps `source = "."` and resolves `base_source` from its local checkout offline. See
 [CI reference](ci.md).

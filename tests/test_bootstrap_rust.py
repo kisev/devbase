@@ -63,7 +63,6 @@ COMMON_DESTINATIONS = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
     "AGENTS.md",
@@ -71,7 +70,7 @@ COMMON_DESTINATIONS = {
 EXPECTED_RENDERED_FILES = COMMON_DESTINATIONS | RUST_DESTINATIONS
 EXPECTED_TOOLS = {
     "task": "3.55.0",
-    "lefthook": "2.3.3",
+    "aqua:j178/prek": "0.6.2",
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
@@ -84,7 +83,7 @@ EXPECTED_TOOLS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -95,7 +94,7 @@ EXPECTED_PROFILE_CHECKS = {
 }
 REQUIRED_TASKS = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-core-license-policy",
@@ -107,7 +106,7 @@ REQUIRED_TASKS = {
 }
 FAST_TASKS = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-rust-rustfmt",
@@ -117,7 +116,7 @@ FULL_TASKS = REQUIRED_TASKS
 EXPECTED_COMPONENTS = [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -370,7 +369,6 @@ def assert_no_stale_claims(test: unittest.TestCase, text: str, where: str) -> No
 def make_isolated_source(root: Path, env: dict[str, str]) -> tuple[Path, str]:
     source = root / "fixture-source"
     (source / "scripts").mkdir(parents=True)
-    shutil.copy2(REPO / "scripts/devbase_hooks.py", source / "scripts")
     shutil.copytree(REPO / "remote", source / "remote")
     (source / "core").mkdir(parents=True)
     shutil.copy2(DEVBASE_SCRIPT, source / "scripts" / "devbase.py")
@@ -519,7 +517,7 @@ class RustTemplateRenderTests(unittest.TestCase):
                 assert_no_secret_patterns(self, path)
                 assert_no_stale_claims(self, text, str(path))
 
-            for relative in ("taskfile.yml", "lefthook.yml", ".github/workflows/ci.yml"):
+            for relative in ("taskfile.yml", ".github/workflows/ci.yml"):
                 self.assertNotIn(
                     "commitlint",
                     (first / relative).read_text(encoding="utf-8").lower(),
@@ -669,7 +667,7 @@ class RustTemplateRenderTests(unittest.TestCase):
                 task_calls(task_block(taskfile, "fast")),
                 {
                     "devbase-check",
-                    "lefthook-validate",
+                    "prek-validate",
                     "dev:check-ci-actionlint",
                     "dev:check-ci-zizmor",
                     "dev:check-rust-rustfmt",
@@ -857,7 +855,6 @@ class RustTemplateRenderTests(unittest.TestCase):
             )
             for path, root_keys in (
                 (project / "taskfile.yml", ("version", "includes", "tasks")),
-                (project / "lefthook.yml", ("remotes",)),
                 (
                     project / ".github/workflows/ci.yml",
                     ("name", "on", "permissions", "jobs"),
@@ -1001,11 +998,11 @@ class RustFixtureTests(unittest.TestCase):
             for stale in ("dev:check-core-secrets", "dev:check-core-vulnerabilities"):
                 self.assertNotIn(stale, commands)
 
-            managed_lefthook = devbase.render_hooks(source, manifest["components"])
-            self.assertIn("name: rustfmt", managed_lefthook)
-            self.assertIn("rustfmt --check {staged_files}", managed_lefthook)
-            for absent in ("name: nextest", "name: deny", "cargo nextest", "cargo deny"):
-                self.assertNotIn(absent, managed_lefthook)
+            hooks = (project / ".pre-commit-config.yaml").read_text()
+            self.assertIn("id: rustfmt", hooks)
+            self.assertIn("rustfmt --check", hooks)
+            for absent in ("id: nextest", "id: deny", "cargo nextest", "cargo deny"):
+                self.assertNotIn(absent, hooks)
 
             after_sync = snapshot_tree(project)
 

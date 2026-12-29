@@ -80,9 +80,9 @@ npm run docs:llms
 `.devbase/config.toml` выбирает `profiles = ["core", "docs", "ci"]`, опускает `source` для удалённого подключения,
 записывает `copyright_holder`/`copyright_year` без дополнительного идентификатора лицензии и сохраняет
 `[overrides]`. `taskfile.yml` включает
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`, а `lefthook.yml` использует
-удалённую конфигурацию `remotes` `remote/lefthook.yml`; taskfile определяет `hooks`, `test` (`npm run docs:build`),
-`devbase-check`, `lefthook-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Sync создаёт `.pre-commit-config.yaml`
+для prek. Taskfile определяет `hooks`, `test` (`npm run docs:build`),
+`devbase-check`, `prek-validate`, `fast`, `pre-push` и `full`. `.devbase/gates.toml` сопоставляет каждую выбранную
 проверку компонентов core, docs и ci в `[profile_checks]` с задачей в `full`; `fast` исключает статическую сборку
 `test` и `core.license-policy`, а `pre-push` и `full` включают обе. `full` остаётся обязательным merge gate. Шаблонный
 `README.md` описывает настройку после первого рендера через `task dev:setup` без локальной копии и описывает

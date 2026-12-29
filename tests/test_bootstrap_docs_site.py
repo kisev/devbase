@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -56,7 +55,7 @@ TEMPLATE_FILES = {
 }
 EXPECTED_MISE_TOOLS = {
     "task": "3.55.0",
-    "lefthook": "2.3.3",
+    "aqua:j178/prek": "0.6.2",
     "python": "3.15.3",
     "node": "26.15.1",
     "gitleaks": "8.30.1",
@@ -72,7 +71,7 @@ EXPECTED_MISE_TOOLS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "docs.ryl-check": "dev:check-docs-ryl-check",
     "docs.ryl-format": "dev:check-docs-ryl-format",
@@ -92,7 +91,7 @@ EXPECTED_DOCS_TASKS = {
     "dev:check-docs-mdformat",
 }
 EXPECTED_CI_TASKS = {"dev:check-ci-actionlint", "dev:check-ci-zizmor"}
-EXPECTED_FAST = {"devbase-check", "lefthook-validate", *EXPECTED_DOCS_TASKS, *EXPECTED_CI_TASKS}
+EXPECTED_FAST = {"devbase-check", "prek-validate", *EXPECTED_DOCS_TASKS, *EXPECTED_CI_TASKS}
 EXPECTED_REQUIRED = {
     *EXPECTED_FAST,
     "dev:check-core-license-policy",
@@ -336,7 +335,6 @@ def git(repo: Path, *args: str) -> str:
 def make_fixture_source(root: Path) -> Path:
     source = root / "devbase-source"
     (source / "scripts").mkdir(parents=True)
-    shutil.copy2(REPO / "scripts/devbase_hooks.py", source / "scripts")
     shutil.copytree(REPO / "remote", source / "remote")
     shutil.copy2(REPO / "scripts" / "devbase.py", source / "scripts" / "devbase.py")
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
@@ -1053,7 +1051,10 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             self.assertIn("task: dev:setup", task_block(taskfile, "hooks"))
             self.assertIn("npm run docs:build", task_block(taskfile, "test"))
             self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
+            self.assertIn(
+                "prek validate-config .pre-commit-config.yaml",
+                task_block(taskfile, "prek-validate"),
+            )
             self.assertEqual(task_calls(task_block(taskfile, "fast")), EXPECTED_FAST)
             self.assertEqual(
                 task_calls(task_block(taskfile, "pre-push")),
@@ -1069,7 +1070,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                     "hooks",
                     "test",
                     "devbase-check",
-                    "lefthook-validate",
+                    "prek-validate",
                     "fast",
                     "pre-push",
                     "full",
@@ -1117,33 +1118,20 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
             self.assertNotIn(".github/workflows/devbase-docs-site.yml", before_sync)
             git(project, "init", "-q")
             source_commit = git(source, "rev-parse", "HEAD")
-            source_digest = hashlib.sha256(
-                (source / "remote/taskfile.yml").read_bytes()
-            ).hexdigest()
-            sync = run_command(
-                [
-                    sys.executable,
-                    str(source / "scripts/devbase.py"),
-                    "setup",
-                    "--ref",
-                    "main",
-                    "--project",
-                    str(project),
-                    "--devbase",
-                    str(source),
-                    "--remote",
-                    "--expected-commit",
-                    source_commit,
-                    "--expected-include-sha256",
-                    source_digest,
-                ],
+            env.pop("CI", None)
+            env.update(
+                DEVBASE_SOURCE=str(source), DEVBASE_TASKFILE=str(source / "remote/taskfile.yml")
+            )
+            setup = run_command(
+                ["task", "--offline", "dev:setup", "--", "--target-commit", source_commit],
                 project,
                 env,
             )
-            self.assertEqual(sync.returncode, 0, combined(sync))
-            self.assertIn(
-                "task --offline dev:hook", (project / ".git/hooks/pre-commit").read_text()
-            )
+            self.assertEqual(setup.returncode, 0, combined(setup))
+            hook = project / ".git/hooks/pre-commit"
+            self.assertTrue(os.access(hook, os.X_OK))
+            self.assertIn("prek", hook.read_text())
+            self.assertTrue((project / ".pre-commit-config.yaml").is_file())
             for relative in (
                 ".devbase/manifest.json",
                 ".github/workflows/devbase-fast.yml",
@@ -1241,7 +1229,7 @@ class DocsSiteTemplateContractTests(unittest.TestCase):
                 {
                     "core.sync",
                     "core.taskfile",
-                    "core.lefthook",
+                    "core.prek",
                     "core.editorconfig",
                     "core.license",
                     "core.license-policy",

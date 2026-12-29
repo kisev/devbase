@@ -44,7 +44,7 @@ exclude = []
 required = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -52,7 +52,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
 ]
@@ -60,7 +60,7 @@ fast = [
 pre-push = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -69,7 +69,7 @@ pre-push = [
 full = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -77,7 +77,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "ci.actionlint" = "dev:check-ci-actionlint"
 "ci.zizmor" = "dev:check-ci-zizmor"
@@ -88,7 +88,7 @@ full = [
 ```toml
 [tools]
 task = "3.55.0"
-lefthook = "2.3.3"
+"aqua:j178/prek" = "0.6.2"
 python = "3.15.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
@@ -107,8 +107,8 @@ mise exec -- zizmor --version
 ## 3. Добавьте вызов и синхронизируйте проект
 
 Добавьте удалённый include Taskfile
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) и удалённую конфигурацию
-`remotes` lefthook в проект, затем выполните начальную настройку. `task dev:setup` временно загружает выбранный ref и
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`). Проверьте локальные хуки в
+`.pre-commit-config.yaml`. В подготовленном проекте `task dev:setup` временно загружает выбранный ref и
 синхронизирует проект без локальной копии DevBase, символической ссылки или пути `source`; ref по умолчанию — `main`,
 после релиза можно использовать теги. Полный commit SHA для Taskfile необязателен. В новом проекте сначала
 выполните `task dev:setup`.

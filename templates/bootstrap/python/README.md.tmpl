@@ -5,9 +5,13 @@ Standard-library Python CLI project scaffolded with DevBase. The starter uses `a
 
 ## Usage
 
+In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
+Install the pinned tools with `mise install` and make them available on PATH before setup.
 Run `task dev:setup -- --target-commit <full-sha>` in the Git repository to prepare the external
-runtime and install offline hooks.
-On a clone this restores the locked revision. Use `task dev:sync` to apply reviewed updates.
+runtime and install offline hooks with prek. Commit the project-owned `.pre-commit-config.yaml`
+created by the first sync. Reconcile hook changes on upgrades.
+On a clone, `task dev:setup` restores the locked revision.
+Use `task dev:sync -- --target-commit <full-sha>` to apply reviewed updates.
 
 Run the test suite offline:
 

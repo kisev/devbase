@@ -4,21 +4,24 @@
 
 Проект создан с помощью DevBase.
 
-DevBase подключается удалённо из GitHub через `https://github.com/kisev/devbase.git`: по умолчанию используется ref
-`main`. Укажите одинаковый релизный тег или полный SHA коммита в обеих точках входа. Для SHA в Task используйте
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
+Корневой Taskfile подключает DevBase из `https://github.com/kisev/devbase.git`, по умолчанию из ветки `main`.
+Можно закрепить тег релиза или полный SHA коммита. Для SHA используйте
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` и проверьте контрольную сумму файла.
 
 Заменяйте заготовки ниже по мере роста документации проекта.
 
 ## Начало работы
 
-- Файлы проекта (`taskfile.yml`, `lefthook.yml`, `mise.toml`, тесты, документация и `.github/workflows/ci.yml`)
-  остаются в зоне ответственности проекта.
-- Запустите `task dev:setup -- --target-commit <full-sha>` в Git-репозитории для первичной установки,
-  чтобы установить офлайн-хуки и подготовить внешнюю среду выполнения. В клоне команда восстановит
-  коммит из `.devbase/manifest.json`. Локальный checkout DevBase не требуется.
-- Используйте `task dev:sync` для согласованных обновлений, `task dev:check` для проверки дрейфа и `task full`
-  как обязательный гейт перед слиянием.
+- Проверьте существующие Git-хуки и устраните конфликты до установки. Иначе prek может вызвать старый хук,
+  и одна проверка выполнится дважды. Установите инструменты через `mise install` и добавьте их в PATH.
+- Для первичной установки запустите `task dev:setup -- --target-commit <full-sha>` в Git-репозитории.
+  В клоне `task dev:setup` восстановит версию из `.devbase/manifest.json`.
+  Только setup устанавливает офлайн-хуки через prek. Локальная копия DevBase не требуется.
+- При первой синхронизации DevBase создаст `.pre-commit-config.yaml`, если его нет. Добавьте его в Git вместе
+  с `taskfile.yml`, `mise.toml` и `.github/workflows/ci.yml`. За эти файлы отвечает проект. При обновлении
+  сверяйте список хуков вручную.
+- Используйте `task dev:sync -- --target-commit <full-sha>` для обновлений, `task dev:check` для проверки
+  расхождений и `task full` как обязательный гейт перед слиянием.
 
 ## Соглашение о коммитах
 

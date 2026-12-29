@@ -32,8 +32,8 @@ This directory is the source template and check contract home for the optional `
   to `dev:check`/`dev:sync`.
 
 `templates/hooks/ci.actionlint.yml` and `templates/hooks/ci.zizmor.yml` provide deterministic, file-scoped, offline hook
-snippets for staged workflow/action YAML. They contain no network command or generative review; the shared remote
-lefthook config `remote/lefthook.yml` checks selected components before running these tools.
+snippets for staged workflow/action YAML. They contain no network command or generative review.
+Sync delivers selected jobs in the initial `.pre-commit-config.yaml`.
 
 ## Native GitHub.com reuse
 

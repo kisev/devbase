@@ -7,8 +7,10 @@ Vitest for tests. DevBase materializes the managed Oxc configuration (`.oxlintrc
 
 ## Setup
 
-The root Taskfile and lefthook configuration reference DevBase remotely from GitHub
-(`https://github.com/kisev/devbase.git`, `main` ref by default). Run setup in a Git repository.
+The root Taskfile includes shared DevBase tasks from GitHub
+(`https://github.com/kisev/devbase.git`, `main` ref by default).
+In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
+Install the pinned tools with `mise install` and make them available on PATH before setup.
 No local DevBase checkout is required.
 
 ```bash
@@ -19,8 +21,11 @@ npm install
 The template pins exact permissive devDependency versions in `package.json` and the matching toolchain pins in
 `mise.toml`. `npm install` installs them and generates `package-lock.json`; commit the lockfile to
 record the resolved dependencies. The template ships no `bun.lock`, `bun.lockb`, `package-lock.json` or `node_modules`.
-`task dev:setup` prepares the external runtime, installs offline hooks and creates the managed workflows and Oxc
-config files. On a clone it restores the locked revision. Use `task dev:sync` to apply reviewed updates.
+`task dev:setup` prepares the external runtime, installs offline hooks with prek and creates the managed workflows
+and Oxc config files. Commit the project-owned `.pre-commit-config.yaml` created by the first sync.
+Reconcile hook changes on upgrades.
+On a clone, `task dev:setup` restores the locked revision.
+Use `task dev:sync -- --target-commit <full-sha>` to apply reviewed updates.
 
 ## Commands
 
@@ -86,6 +91,6 @@ Every commit in this project follows Conventional Commits 1.0.0:
 - `src/index.ts`: minimal TypeScript module and CLI helper with strict typing.
 - `tests/index.test.ts`: Vitest starter tests.
 - `package.json`, `tsconfig.json`: project-owned metadata, scripts and strict compiler configuration.
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`: project-owned DevBase
+- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`: project-owned DevBase
   configuration and entry points composed with the common skeleton.
 - `docs/en/README.md`, `docs/ru/README.md`: bilingual initial project documentation.

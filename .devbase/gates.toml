@@ -1,6 +1,6 @@
 required = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
   "dev:check-docs-ryl-check",
@@ -23,4 +23,4 @@ pre-push = "openspec-validate"
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"

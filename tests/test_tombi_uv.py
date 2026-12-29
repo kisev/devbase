@@ -94,12 +94,12 @@ class SchemaTests(unittest.TestCase):
             path = root / name
             path.parent.mkdir(parents=True)
             path.write_text(BAD)
-            self.assertEqual(tombi_uv.run(root, [name], None), int(name == NESTED))
+            self.assertEqual(tombi_uv.run(root, [name]), int(name == NESTED))
         (root / "tombi.toml").write_text('[files]\ninclude = ["else.toml"]\n')
-        self.assertEqual(tombi_uv.run(root, [NESTED], None), 0)
+        self.assertEqual(tombi_uv.run(root, [NESTED]), 0)
         (root / "tombi.toml").write_text(RULES)
         with patch("scripts.tombi_uv.subprocess.run") as launch:
-            self.assertEqual(tombi_uv.run(root, [PY], [NESTED]), 0)
+            self.assertEqual(tombi_uv.run(root, []), 0)
             launch.assert_not_called()
         for text in (
             "#:schema ./other.json\n" + GOOD,
@@ -109,12 +109,12 @@ class SchemaTests(unittest.TestCase):
             'tool.uv.package = "bad"\n',
         ):
             (root / PY).write_text(text)
-            self.assertNotEqual(tombi_uv.run(root, [PY], None), 0)
+            self.assertNotEqual(tombi_uv.run(root, [PY]), 0)
         (root / PY).unlink()
         (root / "link").symlink_to(root / "vendor/with space")
         for path in (root / PY, root / "link" / PY):
             with self.assertRaises(ValueError):
-                tombi_uv.run(root, [str(path.relative_to(root))], None)
+                tombi_uv.run(root, [str(path.relative_to(root))])
 
 
 class TombiConsumer(fixtures.GitConsumerFixture):
@@ -140,7 +140,7 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         config.parent.mkdir()
         config.write_text(
             '[devbase]\ncomponents = ["docs.tombi"]\n'
-            'exclude_components = ["core.license", "core.lefthook"]\n'
+            'exclude_components = ["core.license", "core.prek"]\n'
             '[overrides]\nproject_owned_configs = ["tombi.toml"]\n'
             + (f'tombi_uv = ["{PY}", "{NESTED}", "fmt/sub/{PY}"]\n' if enabled else "")
         )
@@ -178,8 +178,8 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool(*TREE)
         self.run_tool(*HOOK)
         calls = log.read_text().splitlines()
-        self.assertEqual(len(calls), 5)
-        self.assertEqual(sum("--no-cache" in line for line in calls), 2)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(sum("--no-cache" in line for line in calls), 1)
         root.write_text(BAD)
         self.run_tool(*TREE, fail=True)
         self.run_tool(*HOOK)
@@ -188,8 +188,14 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool(*HOOK)
         self.run_tool(*TREE, fail=True)
         self.run_tool("git", "add", NESTED)
+        # Only the optional schema rejects this value. Native formatting is off here.
+        self.run_tool(*HOOK)
+        for tier in ("fast", "full"):
+            self.run_tool(
+                "task", "--offline", tier, fail=True, error="expected a value of type Boolean"
+            )
         nested.write_text(GOOD.replace(" = ", "="))
-        self.run_tool(*HOOK, fail=True)
+        self.run_tool(*HOOK)
         self.run_tool(*TREE)
         self.run_tool("git", "add", NESTED)
         other = self.project / "fmt/sub/pyproject.toml"
@@ -197,7 +203,7 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         self.run_tool("git", "add", str(other))
         log.write_text("")
         self.run_tool(*HOOK)
-        self.assertEqual(log.read_text().count("--no-cache"), 1)
+        self.assertNotIn("--no-cache", log.read_text())
         other.write_text(BAD.replace(" = ", "="))
         self.run_tool(*HOOK)
         self.run_tool("git", "add", str(other))
@@ -209,7 +215,7 @@ class TombiConsumer(fixtures.GitConsumerFixture):
         schema.write_text("{}")
         self.run_tool(*TREE, fail=True, error="invalid DevBase runtime")
         schema.unlink()
-        self.run_tool(*HOOK, fail=True)
+        self.run_tool(*HOOK)
 
     def test_ambient_cache(self):
         self.prepare(True)

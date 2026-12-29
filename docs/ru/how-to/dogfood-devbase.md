@@ -3,7 +3,7 @@
 **Язык:** [English](../../en/how-to/dogfood-devbase.md) | Русский
 
 DevBase использует собственную модель компонентов через `.devbase/config.toml` и синхронизирует себя из локальной
-копии. Потребители вместо этого используют удалённые include Taskfile и lefthook с `task dev:setup` и без локальной
+копии. Потребители вместо этого используют удалённый Taskfile с `task dev:setup` и без локальной
 копии DevBase.
 
 Исходные шаблоны и исполняемые проверки лежат только в:
@@ -125,7 +125,7 @@ fail-closed до записи, если commit, отпечаток и дерев
 
 - удалённый include Taskfile
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- удалённую конфигурацию `remotes` lefthook (`configs: [remote/lefthook.yml]`);
+- проектный файл `.pre-commit-config.yaml` для prek;
 - `task dev:setup`.
 
 Потребителям не нужна локальная копия DevBase.

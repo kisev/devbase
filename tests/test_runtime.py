@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +14,67 @@ from tests import test_remote_includes as fixtures
 
 
 class RuntimeTests(fixtures.GitConsumerFixture):
+    def test_literal_tools_run_directly_after_runtime_checks(self):
+        self.project = self.project.rename(self.project.with_name("consumer with spaces"))
+        config = self.project / devbase.CONFIG_REL
+        config.parent.mkdir()
+        config.write_text(
+            '[devbase]\ncomponents = ["python.ruff", "docs.tombi"]\n'
+            'exclude_components = ["core.license"]\n'
+        )
+        self.include()
+        task = shutil.which("task") or self.fail("missing task")
+        tools = self.project.parent / "bin"
+        tools.mkdir()
+        for name in ("python3", "git"):
+            (tools / name).symlink_to(shutil.which(name) or self.fail(name))
+        for name in ("task", "ruff", "tombi"):
+            tool = tools / name
+            tool.write_text(
+                "#!/bin/sh\n"
+                'echo "$0 $* $PWD $MARKER" >> "$TRACE"\n'
+                'echo "tool stdout"\necho "tool stderr" >&2\nexit "$STATUS"\n'
+            )
+            tool.chmod(0o755)
+        trace = self.project.parent / "calls"
+
+        def invoke(name, status=0, error=False):
+            trace.write_text("")
+            result = subprocess.run(
+                [task, "--offline", f"dev:check-{name}"],
+                cwd=self.project,
+                env=dict(
+                    self.env,
+                    PATH=str(tools),
+                    MARKER="sentinel",
+                    STATUS=str(status),
+                    TRACE=str(trace),
+                ),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(bool(result.returncode), error, result.stderr)
+            return result
+
+        for name, args in (
+            ("python-ruff-check", "ruff check ."),
+            ("docs-tombi-format", "tombi format --check --offline ."),
+        ):
+            result = invoke(name)
+            self.assertIn("tool stdout", result.stdout)
+            self.assertIn("tool stderr", result.stderr)
+            self.assertEqual(trace.read_text(), f"{tools}/{args} {self.project} sentinel\n")
+        self.assertIn("tool stderr", invoke("python-ruff-check", 17, True).stderr)
+        self.assertIn("unselected", invoke("python-ty", error=True).stderr)
+        self.assertEqual(trace.read_text(), "")
+        (tools / "ruff").unlink()
+        self.assertIn("ruff", invoke("python-ruff-check", error=True).stderr)
+        self.assertEqual(trace.read_text(), "")
+        (self.runtime() / "stacks/docs/checks.toml").write_text("broken")
+        self.assertIn("dev:setup", invoke("docs-tombi-format", error=True).stderr)
+        self.assertEqual(trace.read_text(), "")
+
     def runtime(self):
         manifest = json.loads((self.project / devbase.MANIFEST_REL).read_bytes())
         cache = Path(self.env["XDG_CACHE_HOME"]) / "devbase"
@@ -25,7 +87,7 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         marker = self.project / "executed"
         engine = root / "scripts/devbase.py"
         engine.write_text("open('executed', 'w').close()\n")
-        self.run_tool("task", "--offline", "dev:hook", fail=True, error="task dev:setup")
+        self.run_tool("task", "--offline", "dev:check", fail=True, error="task dev:setup")
         self.assertFalse(marker.exists())
         with (self.base / "packs/licenses/LICENSE.tmpl").open("a") as out:
             out.write("Upstream changed\n")
@@ -171,7 +233,7 @@ class RuntimeTests(fixtures.GitConsumerFixture):
         config.parent.mkdir()
         config.write_text(
             '[devbase]\ncomponents = ["docs.tombi"]\n'
-            'exclude_components = ["core.lefthook", "core.license"]\n'
+            'exclude_components = ["core.prek", "core.license"]\n'
         )
         self.include()
         self.run_tool("tombi", "format", "--check", "--offline", devbase.GATES_REL)

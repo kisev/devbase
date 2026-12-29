@@ -50,7 +50,7 @@ python3 scripts/bootstrap.py render python \
 
 Отрендеренный проект содержит:
 
-- проектные конфигурацию и точки входа: `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`,
+- проектные конфигурацию и точки входа: `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`,
   `mise.toml`;
 - проектный CI-вызыватель `.github/workflows/ci.yml`;
 - двуязычные начальные документы в `docs/en/` и `docs/ru/`;
@@ -70,8 +70,8 @@ python3 scripts/bootstrap.py render python \
 ## 3. Sync, check и fast
 
 Отрендеренный `.devbase/config.toml` опускает `source`. Проектный `taskfile.yml` включает
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Его `lefthook.yml` использует
-`configs: [remote/lefthook.yml]`.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`.
+Первая синхронизация создаёт `.pre-commit-config.yaml` для локальных хуков prek.
 
 Запустите `task dev:setup` один раз, чтобы временно получить выбранный ref и синхронизировать управляемые файлы.
 Затем используйте обёртки Taskfile:
@@ -168,7 +168,7 @@ task dev:check
 task fast
 ```
 
-Отрендеренный проект использует удалённые include Taskfile и lefthook и не требует локальной копии DevBase,
+Отрендеренный проект использует удалённый Taskfile и не требует локальной копии DevBase,
 символической ссылки или пути `source`. `task dev:setup` временно получает выбранный ref (по умолчанию `main`) и
 синхронизирует управляемые файлы.
 

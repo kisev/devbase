@@ -1,0 +1,84 @@
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: secret-scan
+        name: secret-scan
+        language: unsupported
+        entry: gitleaks protect --staged --redact --no-banner
+        pass_filenames: false
+        always_run: true
+      - id: whitespace
+        name: whitespace
+        language: unsupported
+        entry: git diff --cached --check
+        pass_filenames: false
+        always_run: true
+      - id: ryl-check
+        name: ryl-check
+        language: unsupported
+        entry: ryl check
+        files: '\.ya?ml$'
+        types: [file]
+      - id: ryl-format
+        name: ryl-format
+        language: unsupported
+        entry: ryl format --check
+        files: '\.ya?ml$'
+        types: [file]
+      - id: tombi-lint
+        name: tombi-lint
+        language: unsupported
+        entry: tombi lint --offline
+        files: '\.toml$'
+        types: [file]
+      - id: tombi-format
+        name: tombi-format
+        language: unsupported
+        entry: tombi format --check --offline
+        files: '\.toml$'
+        types: [file]
+      - id: markdownlint
+        name: markdownlint
+        language: unsupported
+        entry: markdownlint-cli2
+        files: '\.(md|markdown)$'
+        types: [file]
+      - id: mdformat
+        name: mdformat
+        language: unsupported
+        entry: mdformat --check
+        files: '\.(md|markdown)$'
+        exclude: '^skills/'
+        types: [file]
+      - id: ruff-check
+        name: ruff-check
+        language: unsupported
+        entry: ruff check --force-exclude
+        files: '\.pyi?$'
+        types: [file]
+      - id: ruff-format
+        name: ruff-format
+        language: unsupported
+        entry: ruff format --check --force-exclude
+        files: '\.pyi?$'
+        types: [file]
+      - id: actionlint
+        name: actionlint
+        language: unsupported
+        entry: actionlint -no-color -shellcheck= -pyflakes=
+        files: '^\.github/workflows/[^/]+\.ya?ml$'
+        types: [file]
+      - id: zizmor-workflows
+        name: zizmor-workflows
+        language: unsupported
+        entry: zizmor --offline --format plain --no-progress --color never
+        files: '^\.github/workflows/[^/]+\.ya?ml$'
+        types: [file]
+      - id: zizmor-actions
+        name: zizmor-actions
+        language: unsupported
+        entry: zizmor --offline --format plain --no-progress --color never
+        files: '^\.github/actions/[^/]+/action\.yml$'
+        types: [file]

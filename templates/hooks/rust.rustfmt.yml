@@ -1,4 +1,6 @@
-# DevBase rust.rustfmt component hook jobs (staged files only, deterministic).
-- name: rustfmt
-  glob: "*.rs"
-  run: rustfmt --check {staged_files}
+- id: rustfmt
+  name: rustfmt
+  language: unsupported
+  entry: rustfmt --check
+  files: '\.rs$'
+  types: [file]

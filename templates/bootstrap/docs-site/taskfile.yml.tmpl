@@ -26,16 +26,16 @@ tasks:
     cmds:
       - task --offline dev:check
 
-  lefthook-validate:
-    desc: Validate lefthook configuration
+  prek-validate:
+    desc: Validate the project pre-commit configuration
     cmds:
-      - lefthook validate
+      - prek validate-config .pre-commit-config.yaml
 
   fast:
     desc: Fast gate (sync, hook validation, docs and CI checks)
     cmds:
       - task --offline devbase-check
-      - task --offline lefthook-validate
+      - task --offline prek-validate
       - task --offline dev:check-docs-ryl-check
       - task --offline dev:check-docs-ryl-format
       - task --offline dev:check-docs-tombi-lint

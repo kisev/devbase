@@ -46,8 +46,7 @@ Consumers adopt DevBase through remote GitHub includes:
 
 - root `taskfile.yml` includes
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
-- root `lefthook.yml` has a `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-  `configs: [remote/lefthook.yml]`.
+- root `.pre-commit-config.yaml` holds local prek jobs.
 - `task dev:setup` obtains the selected ref temporarily and syncs the project.
 
 No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release tags become normal
@@ -71,7 +70,7 @@ An offline manifest-only check is rejected because it cannot detect base drift o
 Local self-hosted DevBase keeps `source = "."`. Its local checkout supplies the exact commit and fingerprint.
 
 The engine operates on a supplied checkout and does not fetch `base_source` itself. Remote setup tasks acquire the
-selected ref explicitly. Hooks run offline against local config with lefthook's tool-managed remote config cache.
+selected ref explicitly. Hooks run offline against local config.
 
 Example delta-spec reference in a project change (reference, do not duplicate shared requirements):
 
@@ -107,7 +106,7 @@ in their own OpenSpec change. They record any intentional pin or update deviatio
 checkout policy. Public HTTPS no-token resolution is the shared default.
 
 Remote tasks acquire the selected ref explicitly. Engine commands operate on a supplied checkout without fetching
-`base_source` themselves. Hooks run offline against local config with tool-managed remote config caches. Intentional
+`base_source` themselves. Hooks run offline against local config. Intentional
 updates use the explicit reviewable sync flow instead of automatic CI sync on mismatch.
 
 ### License choices and audit coverage
@@ -142,12 +141,12 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    - `.devbase/gates.toml`.
    - root `taskfile.yml` remote include
      `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
-   - root `lefthook.yml` `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-     `configs: [remote/lefthook.yml]`.
+   - project-owned `.pre-commit-config.yaml` for local prek hooks.
 
    Existing unmanaged `LICENSE` files retain conflict protection. Record project-specific audit expectations.
 
-3. Run `task dev:setup`. It fetches the selected ref into a temporary directory or tool cache and syncs the project.
+3. Review existing hooks before `task dev:setup`. For initial adoption use `task dev:setup -- --target-commit <full SHA>`.
+   It fetches the selected commit temporarily and syncs the project.
 
    - The default ref is `main`. Release tags become normal after a release, and a full commit SHA is optional.
    - No local DevBase checkout, symlink or `source` path is required.
@@ -160,8 +159,8 @@ Adopting DevBase is a normal OpenSpec change in the consuming project:
    - Legacy `schema_version = 1` and `schema_version = 2` manifests without `base_source` are outdated and require this
      explicit sync to upgrade.
    - Unknown or unsupported versions fail closed naming the manifest path and version.
-   - Project-owned files stay untouched by sync: source, docs, root `taskfile.yml`, root `lefthook.yml`,
-     `.devbase/config.toml`, `.devbase/gates.toml` and `mise.toml`.
+   - Sync preserves existing project files including source, docs, root `taskfile.yml`, `.pre-commit-config.yaml`,
+     `.devbase/config.toml`, `.devbase/gates.toml` and `mise.toml`. It creates a missing hook file for selected jobs.
    - Selected checks resolve at runtime.
    - Source templates and checks live only under `stacks/`.
    - The selected `packs/licenses/` inputs stay outside the project.
@@ -244,7 +243,7 @@ the checkout, the new `base_fingerprint` and diagnostic `base_revision`.
 
 Local self-hosted DevBase uses `source = "."` and resolves from its local checkout offline. Remote setup tasks acquire
 the selected ref explicitly. Engine commands operate on a supplied checkout without fetching `base_source` themselves.
-Hooks run offline with tool-managed remote include caches.
+Hooks run offline against local config.
 
 ## Change order and core scope
 
@@ -297,8 +296,8 @@ exclude_components = []
 source = "."
 ```
 
-Shell components are omitted because the repository has no shell scripts. Consumers instead adopt the remote Taskfile
-and lefthook includes and run `task dev:setup` with no local DevBase checkout.
+Shell components are omitted because the repository has no shell scripts. Consumers add the remote Taskfile
+include and run `task dev:setup` with no local DevBase checkout.
 
 Its manifest uses `schema_version = 3` with `base_source` (`url = "https://github.com/kisev/devbase.git"` and the exact
 full commit SHA from its local checkout), content-based `base_fingerprint` and diagnostic `base_revision`.
@@ -320,7 +319,7 @@ The DevBase-owned task mapping is:
 | Task | Tier(s) | Actual command |
 | --- | --- | --- |
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (maps `core.sync-check`) |
-| `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (maps `core.lefthook-validate`) |
+| `prek-validate` | `fast`, `pre-push`, `full` | `prek validate-config .pre-commit-config.yaml` (maps `core.prek-validate`) |
 | `dev:check-core-license-policy` | `pre-push`, `full` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` (maps `core.license-policy`) |
 | `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (maps `ci.actionlint`) |
 | `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (maps `ci.zizmor`) |
@@ -336,7 +335,7 @@ The DevBase-owned task mapping is:
 | `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
-`task fast` is the inner-loop gate. It runs `devbase-check`, `lefthook-validate`, selected docs and python component
+`task fast` is the inner-loop gate. It runs `devbase-check`, `prek-validate`, selected docs and python component
 checks, and mandatory CI checks `dev:check-ci-actionlint`/`dev:check-ci-zizmor`. It does not run the license policy
 check.
 
@@ -348,7 +347,7 @@ merge.
 The `[profile_checks]` table maps:
 
 - `"core.sync-check"` to `devbase-check`.
-- `"core.lefthook-validate"` to `lefthook-validate`.
+- `"core.prek-validate"` to `prek-validate`.
 - `"core.license-policy"` to `dev:check-core-license-policy`.
 - `"ci.actionlint"` to `dev:check-ci-actionlint`.
 - `"ci.zizmor"` to `dev:check-ci-zizmor`.
@@ -364,7 +363,8 @@ The English DevBase skill package lives at `skills/devbase/SKILL.md`, with optio
 
 The skill is guidance only. It adds no profile, component, sync destination, tool pin or required gate.
 
-The docs `mdformat` full check and staged hook use `--exclude 'skills/**'` so mdformat 1.0.0 on Python 3.12 preserves
+The docs `mdformat` full check uses `--exclude 'skills/**'` and the staged hook uses `exclude: '^skills/'`
+so mdformat 1.0.0 on Python 3.12 preserves
 YAML frontmatter. Markdownlint still validates Markdown and all required gates stay intact. See
 [Skill](../reference/skill.md) and the [Russian counterpart](../../ru/reference/skill.md).
 
@@ -374,7 +374,7 @@ These commands are independent entrypoints. For local acceptance in DevBase, use
 [coverage rule](../reference/gates.md#local-verification-in-devbase) before repeating a tier.
 
 ```bash
-task dev:setup             # install the offline Git preflight
+task dev:setup             # install Git hooks with prek
 task fast                  # fast inner-loop gate
 task pre-push              # pre-push gate
 task full                  # full merge gate
@@ -457,7 +457,7 @@ The baseline covers every required command of its selected components:
   `zizmor --offline --format plain --no-progress --color never .github/workflows` for selected CI checks.
 - the offline license policy check through
   `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` in `pre-push`/`full`.
-- the unit test suite, `openspec validate --all`, `lefthook validate` and the sync/check no-op check.
+- unit tests, `openspec validate --all`, `prek validate-config .pre-commit-config.yaml` and the sync/check no-op check.
 - shellcheck/shfmt when shell components are selected.
 
 A green baseline requires every required command to have succeeded. Passing unit tests alone cannot hide a failed
@@ -498,7 +498,8 @@ The readiness gate for the separate `vibe` adoption change requires all of the f
    - Covered checks include ruff check and format, `ty check .`, markdownlint, mdformat, ryl, tombi, the license pack
      check in `pre-push`/`full`, and tests.
    - Tests cover base-source schema, loader, CLI, check, sync, CI profile, workflow and setup fixture behavior, plus
-     `openspec validate --all`, `lefthook validate`, selected `actionlint`/`zizmor` checks and the sync check for the
+     `openspec validate --all`, `prek validate-config .pre-commit-config.yaml`,
+     selected `actionlint`/`zizmor` checks and the sync check for the
      current `core`/`ci`/docs/python selection.
    - Shellcheck/shfmt are covered when shell components are selected.
    - The baseline records MIT `LICENSE` dogfooding, Trivy `0.77.0` Apache-2.0 evidence, observed audit

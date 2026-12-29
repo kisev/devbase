@@ -197,9 +197,8 @@ copyright_year = "2026"
 ## Base source и контракт CI-копии
 
 Потребители добавляют удалённый include Taskfile
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Они также добавляют удалённую
-запись `remotes` lefthook с `git_url: https://github.com/kisev/devbase.git`, `ref: main` и
-`configs: [remote/lefthook.yml]`. Затем они запускают `task dev:setup`.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. В подготовленном проекте
+запустите `task dev:setup`. Если нет `.pre-commit-config.yaml`, sync создаст этот файл для prek.
 
 Локальная копия DevBase не требуется.
 `task dev:setup` настраивает новый проект, а в существующем клоне восстанавливает `base_source.commit`.

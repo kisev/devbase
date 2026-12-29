@@ -7,7 +7,7 @@ schema_version = 1
 [tools]
 mise = "2026.12.11"
 task = "3.55.0"
-lefthook = "2.3.3"
+"aqua:j178/prek" = "0.6.2"
 python = "3.15.3"
 node = "26.15.1"
 gitleaks = "8.30.1"
@@ -38,7 +38,7 @@ staticcheck = "2026.2.2"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 
 [profile_tools]
-core = ["task", "lefthook", "python", "gitleaks", "trivy", "aqua:jqlang/jq"]
+core = ["task", "aqua:j178/prek", "python", "gitleaks", "trivy", "aqua:jqlang/jq"]
 docs = ["node", "aqua:owenlamont/ryl", "tombi", "npm:markdownlint-cli2", "pipx:mdformat"]
 shell = ["shellcheck", "shfmt"]
 python = ["ruff", "ty", "uv", "pipx:pytest"]

@@ -10,11 +10,11 @@ command = 'python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project .
 tiers = ["fast", "pre-push", "full"]
 
 [[checks]]
-id = "lefthook-validate"
-component = "core.lefthook"
-tool = "lefthook"
-description = "Validate local lefthook configuration"
-command = "lefthook validate"
+id = "prek-validate"
+component = "core.prek"
+tool = "prek"
+description = "Validate local prek configuration"
+command = "prek validate-config .pre-commit-config.yaml"
 tiers = ["fast", "full"]
 
 [[checks]]

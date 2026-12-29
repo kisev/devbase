@@ -32,14 +32,14 @@ skills/devbase/references/optional-packs.md
 The skill documents the current foundation contract:
 
 - For `docs.tombi`, review [exact `overrides.tombi_uv` paths](stacks.md) before sync.
-  The offline `tool.uv` batch reads staged bytes in hooks and working files in tree checks. Keep ordinary lint
-  and format for the project's rules and other schemas.
+  The optional offline `tool.uv` check runs on working copies in `fast` and `full`.
+  Staged jobs use ordinary Tombi lint and format only.
 - Additive profiles and first-class components: `profiles`, `components` and non-mandatory `exclude_components`,
   `core` always applies, `core.sync` and `core.taskfile` are mandatory, unselected components materialize nothing,
   and the catalog is centralized in `scripts/devbase.py` with no declarative manifests.
 - Remote adoption: the root `taskfile.yml` includes
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, the root `lefthook.yml`
-  uses `remotes` on `https://github.com/kisev/devbase.git` with `ref: main` and `configs: [remote/lefthook.yml]`, and
+  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Review the project-owned
+  `.pre-commit-config.yaml` and any active hooks before installation.
   `task dev:setup` fetches the selected ref temporarily and syncs the project. No local DevBase checkout, symlink or
   `source` path is required; the default ref is `main`, release tags become normal after a release, and a full commit
   SHA is optional. `DEVBASE_SOURCE` is only an optional test/offline/DevBase-development override.
@@ -60,8 +60,7 @@ The skill documents the current foundation contract:
   for retired settings and remaining project-owned checks.
 - Permissive-only tool admission requires explicit backends and baseline evidence. `full` is the mandatory merge gate;
   `fast`, `pre-push` and `full` map every selected component check under `[profile_checks]` into `full`, and gates
-  must not be weakened. Remote lefthook jobs are deterministic, file-scoped, check selected components and skip
-  unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and contain
+  must not be weakened. Local prek jobs are deterministic, file-scoped and offline. They contain
   no generative LLM/OCR review.
 - OpenSpec planning rules in `templates/planning-rules/` declare owned paths, dependencies, contracts, acceptance
   tests, serialization points and vertical slices. The advisory `openspec-verify-change` (`opsx verify`) runs before

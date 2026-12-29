@@ -1,4 +1,4 @@
-"""Pair a cold native Git include with a warm, offline hook on Linux."""
+"""Pair a cold native Git include with a warm, offline push task on Linux."""
 
 import json
 import os
@@ -129,25 +129,32 @@ devbase._publish_runtime(project, source, inputs, manifest, restore=True)
             check=False,
         )
 
-    def test_isolated_check_with_offline_hook(self):
+    def test_isolated_check_with_offline_push_task(self):
         before = self.manifest.read_bytes()
         trace = self.project.parent / "offline.trace"
+        with (self.project / "taskfile.yml").open("a") as tasks:
+            tasks.write(
+                "tasks:\n  pre-push:\n    cmds:\n"
+                "      - git rev-parse --show-toplevel\n"
+                "      - task --offline dev:pre-push\n"
+            )
 
-        def hook():
+        def push_task():
             return self.run_tool(
                 "env",
                 "GIT_ALLOW_PROTOCOL=none",
                 f"GIT_TRACE={trace}",
                 "task",
                 "--offline",
-                "dev:hook-check",
+                "pre-push",
             )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             for _ in range(4):
                 check = pool.submit(self.run_tool, sys.executable, self.helper, "dev:check")
-                hook()
+                self.assertIn(str(self.project), push_task())
                 check.result()
+        self.assertIn("git rev-parse --show-toplevel", trace.read_text())
         self.assertNotRegex(trace.read_text(), r"git (clone|fetch|ls-remote|remote-https)\b")
         self.assertEqual(self.manifest.read_bytes(), before)
         self.assertFalse(list(self.project.parent.glob("devbase-task-*")))

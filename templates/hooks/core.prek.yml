@@ -1,0 +1,12 @@
+- id: secret-scan
+  name: secret-scan
+  language: unsupported
+  entry: gitleaks protect --staged --redact --no-banner
+  pass_filenames: false
+  always_run: true
+- id: whitespace
+  name: whitespace
+  language: unsupported
+  entry: git diff --cached --check
+  pass_filenames: false
+  always_run: true

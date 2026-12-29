@@ -5,23 +5,22 @@ Instructions for agents working in the DevBase repository.
 - Write OpenSpec artifacts, code, comments and commit messages in **English**. Talk to the operator in Russian.
 - **No secrets** in files, fixtures, examples, logs or commits. Secrets belong only in environment variables and must
   never be printed into chat.
-- Consumers adopt DevBase through remote GitHub includes: root `taskfile.yml` includes
-  `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, root `lefthook.yml` uses
-  `remotes` (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs: [remote/lefthook.yml]`), and
-  `no_auto_install: true`. Keep the `devbase-guard` job (`task --offline dev:hook-check`) and project jobs.
-  Match both refs: default `main`, release tags or full commit SHA. For SHA pins use
-  `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` with that SHA in `remotes`.
+- Consumers adopt DevBase through the remote Task include in root `taskfile.yml`.
+  Use `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
+  The default ref is `main`. Use release tags or a full commit SHA with the reviewed checksum.
+  For SHA pins use `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
   No local DevBase checkout, symlink or `source` path is required. Self-hosted DevBase uses `source = "."`.
   Before Task loads, CI sets `DEVBASE_SOURCE` and `DEVBASE_TASKFILE` to the verified checkout and its absolute
   `remote/taskfile.yml`. Treat the project and Task include as executable inputs. Review checksums separately.
-  `task dev:setup` initializes missing config and gates on adoption. It restores the exact manifest commit on clones
-  and installs the Git preflight (`task --offline dev:hook`) before Lefthook. Only `task dev:sync` follows updates.
-  Verify executable pre-commit and project pre-push wrappers. Add no commit-msg job beyond project configuration.
-  Preserve Git arguments, stdin and project jobs. Test hook installation only in disposable Git repositories.
-  Migrate old projects explicitly after replacing both entrypoints, then run setup. Protect edited legacy files.
+  `task dev:setup` initializes missing config and gates on adoption and restores the exact manifest commit
+  on clones. Only `task dev:sync` follows updates. Sync creates a missing project-owned `.pre-commit-config.yaml`
+  with selected local jobs. Reconcile changes manually. Excluding `core.prek` keeps independent hooks.
+  Use `"aqua:j178/prek" = "0.6.2"` (MIT) and `prek validate-config .pre-commit-config.yaml` for `core.prek-validate`.
+  Resolve existing hook ownership before setup. Native installation can chain scripts. Never force it.
+  Preserve project checks and verify each event runs once through Git in disposable repositories only.
   Keep only config, gates and manifest under `.devbase/`. Verify the external private runtime before execution.
   `dev:check-*` resolves selected checks only. Project tasks override `fast`, `pre-push` and `full`. Nested tasks
-  and staged checks run offline. Fail on missing inputs even for an empty commit. Recover with explicit setup.
+  and staged checks run offline. Leave staging to prek and use separate worktrees for concurrent edits.
 - Remote task bodies clear inherited Git bindings. Project hooks invoking Task must isolate that invocation before
   Git include resolution while retaining the original staged index for shared hooks. Serialize Task 3.55.0 loads on
   a shared cache and review changed `remote/taskfile.yml` bytes before updating a pinned checksum. Independent
@@ -79,16 +78,13 @@ Instructions for agents working in the DevBase repository.
 - `overrides.project_owned_configs = ["tombi.toml"]` requires selected `docs.tombi` and an existing regular
   root file. Keep both checks and offline jobs. Release the manifest entry without deleting or overwriting
   the file, including on forced sync. Omit empty overrides to preserve fingerprints.
-  Use Tombi's native `[[overrides]]` for separate lint and format exclusions. Keep both Lefthook matchers
-  working at root and nested paths in locked jobs. Preserve native relative paths with active-index
-  bytes for staged readers including Tombi and project jobs. Reject missing staged destinations before
-  filtering. Keep tree checks on working copies and explicit project stage fixing under Lefthook.
-- `overrides.tombi_uv` opts exact `pyproject.toml` paths into one extra offline batch after ordinary
-  `docs.tombi` lint. Keep native exclusions, staged scope and default invocation counts. Review the
+  Use Tombi's native `[[overrides]]` for separate lint and format exclusions on root and nested paths.
+  Staged jobs run only ordinary Tombi lint and format through prek. Tree checks read working copies.
+- `overrides.tombi_uv` opts exact `pyproject.toml` paths into one extra offline batch after successful
+  `docs.tombi` lint in `fast` and `full`. Keep native exclusions and default invocation counts. Review the
   original schema, internal references, MIT notices and runtime hashes with each uv pin change.
-- `shell.shfmt` uses `check-shfmt` for tracked working copies and `--staged` for active index blobs.
-  Keep explicit paths subject to the same global and shfmt exclusions. Test both Lefthook matchers and
-  revision-bound staged checks. Project `.editorconfig` settings stay in effect.
+- `shell.shfmt` uses `check-shfmt` for tracked working copies. Keep explicit paths subject to global and
+  shfmt exclusions. Pass matching staged paths directly to shfmt through native filters. Preserve `.editorconfig`.
 - Stack expansion keeps the centralized catalog and adds `python.uv` (`uv lock --check`, `fast`/`full`,
   `python.uv` staged hook), `python.pytest` (`uv run pytest`, `pre-push`/`full`, no hook), optional `typescript`
   (`typescript.oxlint` with `.oxlintrc.json` and hook, `typescript.oxfmt` with `.oxfmtrc.json`, `typescript.tsc`,
@@ -139,8 +135,8 @@ Instructions for agents working in the DevBase repository.
   out exactly that commit into a cache/temp directory keyed by URL and commit, verifies `HEAD`, and passes
   `--devbase <checkout>` to `dev:check`/`dev:sync`; missing/legacy/malformed provenance fails closed, pinned CI sync
   prints exactly `No changes` or fails closed before writes on commit/fingerprint mismatch or drift, setup never
-  auto-syncs, remote setup tasks acquire the selected ref explicitly, and hooks run offline with tool-managed remote
-  include caches. `devbase-security.yml` consumes the separate optional security profile's
+  auto-syncs, remote setup tasks acquire the selected ref explicitly, and hooks run offline with local
+  configuration. `devbase-security.yml` consumes the separate optional security profile's
   generated tasks `dev:check-security-secrets` (gitleaks `8.30.1`) and `dev:check-security-vulnerabilities` (Trivy
   `0.77.0`), fails closed when they/the profile are absent, provisions `.cache/trivy`/`TRIVY_CACHE_DIR` online in a
   separate step then scans offline, prints no secret values, and never replaces/duplicates `core.license-policy`.
@@ -161,7 +157,7 @@ Instructions for agents working in the DevBase repository.
   `security.vulnerabilities` declares `vulnerabilities` (`dev:check-security-vulnerabilities`,
   `trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`,
   tool `trivy`, tier `full` only). Both checks are absent from `fast`/`pre-push`, have no `pre-commit` hook or hook
-  snippet and materialize no artifacts or duplicate secret hook (the staged `secret-scan` hook in `core.lefthook`
+  snippet and materialize no artifacts or duplicate secret hook (the staged `secret-scan` hook in `core.prek`
   stays the only secret hook). Selected components map `"security.secrets" = "dev:check-security-secrets"` and
   `"security.vulnerabilities" = "dev:check-security-vulnerabilities"` under `[profile_checks]` and MUST appear in `full`;
   excluding a security component removes only its own task and gate requirement. Gitleaks redaction is mandatory and no
@@ -239,7 +235,8 @@ Instructions for agents working in the DevBase repository.
   and discoverable or installable from this repository with `npx skills` only as an explicit operator action. Skill
   guidance requires explicit operator permission before mutating commands and forbids modifying consuming repositories;
   keep it aligned with the current foundation and settled optional packs, free of secrets or unresolved placeholders,
-  and preserving `full` as the merge gate. The docs `mdformat` full check and staged hook use `--exclude 'skills/**'`
+  and preserving `full` as the merge gate. Use `--exclude 'skills/**'` for the docs `mdformat` full check
+  and `exclude: '^skills/'` for its staged hook
   so mdformat 1.0.0 on Python 3.12 does not reformat YAML frontmatter; markdownlint coverage and all gates stay intact,
   and the skill adds no profile, component, sync destination, tool pin or commit hook.
 - Update docs/examples when behavior changes; keep English/Russian pages, indexes, language-switch links and fenced

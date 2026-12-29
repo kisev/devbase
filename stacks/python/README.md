@@ -68,8 +68,8 @@ hook snippet. Every required check maps to at least one tier and to `full`; proj
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `python.ruff.yml`: `ruff check --force-exclude {staged_files}` and
-  `ruff format --check --force-exclude {staged_files}` on `*.py` and `*.pyi`.
+- `python.ruff.yml`: `ruff check --force-exclude` and
+  `ruff format --check --force-exclude` on `*.py` and `*.pyi`.
 - `python.uv.yml`: `uv lock --check` when `pyproject.toml` or `uv.lock` is staged (glob `{pyproject.toml,uv.lock}`).
 - `python.ty` and `python.pytest` have no hook snippets; type checking and tests stay in the task tiers, not in
   `pre-commit`, and pytest stays out of `fast`.

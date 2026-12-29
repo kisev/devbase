@@ -1131,6 +1131,35 @@ are recorded in `openspec/changes/guard-ci-pair-before-engine/verification.md` a
 | `mise exec -- task pre-push` | 0 | 451.791 | 557 passed, 0 skipped (unittest 426.770 s), 48 OpenSpec items |
 | `mise exec -- task full` | 0 | 485.233 | 557 passed, 0 skipped (unittest 469.388 s), 48 OpenSpec items |
 
+## Native hooks and check dispatch on 2026-12-29
+
+Linux x86-64, Task 3.55.0, mise 2026.12.20. Each comparison used separate disposable Git repositories.
+The first install attempt failed on DNS (exit 1, 0.12 s). Retrying with network access in empty mise
+directories installed [prek 0.6.2 (MIT)](https://github.com/j178/prek/blob/v0.6.2/LICENSE).
+The pre-commit 4.7.0 run checks interoperability only.
+
+| Command or fixture | Exit | Seconds |
+| --- | --- | --- |
+| `mise install aqua:j178/prek@0.6.2` | 0 | 22.92 |
+| `mise exec aqua:j178/prek@0.6.2 -- prek --version` | 0 | 0.01 |
+| Root YAML, 13 checks passed once per manager | 0 | 5.14 |
+| Go, shell and Tombi, partial edits in nested paths with spaces | 0 | 3.45 |
+| Ruff, message rejection and empty push | 0 | 3.57 |
+| Stock Lefthook 2.3.3 transition | 0 | 0.25 |
+
+Both managers ran `validate-config .pre-commit-config.yaml` and `install --config .pre-commit-config.yaml`.
+Each tool rejected the invalid staged example and accepted the corrected one (Git exits 1 and 0).
+The index and pending text survived both outcomes, including the first Ruff commit. A rejected
+message blocked the commit. The project push task ran once and rejected an empty commit pushed
+to a local bare remote. Installing over a prior hook ran two checks. After `lefthook uninstall`,
+a fresh `prek install --config .pre-commit-config.yaml` ran one. No live hooks were changed.
+
+`python3 -m unittest tests.test_runtime_hooks tests.test_shell_shfmt tests.test_project_tombi tests.test_tombi_uv`
+passed 25 tests (exit 0, 23.19 s). Missing Ruff or a missing required YAML failed offline.
+Ordinary staged Tombi ran lint and format once each. Only tree checks applied the extra uv schema.
+`task --offline dev:check-python-ruff-check` and `task --offline dev:check-docs-tombi-format` each launched the
+tool once and exited 0 on both revisions. Nested Task launches per command fell from one in 0.3.0 to zero.
+
 ## Next step
 
 The `vibe` adoption pilot remains a separate OpenSpec change in `vibe`, gated by the readiness gate in

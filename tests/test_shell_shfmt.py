@@ -1,4 +1,4 @@
-"""Offline shell format checks with real Git, Task, Lefthook and shfmt."""
+"""Offline shell format checks with real Git, Task, prek and shfmt."""
 
 import os
 import subprocess
@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
-from tests.remote_target import target_args
+from tests.remote_target import fixture_env, target_args
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = (sys.executable, "-I", "-B", str(ROOT / "scripts/devbase.py"), "check-shfmt")
 TASK = ("task", "--offline", "dev:check-shell-shfmt")
-HOOK = ("lefthook", "run", "pre-commit", "--job", "shfmt", "--no-auto-install", "--no-tty")
+HOOK = ("prek", "run", "shfmt")
 DEEP = "a/b/c/two words.sh"
 GOOD = "if true; then\n    echo ok\nfi\n"
 BAD = GOOD.replace("    ", "  ")
@@ -25,7 +25,7 @@ exclude_components = ["core.editorconfig", "core.license"]
 [overrides]
 exclude = ["**/generated/*.sh"]
 [overrides.paths]
-shfmt = ["vendor/**"]
+shfmt = ["vendor/**", "a[!x]b.sh", "[.]test.sh", "x.sh/**", "a*.*.sh"]
 """
 
 
@@ -49,12 +49,10 @@ class ShfmtTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LEFTHOOK"))}
+        self.env = fixture_env()
         for key in ("CI", "DEVBASE_HOME", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             self.env.pop(key, None)
         self.env.update(
-            GIT_CONFIG_GLOBAL=os.devnull,
-            GIT_CONFIG_NOSYSTEM="1",
             NO_COLOR="1",
             XDG_CACHE_HOME=self.enterContext(tempfile.TemporaryDirectory()),
             DEVBASE_RUNTIME=str(ROOT),
@@ -101,26 +99,33 @@ class ShfmtTests(unittest.TestCase):
         self.assertIn(DEEP, self.call(*TASK, fails=True))
         self.call(*ENGINE, "--", "../escape.sh", fails=True)
         self.call(*ENGINE, "--", "/absolute.sh", fails=True)
-        self.call(*ENGINE, "--staged")
+        self.call(*HOOK)
         self.call("git", "add", DEEP)
-        self.call(*ENGINE, "--staged", "--", *ignored)
-        self.call(*ENGINE, "--staged", "--", DEEP, fails=True)
+        self.call(*HOOK, fails=True)
+
+    def test_exclusion_segments_in_tree_and_hook(self) -> None:
+        for path in (".test.sh", "ayb.sh", "x.sh", "a.foo.sh"):
+            self.put(path, BAD)
+            self.call("git", "add", path)
+        for command in (TASK, HOOK):
+            self.call(*command)
+        self.put("a/b.sh", BAD)
+        self.call("git", "add", "a/b.sh")
+        for command in (TASK, HOOK):
+            self.assertIn("a/b.sh", self.call(*command, fails=True))
 
     def test_partial_staging(self) -> None:
-        for matcher in ("", "glob_matcher: doublestar\n"):
-            self.put("lefthook.yml", matcher + devbase.render_hooks(ROOT, ["shell.shfmt"]))
-            for path in ("root.sh", DEEP):
-                with self.subTest(matcher=matcher, path=path):
-                    for index, disk in [(BAD, GOOD), (GOOD, BAD)]:
-                        self.put(path, index)
-                        self.call("git", "add", path)
-                        self.put(path, disk)
-                        self.call(*ENGINE, "--staged", fails=index == BAD)
-                        result = self.call(*HOOK, fails=index == BAD)
-                        self.assertEqual(result.count("+    echo ok"), int(index == BAD))
-                        self.assertEqual(self.call("git", "show", ":" + path), index)
-                        self.assertEqual((self.root / path).read_text(), disk)
-                    self.put(path, GOOD)
+        for path in ("root.sh", DEEP):
+            with self.subTest(path=path):
+                for index, disk in [(BAD, GOOD), (GOOD, BAD)]:
+                    self.put(path, index)
+                    self.call("git", "add", path)
+                    self.put(path, disk)
+                    result = self.call(*HOOK, fails=index == BAD)
+                    self.assertEqual(result.count("+    echo ok"), int(index == BAD))
+                    self.assertEqual(self.call("git", "show", ":" + path), index)
+                    self.assertEqual((self.root / path).read_text(), disk)
+                self.put(path, GOOD)
         self.env.pop("GIT_INDEX_FILE")
         self.assertEqual(self.call("git", "ls-files"), "")
 
@@ -129,16 +134,15 @@ class ShfmtTests(unittest.TestCase):
         self.call("git", "add", "old.sh")
         self.call("git", "commit", "-qm", "test: add script")
         self.call("git", "mv", "old.sh", "renamed.sh")
-        self.assertIn("renamed.sh", self.call(*ENGINE, "--staged", fails=True))
+        self.assertIn("renamed.sh", self.call(*HOOK, fails=True))
         self.call("git", "rm", "-f", "renamed.sh")
         self.put("vendor/bad.sh", BAD)
         (self.root / "link.sh").symlink_to("vendor/bad.sh")
         self.call("git", "add", "vendor/bad.sh", "link.sh")
-        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
         self.call(*HOOK)
         self.call(*TASK)
         self.env["GIT_INDEX_FILE"] = str(self.root / "vendor/bad.sh")
-        self.call(*ENGINE, "--staged", fails=True)
+        self.call(*HOOK, fails=True)
 
     def test_no_tool_when_excluded_and_no_fallback_on_error(self) -> None:
         self.put("vendor/bad.sh", BAD)
@@ -146,7 +150,6 @@ class ShfmtTests(unittest.TestCase):
         self.put("bin/shfmt", "#!/bin/sh\necho invoked >> calls\nexit 7\n")
         (self.root / "bin/shfmt").chmod(0o755)
         self.env.update(PATH=str(self.root / "bin") + os.pathsep + self.env["PATH"], COLUMNS="36")
-        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
         self.call(*HOOK)
         self.call(*TASK)
         self.assertFalse((self.root / "calls").exists())
@@ -155,14 +158,15 @@ class ShfmtTests(unittest.TestCase):
         self.call(*HOOK, fails=True)
         self.assertEqual((self.root / "calls").read_text(), "invoked\n")
         self.put(".devbase/config.toml", CONFIG.replace("vendor/**", "../vendor/**"))
-        self.call(*HOOK, fails=True)
+        self.call(*ENGINE, fails=True)
         self.assertEqual((self.root / "calls").read_text(), "invoked\n")
 
     def test_unselected_and_missing_runtime(self) -> None:
         self.put(DEEP, BAD)
         self.call("git", "add", DEEP)
-        self.assertNotIn("name: shfmt", devbase.render_hooks(ROOT, ["core.lefthook"]))
-        self.put("lefthook.yml", devbase.render_hooks(ROOT, ["shell.shfmt"]))
+        self.assertNotIn("name: shfmt", devbase.render_hooks(ROOT, ["core.prek"]))
         self.assertEqual(self.call(*HOOK, fails=True).count("+    echo ok"), 1)
         self.env["DEVBASE_RUNTIME"] = str(self.root / "missing")
-        self.assertIn("devbase.py", self.call(*HOOK, fails=True))
+        self.put(DEEP, GOOD)
+        self.call("git", "add", DEEP)
+        self.call(*HOOK)

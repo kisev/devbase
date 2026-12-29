@@ -79,9 +79,9 @@ npm run docs:llms
 `.devbase/config.toml` selects `profiles = ["core", "docs", "ci"]`, omits `source` for remote adoption, records license
 `copyright_holder`/`copyright_year` without any extra license identifier requirement and retains
 `[overrides]`. `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, and `lefthook.yml` uses the
-remote `remotes` config `remote/lefthook.yml`; the taskfile defines `hooks`, `test` (`npm run docs:build`),
-`devbase-check`, `lefthook-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Sync creates `.pre-commit-config.yaml`
+for prek. The taskfile defines `hooks`, `test` (`npm run docs:build`),
+`devbase-check`, `prek-validate`, `fast`, `pre-push` and `full`. `.devbase/gates.toml` maps every selected core, docs
 and ci component check under `[profile_checks]` to a task in `full`; `fast` excludes the static `test` build and
 `core.license-policy`, while `pre-push` and `full` include both. `full` remains the mandatory merge gate. The template
 `README.md` documents fresh-render setup with `task dev:setup` and no local checkout, and describes `task fast` as the

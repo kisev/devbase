@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import re
-import runpy
 import shutil
 import stat
 import subprocess
@@ -24,8 +23,9 @@ import time
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
+from fnmatch import translate
 from pathlib import Path
+from textwrap import indent
 from typing import Any
 
 try:
@@ -106,7 +106,7 @@ OPTIONAL_PROFILES = tuple(profile for profile in PROFILES if profile != CORE_PRO
 COMPONENTS = (
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -144,7 +144,7 @@ COMPONENT_PROFILE = {component: component.split(".", 1)[0] for component in COMP
 COMPONENT_TOOLS: dict[str, tuple[str, ...]] = {
     "core.sync": ("devbase-script",),
     "core.taskfile": ("taskfile",),
-    "core.lefthook": ("lefthook",),
+    "core.prek": ("prek",),
     "core.editorconfig": ("editorconfig",),
     "core.license": ("devbase-script",),
     "core.license-policy": ("devbase-script",),
@@ -178,12 +178,12 @@ COMPONENT_TOOLS: dict[str, tuple[str, ...]] = {
     "go.staticcheck": ("staticcheck",),
     "go.govulncheck": ("govulncheck",),
 }
-HOOK_TEMPLATE = "stacks/core/files/.devbase/lefthook.yml.tmpl"
+HOOK_CONFIG = ".pre-commit-config.yaml"
 LICENSE_INPUTS = ("packs/licenses/license_policy.py", "packs/licenses/matrixseqexpl.json.gz")
 RETIRED = {
     ".devbase/devbase.py": "scripts/devbase.py",
     ".devbase/taskfile.yml": "stacks/core/files/.devbase/taskfile.yml.tmpl",
-    ".devbase/lefthook.yml": HOOK_TEMPLATE,
+    ".devbase/lefthook.yml": "stacks/core/files/.devbase/lefthook.yml.tmpl",
     ".devbase/packs/licenses/license_policy.py": "packs/licenses/license_policy.py",
     ".devbase/packs/licenses/license-policy.toml": "packs/licenses/license-policy.toml",
 }
@@ -859,34 +859,27 @@ def _patterns_for(config: dict[str, Any], tool: str) -> list[str]:
     return list(global_exclude) + list(tool_paths)
 
 
-def render_profile_check_tasks(profile_checks: list[ProfileCheck], template_text: str) -> str:
-    blocks: list[str] = []
-    seen_tasks: set[str] = set()
-    for check in profile_checks:
-        task_name = check.task_name
-        if task_name in seen_tasks:
-            raise DevbaseError(f"duplicate generated profile check task: {task_name}")
-        seen_tasks.add(task_name)
-        collision_pattern = rf"^\s{{2,}}{re.escape(task_name)}:\s*$"
-        if re.search(collision_pattern, template_text, flags=re.MULTILINE):
-            raise DevbaseError(
-                f"generated profile check task collides with template task: {task_name}"
-            )
-        blocks.append(
-            f"  {task_name}:\n"
-            f"    desc: {json.dumps(check.description, ensure_ascii=False)}\n"
-            '    dir: "{{.ROOT_DIR}}"\n'
-            "    cmds:\n"
-            f"      - {json.dumps(check.command, ensure_ascii=False)}"
-        )
-    return "\n\n".join(blocks)
-
-
-def render_hooks(source: Path, components: list[str]) -> str:
-    template = (source / HOOK_TEMPLATE).read_text(encoding="utf-8")
-    if "core.lefthook" not in components:
-        template = "pre-commit:\n  parallel: true\n  jobs:\n@@HOOK_JOBS@@\n"
-    return render_template(template, HOOK_TEMPLATE, {}, components, source)
+def render_hooks(source: Path, components: list[str], config: dict[str, Any] | None = None) -> str:
+    """Compose the initial project-owned configuration from the selected local jobs."""
+    jobs = []
+    for component in components:
+        snippet = source / "templates/hooks" / f"{component}.yml"
+        if not snippet.is_file():
+            continue
+        text = snippet.read_text(encoding="utf-8")
+        if component == "shell.shfmt":
+            exclusions = [r"(^|/)\.(git|agents|devbase)/"]
+            for pattern in _patterns_for(config, "shfmt") if config else []:
+                exclusions.append(_shfmt_regex(pattern))
+            text = text.replace('"@@SHFMT_EXCLUDE@@"', json.dumps("|".join(exclusions)))
+        jobs.append(indent(text, "      "))
+    if not jobs:
+        return ""
+    return (
+        "default_install_hook_types: [pre-commit]\n"
+        "default_stages: [pre-commit]\n"
+        "repos:\n  - repo: local\n    hooks:\n" + "".join(jobs)
+    )
 
 
 def _resolve_config_value(config: dict[str, Any], path: str, token: str, source_name: str) -> str:
@@ -912,9 +905,6 @@ def render_template(
     text: str,
     source_name: str,
     config: dict[str, Any],
-    effective_components: list[str],
-    source_root: Path,
-    profile_checks: list[ProfileCheck] | None = None,
 ) -> str:
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
@@ -925,23 +915,6 @@ def render_template(
                 "./.github/actions/devbase-setup  # zizmor: ignore[self-repository] "
                 "actionlint 1.7.12 lacks $/ support"
             )
-        if token == "@@HOOK_JOBS@@":
-            lines: list[str] = []
-            for component in effective_components:
-                hook_path = source_root / "templates" / "hooks" / f"{component}.yml"
-                if hook_path.is_file():
-                    try:
-                        hook_text = hook_path.read_bytes().decode("utf-8")
-                    except UnicodeDecodeError as exc:
-                        raise DevbaseError(f"hook snippet is not valid UTF-8: {hook_path}") from exc
-                    for line in hook_text.splitlines():
-                        lines.append("    " + line)
-            return "\n".join(lines)
-        if token == "@@PROFILE_CHECK_TASKS@@":
-            checks = profile_checks
-            if checks is None:
-                checks = load_profile_checks(source_root, None, config)
-            return render_profile_check_tasks(checks, text.replace(token, ""))
         config_match = re.fullmatch(r"@@CONFIG:([^@\n]+)@@", token)
         if config_match:
             return _resolve_config_value(config, config_match.group(1), token, source_name)
@@ -969,14 +942,12 @@ def build_desired(
     source: Path,
     config: dict[str, Any],
     profiles: list[str] | None,
-    profile_checks: list[ProfileCheck] | None = None,
 ) -> dict[str, dict[str, Any]]:
     del profiles
     components = effective_components(config)
     _check_project_configs(project, config)
     selected_components = set(components)
     excluded = set(config["overrides"]["excluded_tools"])
-    checks = load_profile_checks(source, None, config) if profile_checks is None else profile_checks
     desired: dict[str, dict[str, Any]] = {}
     for artifact in CATALOG:
         if artifact.component not in selected_components:
@@ -1000,9 +971,6 @@ def build_desired(
                 template_text,
                 artifact.source,
                 config,
-                components,
-                source,
-                profile_checks=checks,
             )
             content = rendered.encode("utf-8")
         if artifact.destination in desired:
@@ -1033,11 +1001,8 @@ def runtime_inputs(
 ) -> list[str]:
     inputs = {
         "scripts/devbase.py",
-        "scripts/devbase_hooks.py",
         "remote/taskfile.yml",
-        "remote/lefthook.yml",
         "core/tools.toml",
-        HOOK_TEMPLATE,
     }
     inputs.update(info["artifact"].source for info in desired.values())
     inputs.update(f"stacks/{p}/checks.toml" for p in _represented_profiles(components))
@@ -1630,7 +1595,7 @@ def cmd_sync(
     profiles = canonical_profiles(config, source)
     components = effective_components(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
-    desired = build_desired(project, source, config, profiles, profile_checks)
+    desired = build_desired(project, source, config, profiles)
     fingerprint = base_fingerprint(source, desired, components, config)
     pinned_checkout = devbase_override is not None and not remote
     commit = resolve_source_commit(source)
@@ -1701,6 +1666,11 @@ def cmd_sync(
     conflicts: list[str] = []
     writes: list[tuple[str, bytes]] = []
     removals: list[str] = []
+
+    hooks = render_hooks(source, components, config)
+    if hooks and not _project_path(project, HOOK_CONFIG).exists():
+        actions.append(("CREATE", HOOK_CONFIG))
+        writes.append((HOOK_CONFIG, hooks.encode("utf-8")))
 
     for destination in sorted(desired):
         info = desired[destination]
@@ -2205,11 +2175,16 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     profiles = canonical_profiles(config, source)
     components = effective_components(config, source)
     profile_checks = load_profile_checks(source, profiles, config)
-    desired = build_desired(project, source, config, profiles, profile_checks)
+    desired = build_desired(project, source, config, profiles)
     fingerprint = base_fingerprint(source, desired, components, config)
     pinned_checkout = devbase_override is not None and not remote
 
     issues: list[str] = []
+    if (
+        render_hooks(source, components, config)
+        and not _project_path(project, HOOK_CONFIG).exists()
+    ):
+        issues.append(f"MISSING {HOOK_CONFIG}: run task dev:sync")
     gates_path = project / GATES_REL
     if gates_path.exists():
         try:
@@ -2308,9 +2283,21 @@ def cmd_check(project: Path, devbase_override: str | None, *, remote: bool = Fal
     return 0
 
 
-def _dispatch(
-    project: Path, override: str | None, command: str, ref: str, task: str | None, remote: bool
-) -> int:
+def _run_profile_check(project: Path, check: ProfileCheck) -> int:
+    # Only plain catalog words are safe to split. Leave all shell syntax to Task.
+    if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*(?: [a-zA-Z0-9_./:+-]+)*", check.command):
+        return subprocess.run(check.command.split(" "), cwd=project, check=False).returncode
+    taskfile = {"version": "3", "tasks": {check.task_name: {"cmds": [check.command]}}}
+    return subprocess.run(
+        ["task", "--offline", "--taskfile", "-", check.task_name],
+        input=json.dumps(taskfile),
+        text=True,
+        cwd=project,
+        check=False,
+    ).returncode
+
+
+def _dispatch(project: Path, override: str | None, task: str, remote: bool) -> int:
     config = validate_config(load_config(project / CONFIG_REL))
     source = resolve_source(project, config, override)
     components = effective_components(config)
@@ -2329,36 +2316,15 @@ def _dispatch(
     _check_project_configs(project, config)
     os.environ["DEVBASE_RUNTIME"] = str(source)
     targets = config["overrides"].get("tombi_uv", [])
-    if targets and (command == "staged" or task == "dev:check-docs-tombi-lint"):
+    if targets and task == "dev:check-docs-tombi-lint":
         desired = build_desired(project, source, config, None)
         if base_fingerprint(source, desired, components, config) != manifest["base_fingerprint"]:
             raise DevbaseError("tombi_uv: stale runtime, run task dev:sync")
-    if command != "run-check":
-        yaml = render_hooks(source, components) if command == "staged" else ""
-        if targets and command == "staged":
-            lint = "run: tombi lint --offline {staged_files}"
-            if yaml.count(lint) != 1:
-                raise DevbaseError("tombi_uv: expected one staged Tombi lint command")
-            os.environ["DEVBASE_TOMBI_UV"] = json.dumps(targets)
-            yaml = yaml.replace(
-                lint,
-                lint
-                + ' && python3 -I -B "$DEVBASE_RUNTIME/scripts/tombi_uv.py" --staged {staged_files}',
-            )
-        hooks = runpy.run_path(str(source / "scripts/devbase_hooks.py"))
-        return hooks["run"](command, project, source, ref, yaml)
     for check in checks:
         if check.task_name == task:
             if check.key == "core.sync-check":
                 return cmd_check(project, override, remote=remote)
-            body = render_profile_check_tasks([check], "")
-            status = subprocess.run(
-                ["task", "--offline", "--taskfile", "-", check.task_name],
-                input=f"version: '3'\ntasks:\n{body}\n",
-                text=True,
-                cwd=project,
-                check=False,
-            ).returncode
+            status = _run_profile_check(project, check)
             if status or not targets or check.key != "docs.tombi-lint":
                 return status
             return subprocess.run(
@@ -2515,25 +2481,39 @@ def _shfmt_path(value: str) -> str:
     return path.as_posix()
 
 
-def _matches_shfmt_path(parts: tuple[str, ...], pattern: str) -> bool:
-    """Track matched path prefixes. Only a whole ** segment can cross slashes."""
-    offsets = {0}
-    for segment in pattern.split("/"):
-        if not offsets:
-            return False
+def _shfmt_regex(pattern: str) -> str:
+    """Share project-relative shell exclusions between tree checks and native hooks."""
+    parts = _shfmt_path(pattern).split("/")
+    while len(parts) > 1 and parts[-2:] == ["**", "**"]:
+        parts.pop()
+    result = "^"
+    for i, segment in enumerate(parts):
         if segment == "**":
-            offsets = set(range(min(offsets), len(parts) + 1))
-        else:
-            offsets = {i + 1 for i in offsets if i < len(parts) and fnmatchcase(parts[i], segment)}
-    return len(parts) in offsets
+            if i == len(parts) - 1:
+                return result.removesuffix("/") + (r"(?s:/.*)?$" if i else "(?s:.*)$")
+            result += "(?:[^/]+/)*"
+            continue
+        # Keep escapes and classes intact. A wildcard or class cannot consume a separator.
+        token = translate(segment)[:-2]  # remove the final fnmatch anchor
+        result += (
+            re.sub(
+                r"\\.|\[\^?\]?(?:\\.|[^\]\\])*\]|\.",
+                lambda m: (
+                    m[0] if m[0].startswith("\\") else "[^/]" if m[0] == "." else "(?!/)" + m[0]
+                ),
+                token,
+            )
+            + "/"
+        )
+    return result.removesuffix("/") + "$"
 
 
-def cmd_check_shfmt(project: Path, staged: bool, files: list[str]) -> int:
+def cmd_check_shfmt(project: Path, files: list[str]) -> int:
     config = load_config(project / CONFIG_REL)
     if "shell.shfmt" not in effective_components(config):
         return 0
     requested = {_shfmt_path(name) for name in files}
-    excludes = [_shfmt_path(pattern) for pattern in _patterns_for(config, "shfmt")]
+    excludes = [_shfmt_regex(pattern) for pattern in _patterns_for(config, "shfmt")]
 
     def git(*args: str) -> bytes:
         # Preserve alternate indexes and never fetch missing blobs in a partial clone.
@@ -2542,21 +2522,6 @@ def cmd_check_shfmt(project: Path, staged: bool, files: list[str]) -> int:
         )
 
     try:
-        if staged:
-            changed = git(
-                "diff",
-                "--cached",
-                "--relative",
-                "--no-renames",
-                "--name-only",
-                "--diff-filter=ACMRTU",
-                "-z",
-                "--",
-            )
-            candidates = {os.fsdecode(name) for name in changed.split(b"\0") if name}
-            requested = requested & candidates if requested else candidates
-            if not requested:
-                return 0
         failed = False
         for entry in git("ls-files", "--stage", "-z", "--").split(b"\0"):
             if not entry:
@@ -2567,21 +2532,18 @@ def cmd_check_shfmt(project: Path, staged: bool, files: list[str]) -> int:
                 continue
             parts = Path(name).parts
             if {".agents", ".devbase", ".git"}.intersection(parts[:-1]) or any(
-                _matches_shfmt_path(parts, pattern) for pattern in excludes
+                re.match(pattern, name) for pattern in excludes
             ):
                 continue
-            mode, oid, stage = metadata.split()
+            mode, _, stage = metadata.split()
             if stage != b"0":
                 raise DevbaseError(f"unmerged script: {name}")
             if mode not in (b"100644", b"100755"):
                 continue
-            if staged:
-                data = git("cat-file", "blob", oid.decode("ascii"))
-            else:
-                path = project / name
-                if path.resolve() != path or not path.is_file():
-                    continue
-                data = path.read_bytes()
+            path = project / name
+            if path.resolve() != path or not path.is_file():
+                continue
+            data = path.read_bytes()
             result = subprocess.run(["shfmt", "-d", "--filename", name], cwd=project, input=data)
             if result.returncode:
                 failed = True
@@ -2659,11 +2621,6 @@ def main(argv: list[str] | None = None) -> int:
         "setup", help="Create default project config when missing, then sync managed files"
     )
     _add_common_options(setup_parser, suppress=True)
-    setup_parser.add_argument("--ref")
-    for command in ("hook", "hook-check", "staged"):
-        hook = subparsers.add_parser(command)
-        _add_common_options(hook, suppress=True)
-        hook.add_argument("--ref", default="")
     run_check = subparsers.add_parser("run-check")
     _add_common_options(run_check, suppress=True)
     run_check.add_argument("task")
@@ -2672,7 +2629,6 @@ def main(argv: list[str] | None = None) -> int:
 
     shfmt_parser = subparsers.add_parser("check-shfmt", help="Check tracked shell formatting")
     _add_common_options(shfmt_parser, suppress=True)
-    shfmt_parser.add_argument("--staged", action="store_true", help="Read changed index blobs")
     shfmt_parser.add_argument("files", nargs="*", metavar="FILE")
 
     enabled_parser = subparsers.add_parser(
@@ -2707,29 +2663,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "measure":
             return cmd_measure(project, devbase, remote=remote)
         if args.command == "setup":
-            result = cmd_setup(
+            return cmd_setup(
                 project,
                 devbase,
                 remote=remote,
                 expected_commit=getattr(args, "expected_commit", None),
                 expected_include_sha256=getattr(args, "expected_include_sha256", None),
             )
-            if result or args.ref is None:
-                return result
-            return _dispatch(project, devbase, "install", args.ref, None, remote)
-        if args.command in ("hook", "hook-check", "staged", "run-check"):
-            return _dispatch(
-                project,
-                devbase,
-                args.command,
-                getattr(args, "ref", ""),
-                getattr(args, "task", None),
-                remote,
-            )
+        if args.command == "run-check":
+            return _dispatch(project, devbase, args.task, remote)
         if args.command in TIERS:
             return cmd_tier(project, devbase, args.command)
         if args.command == "check-shfmt":
-            return cmd_check_shfmt(project, args.staged, args.files)
+            return cmd_check_shfmt(project, args.files)
         if args.command == "component-enabled":
             return cmd_component_enabled(project, list(args.components))
     except (DevbaseError, OSError, ValueError) as exc:

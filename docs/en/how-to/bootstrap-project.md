@@ -50,7 +50,7 @@ python3 scripts/bootstrap.py render python \
 The rendered project contains:
 
 - project-owned configuration and entrypoints: `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`,
-  `lefthook.yml`, `mise.toml`;
+  `mise.toml`;
 - the project-owned CI caller `.github/workflows/ci.yml`;
 - bilingual initial docs under `docs/en/` and `docs/ru/`;
 - a composed `AGENTS.md` with core and Python rules.
@@ -69,8 +69,8 @@ explicit-operator-command only.
 ## 3. Sync, check and run fast
 
 The rendered `.devbase/config.toml` omits `source`. The project `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. The `lefthook.yml` uses
-`configs: [remote/lefthook.yml]`.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
+The first sync creates `.pre-commit-config.yaml` for local prek hooks.
 
 Run `task dev:setup` once to obtain the selected ref temporarily and sync managed files. Then use the Taskfile
 wrappers:
@@ -166,7 +166,7 @@ task dev:check
 task fast
 ```
 
-The rendered project uses remote Taskfile and lefthook includes and needs no local DevBase checkout, symlink or
+The rendered project uses remote Taskfile include and needs no local DevBase checkout, symlink or
 `source` path. `task dev:setup` obtains the selected ref (default `main`) temporarily and syncs managed files.
 
 `task fast` runs the DevBase drift check (`task dev:check`), hook validation, mandatory `ci.actionlint` and

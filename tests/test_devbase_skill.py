@@ -130,18 +130,20 @@ class SkillPackageTests(unittest.TestCase):
         steps = [
             "base_source.commit",
             "git worktree list --porcelain",
-            "st_nlink == 1",
+            "event ownership",
             "independent clone",
             "Freeze WIP",
-            "without extra roots",
+            "Identify old scripts",
             "disposable project first",
             "task dev:sync -- --dry-run",
             "run `task dev:sync`",
             "repeat the actual sync",
-            "DEVBASE_HOOK_MIGRATION=preview",
+            ".pre-commit-config.yaml",
             "all owners' approval",
-            "DEVBASE_HOOK_MIGRATION=approve",
-            "task --offline dev:hook-check",
+            "lefthook uninstall",
+            "prek validate-config",
+            "task dev:setup",
+            "each migrated check runs once",
             "both partial staging directions",
             "docs/en/reference/stacks.md",
             "Ignored links can be writable",
@@ -253,14 +255,13 @@ class SkillPackageTests(unittest.TestCase):
         foundation = FOUNDATION_PATH.read_text(encoding="utf-8")
         blocks = re.findall(r"```yaml\n(.*?)\n```", foundation, re.DOTALL)
         common = REPO / "templates/bootstrap/_common"
-        for name in ("taskfile.yml", "lefthook.yml"):
-            template = (common / f"{name}.tmpl").read_text(encoding="utf-8")
-            entry = template.split("\ntasks:", 1)[0]
-            expected = "\n".join(line for line in entry.splitlines() if not line.startswith("#"))
-            expected = expected.replace(
-                "@@DEVBASE_TASKFILE_SHA256@@", "<sha256-of-reviewed-remote-taskfile>"
-            )
-            self.assertIn(expected.strip(), blocks)
+        template = (common / "taskfile.yml.tmpl").read_text(encoding="utf-8")
+        entry = template.split("\ntasks:", 1)[0]
+        expected = "\n".join(line for line in entry.splitlines() if not line.startswith("#"))
+        expected = expected.replace(
+            "@@DEVBASE_TASKFILE_SHA256@@", "<sha256-of-reviewed-remote-taskfile>"
+        )
+        self.assertIn(expected.strip(), blocks)
         text = " ".join(foundation.split())
         for needle in (
             "https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml",
@@ -269,15 +270,15 @@ class SkillPackageTests(unittest.TestCase):
             "config_fingerprint",
             "check_keys",
             "schema 3 without runtime evidence",
-            "Only `task dev:setup` installs the Git preflight",
-            "`task --offline dev:hook`",
-            "`task --offline dev:staged`",
+            "Only `task dev:setup` installs hooks via `prek install`",
+            "prek validate-config .pre-commit-config.yaml",
+            "default_install_hook_types",
+            "always_run: true",
+            "pass_filenames: false",
             "empty commits",
             "linked worktrees",
             "existing `pre-commit`",
-            "Lefthook checkout",
             "even with `--resolve overwrite`",
-            "Run `task dev:sync`, then `task dev:setup`",
             "`config.toml`, `gates.toml` and `manifest.json`",
         ):
             self.assertIn(needle, text)
@@ -285,8 +286,8 @@ class SkillPackageTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
             self.assertIn("DEVBASE_SOURCE", content)
             self.assertIn("DEVBASE_TASKFILE", content)
-            self.assertIn("no_auto_install: true", content)
-            self.assertIn("devbase-guard", content)
+            self.assertIn(".pre-commit-config.yaml", content)
+            self.assertIn("prek install", content)
 
     def test_coverage_is_local_and_requires_a_complete_run(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
@@ -351,10 +352,10 @@ class SkillPackageTests(unittest.TestCase):
             "generative",
             "llm/ocr",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "task dev:setup",
             "flatten: true",
-            "configs: [remote/lefthook.yml]",
+            "core.prek-validate",
             "no local devbase checkout",
             "default ref is `main`",
             "release tags",
@@ -633,6 +634,10 @@ class SkillPackageTests(unittest.TestCase):
             with self.subTest(path=path.relative_to(REPO).as_posix()):
                 for forbidden in (
                     "lefthook install",
+                    "remote/lefthook.yml",
+                    "dev:hook",
+                    "dev:staged",
+                    "devbase_hook_migration",
                     ".devbase/lefthook.yml",
                     ".devbase/taskfile.yml",
                     ".devbase/devbase.py",
@@ -767,8 +772,9 @@ class SkillPackageTests(unittest.TestCase):
         self.assertNotIn("skills/**", markdownlint["command"])
 
         hook = (REPO / "templates" / "hooks" / "docs.mdformat.yml").read_text(encoding="utf-8")
-        self.assertIn("mdformat --check --exclude 'skills/**' {staged_files}", hook)
-        self.assertIn("glob:", hook)
+        self.assertIn("mdformat --check", hook)
+        self.assertIn("exclude: '^skills/'", hook)
+        self.assertIn("files:", hook)
         self.assertNotIn("@@", hook)
 
         readme = (REPO / "stacks" / "docs" / "README.md").read_text(encoding="utf-8")

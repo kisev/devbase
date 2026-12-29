@@ -46,8 +46,7 @@ DevBase развивается через OpenSpec. Его `openspec/specs/` —
 
 - корневой `taskfile.yml` включает
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`.
-- корневой `lefthook.yml` содержит запись `remotes` с `git_url: https://github.com/kisev/devbase.git`, `ref: main` и
-  `configs: [remote/lefthook.yml]`.
+- корневой `.pre-commit-config.yaml` содержит локальные задания prek.
 - `task dev:setup` временно получает выбранный ref и синхронизирует проект.
 
 Локальная копия DevBase, символическая ссылка или путь `source` не требуются. Ref по умолчанию — `main`. Теги релиза
@@ -72,7 +71,7 @@ Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `b
 Локальный self-hosted DevBase хранит `source = "."`. Его локальная копия поставляет точный commit и отпечаток.
 
 Движок работает с переданной копией и сам не загружает `base_source`. Удалённые задачи настройки получают выбранный ref
-явно. Хуки работают офлайн с локальной конфигурацией и управляемым инструментом кэшем удалённой конфигурации lefthook.
+явно. Хуки работают офлайн с локальной конфигурацией.
 
 Пример ссылки на delta-spec в проектном change (ссылка, не дублирование общих требований):
 
@@ -110,9 +109,8 @@ Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `b
 политику проверенной копии базы. Публичное HTTPS-разрешение без токена — общий default.
 
 Удалённые задачи получают выбранный ref явно. Команды движка работают с переданной копией и не загружают
-`base_source` сами. Хуки работают офлайн с локальной конфигурацией и управляемым инструментом кэшем удалённой
-конфигурации. Намеренные обновления используют явный проверяемый процесс sync вместо автоматического CI sync при
-несовпадении.
+`base_source` сами. Хуки работают офлайн с локальной конфигурацией. Намеренные обновления используют
+явный проверяемый процесс sync вместо автоматического CI sync при несовпадении.
 
 ### Выбор лицензии и охват аудита
 
@@ -145,13 +143,12 @@ Apache-2.0) и быть записаны в toolchain и доказательс�
    - `.devbase/gates.toml`.
    - удалённый include в корневом `taskfile.yml`
      `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`.
-   - запись `remotes` в корневом `lefthook.yml` с `git_url: https://github.com/kisev/devbase.git`, `ref: main` и
-     `configs: [remote/lefthook.yml]`.
+   - проектный файл `.pre-commit-config.yaml` для локальных хуков prek.
 
    Защита существующих неуправляемых `LICENSE` сохраняется. Зафиксируйте ожидаемый охват аудита проекта.
 
-3. Запустите `task dev:setup`. Она загружает выбранный ref во временный каталог или кэш инструмента и синхронизирует
-   проект.
+3. До `task dev:setup` проверьте действующие хуки. При первом подключении выполните
+   `task dev:setup -- --target-commit <full SHA>`. Команда временно загрузит выбранный коммит и обновит проект.
 
    - Ref по умолчанию — `main`. Теги релиза становятся обычной формой после релиза, а полный commit SHA
      необязателен.
@@ -165,8 +162,9 @@ Apache-2.0) и быть записаны в toolchain и доказательс�
    - Legacy-манифесты `schema_version = 1` и `schema_version = 2` без `base_source` устарели и требуют этого явного
      sync для обновления.
    - Неизвестные или неподдерживаемые версии падают fail-closed с указанием пути к манифесту и версии.
-   - Проектные файлы остаются нетронутыми sync: исходники, документация, корневой `taskfile.yml`, корневой
-     `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml` и `mise.toml`.
+   - Sync сохраняет существующие файлы проекта, включая исходники, документацию, корневой `taskfile.yml`,
+     `.pre-commit-config.yaml`, `.devbase/config.toml`, `.devbase/gates.toml` и `mise.toml`. Если файла хуков
+     нет, sync создаст его для выбранных заданий.
    - Состав проверок определяется при запуске.
    - Исходные шаблоны и проверки лежат только в `stacks/`.
    - Выбранные файлы `packs/licenses/` хранятся вне проекта.
@@ -251,7 +249,7 @@ Sync записывает `schema_version = 3`, `base_source` с публичн�
 
 Локальный self-hosted DevBase использует `source = "."` и разрешает всё из локальной копии офлайн. Удалённые задачи
 настройки получают выбранный ref явно. Команды движка работают с переданной копией и не загружают `base_source` сами.
-Хуки работают офлайн с управляемым инструментом кэшем удалённых include.
+Хуки работают офлайн с локальной конфигурацией.
 
 ## Порядок изменений и границы core
 
@@ -306,8 +304,8 @@ exclude_components = []
 source = "."
 ```
 
-Shell-компоненты опущены, потому что в репозитории нет shell-скриптов. Потребители вместо этого подключают удалённые
-include Taskfile и lefthook и запускают `task dev:setup` без локальной копии DevBase.
+Shell-компоненты опущены, потому что в репозитории нет shell-скриптов. Потребители подключают
+удалённый Taskfile и запускают `task dev:setup` без локальной копии DevBase.
 
 Его манифест использует `schema_version = 3` с `base_source` (`url = "https://github.com/kisev/devbase.git"` и точный
 полный commit SHA из его локальной копии), контентным `base_fingerprint` и диагностическим `base_revision`.
@@ -330,7 +328,7 @@ include Taskfile и lefthook и запускают `task dev:setup` без ло�
 | Задача | Уровень(и) | Фактическая команда |
 | --- | --- | --- |
 | `devbase-check` | `fast`, `pre-push`, `full` | `task dev:check` (сопоставлено с `core.sync-check`) |
-| `lefthook-validate` | `fast`, `pre-push`, `full` | `lefthook validate` (сопоставлено с `core.lefthook-validate`) |
+| `prek-validate` | `fast`, `pre-push`, `full` | `prek validate-config .pre-commit-config.yaml` (сопоставлено с `core.prek-validate`) |
 | `dev:check-core-license-policy` | `pre-push`, `full` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` (сопоставлено с `core.license-policy`) |
 | `dev:check-ci-actionlint` | `fast`, `pre-push`, `full` | `actionlint -no-color -shellcheck= -pyflakes=` (сопоставлено с `ci.actionlint`) |
 | `dev:check-ci-zizmor` | `fast`, `pre-push`, `full` | `zizmor --offline --format plain --no-progress --color never .github/workflows` (сопоставлено с `ci.zizmor`) |
@@ -346,7 +344,7 @@ include Taskfile и lefthook и запускают `task dev:setup` без ло�
 | `test` | `pre-push`, `full` | `python3 -m unittest discover -s tests -p 'test_*.py' -v` |
 | `openspec-validate` | `pre-push`, `full` | `openspec validate --all` |
 
-`task fast` — гейт внутреннего цикла. Он запускает `devbase-check`, `lefthook-validate`, выбранные проверки компонентов
+`task fast` — гейт внутреннего цикла. Он запускает `devbase-check`, `prek-validate`, выбранные проверки компонентов
 docs и python и обязательные CI-проверки `dev:check-ci-actionlint`/`dev:check-ci-zizmor`. Он не запускает проверку
 политики лицензий.
 
@@ -358,7 +356,7 @@ merge.
 Таблица `[profile_checks]` сопоставляет:
 
 - `"core.sync-check"` с `devbase-check`.
-- `"core.lefthook-validate"` с `lefthook-validate`.
+- `"core.prek-validate"` с `prek-validate`.
 - `"core.license-policy"` с `dev:check-core-license-policy`.
 - `"ci.actionlint"` с `dev:check-ci-actionlint`.
 - `"ci.zizmor"` с `dev:check-ci-zizmor`.
@@ -375,7 +373,8 @@ merge.
 
 Skill — только рекомендации. Он не добавляет профиль, компонент, назначение sync, пин инструмента или обязательный гейт.
 
-Полная проверка docs `mdformat` и staged-хук используют `--exclude 'skills/**'`, чтобы mdformat 1.0.0 на Python 3.12
+Полная проверка docs `mdformat` использует `--exclude 'skills/**'`, а хук — `exclude: '^skills/'`,
+чтобы mdformat 1.0.0 на Python 3.12
 сохранял YAML frontmatter. Markdownlint по-прежнему валидирует Markdown, и все обязательные гейты остаются в силе. См.
 [Skill](../reference/skill.md) и [английскую версию](../../en/reference/skill.md).
 
@@ -385,7 +384,7 @@ Skill — только рекомендации. Он не добавляет п
 [правилом локальной проверки](../reference/gates.md#%D1%81%D0%B0%D0%BC-devbase).
 
 ```bash
-task dev:setup             # install the offline Git preflight
+task dev:setup             # install Git hooks with prek
 task fast                  # fast inner-loop gate
 task pre-push              # pre-push gate
 task full                  # full merge gate
@@ -471,7 +470,7 @@ Baseline покрывает каждую обязательную команду
   `zizmor --offline --format plain --no-progress --color never .github/workflows` для выбранных CI-проверок.
 - офлайн-проверку политики лицензий через
   `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` в `pre-push`/`full`.
-- набор юнит-тестов, `openspec validate --all`, `lefthook validate` и проверку no-op sync/check.
+- юнит-тесты, `openspec validate --all`, `prek validate-config .pre-commit-config.yaml` и проверку no-op sync/check.
 - shellcheck/shfmt, когда выбраны shell-компоненты.
 
 Зелёный baseline требует успешного выполнения каждой обязательной команды. Прохождение одних юнит-тестов не может
@@ -512,7 +511,8 @@ Toolchain должен установиться в чистом окружени
    - Покрываются ruff check и format, `ty check .`, markdownlint, mdformat, ryl, tombi, проверка license pack в
      `pre-push`/`full` и тесты.
    - Тесты покрывают schema, загрузчик, CLI, check, sync base-source, профиль CI, workflow и setup fixtures, а также
-     `openspec validate --all`, `lefthook validate`, выбранные проверки `actionlint`/`zizmor` и проверку sync для
+     `openspec validate --all`, `prek validate-config .pre-commit-config.yaml`,
+     выбранные проверки `actionlint`/`zizmor` и проверку sync для
      текущего выбора `core`/`ci`/docs/python.
    - Shellcheck/shfmt покрываются при выборе shell-компонентов.
    - Baseline фиксирует применение MIT `LICENSE` в DevBase, данные о Trivy `0.77.0` Apache-2.0, охват аудита,

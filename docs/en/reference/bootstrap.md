@@ -33,7 +33,7 @@ The renderer accepts:
 - `@@COPYRIGHT_YEAR@@`;
 - optional `@@DEVBASE_SOURCE@@` for custom templates via `--devbase-source`.
 
-Rendering needs no local checkout parameter. `task dev:setup` installs the offline Git preflight.
+Rendering needs no local checkout parameter. `task dev:setup` installs Git hooks with prek.
 
 Text templates are substituted as UTF-8. `.tmpl` suffixes are stripped from destination names. Binary files pass
 through unchanged.
@@ -85,7 +85,7 @@ parent directories and never deletes project files.
 Mappings:
 
 - `core.sync-check` to `devbase-check`;
-- `core.lefthook-validate` to `lefthook-validate`;
+- `core.prek-validate` to `prek-validate`;
 - `core.license-policy` to `dev:check-core-license-policy`;
 - `ci.actionlint` to `dev:check-ci-actionlint`;
 - `ci.zizmor` to `dev:check-ci-zizmor`.
@@ -106,21 +106,19 @@ Tiers:
 Run `task dev:setup` on a fresh project. The default ref is `main`. Release tags become normal after a release. A full
 commit SHA is optional.
 
-### `lefthook.yml`
+### `.pre-commit-config.yaml`
 
-- Uses the remote `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-  `configs: [remote/lefthook.yml]`.
-- Keeps hooks deterministic, file-scoped and offline against local config.
-- Sets `no_auto_install: true` and runs `task --offline dev:hook-check` before shared jobs.
-  Setup caches the verified launcher in Git metadata. CI uses `DEVBASE_TASKFILE` for the local include.
-- Adds no generative review.
+- First sync creates this project-owned file with selected offline jobs for prek.
+- Only `task dev:setup` installs hooks. Review existing scripts before setup.
+- CI uses `DEVBASE_TASKFILE` for the local include and installs no hooks.
+- Commit jobs are deterministic, file-scoped and free of generative review.
 
 ### `mise.toml`
 
 `mise.toml` pins only permissive core and ci tools:
 
 - `task = "3.55.0"`;
-- `lefthook = "2.3.3"`;
+- `"aqua:j178/prek" = "0.6.2"`;
 - `python = "3.15.3"`;
 - `gitleaks = "8.30.1"`;
 - `trivy = "0.77.0"`;
@@ -466,7 +464,7 @@ Signing keys stay outside the repository:
 `.devbase/gates.toml` maps every selected component check under `[profile_checks]` into `full`:
 
 - `core.sync-check`;
-- `core.lefthook-validate`;
+- `core.prek-validate`;
 - `ci.actionlint`;
 - `ci.zizmor`;
 - `rust.rustfmt`;

@@ -4,20 +4,23 @@
 
 This project is bootstrapped with DevBase.
 
-DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
-default. Match the release tag or full commit SHA in both entrypoints. For a SHA use
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` in Task.
+The root Taskfile includes DevBase from `https://github.com/kisev/devbase.git` on `main` by default.
+You can pin a release tag or a full commit SHA. For a SHA use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and verify the include checksum.
 
 Replace the starter notes below as the project documentation grows.
 
 ## Getting started
 
-- Project-owned files such as `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs and
-  `.github/workflows/ci.yml` stay under project ownership.
-- Run `task dev:setup -- --target-commit <full-sha>` inside a Git repository for fresh adoption. This
-  installs the offline hooks and prepares the external runtime. On a clone, it restores the commit
-  recorded in `.devbase/manifest.json`. No local DevBase checkout is required.
-- Use `task dev:sync` for updates, `task dev:check` to verify drift and `task full` as the mandatory merge gate.
+- Review existing Git hooks before setup. Resolve conflicts first because prek can chain an existing hook
+  and run a check twice. Run `mise install` and put the pinned tools on PATH.
+- Run `task dev:setup -- --target-commit <full-sha>` inside a Git repository for fresh adoption.
+  On a clone, `task dev:setup` restores the revision in `.devbase/manifest.json`.
+  Only setup installs offline hooks with prek. No local DevBase checkout is required.
+- The first sync creates `.pre-commit-config.yaml` if missing. Commit it alongside `taskfile.yml`, `mise.toml`
+  and `.github/workflows/ci.yml`. The project owns these files. Reconcile hook changes manually on upgrades.
+- Use `task dev:sync -- --target-commit <full-sha>` for updates, `task dev:check` to verify drift and
+  `task full` as the mandatory merge gate.
 
 ## Commit convention
 

@@ -132,7 +132,7 @@ exclude_components = []
 `security.vulnerabilities` и должны присутствовать в `full`.
 
 Они не добавляют артефактов, хуков или дублирующего хука секретов. Существующий staged-хук `secret-scan` в
-`core.lefthook` остаётся единственным хуком секретов.
+`core.prek` остаётся единственным хуком секретов.
 
 `security.vulnerabilities` требует заранее подготовленный офлайн-кэш Trivy. Задайте `TRIVY_CACHE_DIR` и выполните
 `trivy fs --download-db-only --cache-dir "$TRIVY_CACHE_DIR" .` на отдельном онлайн-шаге настройки. Проверка падает
@@ -189,8 +189,8 @@ extensions = []
 
 - корневой `taskfile.yml` включает
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`;
-- корневой `lefthook.yml` добавляет запись `remotes` с `git_url: https://github.com/kisev/devbase.git`, `ref: main`
-  и `configs: [remote/lefthook.yml]`;
+- если нет `.pre-commit-config.yaml`, sync создаст файл проекта с локальными заданиями prek. Обновляйте
+  его при смене компонентов. Если исключить `core.prek`, независимые хуки и закреплённый prek сохранятся.
 - `task dev:setup` временно получает выбранный ref перед sync.
 
 Локальная копия DevBase, символическая ссылка или путь `source` не требуются. Ref по умолчанию — `main`; теги релиза
@@ -247,8 +247,7 @@ CI задаёт `DEVBASE_SOURCE` и `DEVBASE_TASKFILE` до запуска Task.
 
 Поле `checksum` рядом с `flatten: true` закрепляет SHA-256 только для `remote/taskfile.yml`; задайте один
 YAML anchor в `vars.DEVBASE_TASKFILE_SHA256` и используйте `checksum: *alias` (Task 3.55.0 не шаблонизирует
-`checksum`). Для движущегося ref применение требует явный `--target-commit`; raw SHA требует тот же SHA в `ref`
-Lefthook.
+`checksum`). Для движущегося ref применение требует явный `--target-commit`. SHA в URL должен совпадать с целью.
 При `ref=main` остальные файлы репозитория продолжают обновляться. Если файл изменился, Task отклонит
 include ещё до запуска `dev:check` или `dev:sync`. Проверьте содержимое файла в выбранном коммите,
 вычислите `sha256sum remote/taskfile.yml` для этих же байтов и явно обновите контрольную сумму в проекте.
@@ -294,7 +293,7 @@ python3 scripts/task_isolated.py dev:check
 и сообщает `invalid ref` или пытается выполнить checkout в чужом дереве. Task загружает Git include
 до того, как удалённая команда сможет изолировать собственный checkout.
 
-Если хук проекта уже вызывает Task, очищайте окружение только для каждого такого вызова в `run`.
+Если хук проекта вызывает Task, очищайте окружение только для каждого такого вызова в скрипте хука.
 Эта функция для POSIX-оболочки передаёт исходную задачу и её аргументы:
 
 ```sh
@@ -306,9 +305,9 @@ project_task() (
 )
 ```
 
-Например, замените существующий вызов `task pre-push` на `project_task pre-push` в той же оболочке.
-Проверки подготовленных файлов должны сохранить исходный индекс. Общие хуки DevBase работают офлайн.
-При вызове через функцию для загрузки include и временного клонирования всё ещё может понадобиться сеть.
+В скрипте проекта вызовите `project_task --offline pre-push`. Заранее подготовьте обычный кеш Task.
+Для гейта при каждой отправке задайте `stages: [pre-push]`, `always_run: true` и `pass_filenames: false`.
+До установки добавьте `pre-push` в `default_install_hook_types`. Линт файлов из индекса выполняйте независимо от Task.
 
 ## Рекомендации по OpenSpec verify
 
@@ -326,7 +325,7 @@ Sync не управляет `AGENTS.md`, документацией или `ope
 
 Выбор пресета профиля эквивалентен выбору всех его компонентов:
 
-- `core`: `core.sync`, `core.taskfile`, `core.lefthook`, `core.editorconfig`, `core.license` и `core.license-policy`;
+- `core`: `core.sync`, `core.taskfile`, `core.prek`, `core.editorconfig`, `core.license` и `core.license-policy`;
 - `docs`: `docs.ryl`, `docs.tombi`, `docs.markdownlint` и `docs.mdformat`;
 - `shell`: `shell.shellcheck` и `shell.shfmt`;
 - `python`: `python.ruff`, `python.ty`, `python.uv` и `python.pytest`;

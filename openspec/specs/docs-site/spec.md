@@ -113,10 +113,9 @@ plus an explicit relative language-switch link and locale marker in its header.
 ### Requirement: Project skeleton preserves current config, gates and task contract
 
 The template MUST provide project-owned `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`,
-`README.md` and `.gitignore`. Config MUST select `core`, `docs` and `ci`, set `[license]` holder/year without `spdx` and
-keep policy/overrides. Gates MUST map every selected check under `[profile_checks]` to `full`. The README fresh-render
-quick start MUST run initial explicit local source sync before `task dev:sync` and describe `task fast` as
-`task dev:check`, not sync.
+`README.md` and `.gitignore`. Select `core`, `docs` and `ci`, license holder/year and overrides without policy lists.
+Gates MUST map selected checks under `[profile_checks]` to `full`. The README MUST explain setup with a reviewed
+remote Task include and exact commit. The `fast` tier MUST check the synced state without updating it.
 
 #### Scenario: Rendered config and gates validate offline
 
@@ -128,23 +127,25 @@ quick start MUST run initial explicit local source sync before `task dev:sync` a
 
 - **WHEN** `.devbase/gates.toml` and root `taskfile.yml` are compared
 - **THEN** `full` includes every selected check plus the static-build `test` task, `pre-push` includes `test` and
-  `dev:check-core-license-policy`, `fast` excludes both, and root tasks include the local flattened `.devbase` include
-  and matching `hooks`, `test`, `devbase-check`, `lefthook-validate`, `fast`, `pre-push` and `full` entries
+  `dev:check-core-license-policy`, `fast` excludes both, and root tasks include the flattened DevBase Task include
+  and matching `hooks`, `test`, `devbase-check`, `prek-validate`, `fast`, `pre-push` and `full` entries
 
 #### Scenario: Fresh-render quick start syncs from the source CLI first
 
-- **WHEN** the rendered README and a fresh render are inspected and the documented initial source sync command runs
-  offline against the configured local DevBase source
-- **THEN** the quick-start block sets `DEVBASE_SOURCE` and runs
-  `python3 "$DEVBASE_SOURCE/scripts/devbase.py" sync --project .` before `task dev:sync -- --dry-run` and
-  `task dev:sync`, the source sync materializes managed files including the generated taskfile and CI workflows, and
-  the materialized project passes `check` and `gates`
+The legacy scenario name identifies the workflow replaced by remote setup.
+
+- **WHEN** the developer reviews the include checksum and runs `task dev:setup -- --target-commit <full-sha>`
+  from the rendered README in a prepared repository
+- **THEN** setup records the verified commit, initializes the runtime and materializes selected files and CI workflows
+- **AND** the project retains its root Taskfile and passes offline `dev:check` and `dev:gates` without a local source
 
 #### Scenario: No stale WIP configuration or network include appears
 
-- **WHEN** rendered skeleton files are inspected
-- **THEN** no `[license] spdx` requirement, `core.secrets`, `core.vulnerabilities`, security-profile task, declarative
-  profile/component manifest, `http://`/`https://` task include or secret value appears
+- **WHEN** replacing the legacy template that prohibited network includes
+- **THEN** the root Taskfile uses the DevBase HTTPS Git include and supports the verified local CI override
+- **AND** no persistent local source, `[license] spdx` requirement,
+  `core.secrets`, `core.vulnerabilities`, security-profile task,
+  declarative profile/component manifest or secret value appears
 
 ### Requirement: Docs-site ships a project-owned GitHub Pages caller and guidance
 

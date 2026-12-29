@@ -52,7 +52,6 @@ EXPECTED_RENDERED_FILES = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
     "mise.toml",
     "package.json",
     "src/index.ts",
@@ -85,7 +84,7 @@ EXPECTED_DEPENDENCY_VERSIONS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -96,7 +95,7 @@ EXPECTED_PROFILE_CHECKS = {
 }
 EXPECTED_REQUIRED = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-core-license-policy",
@@ -108,7 +107,7 @@ EXPECTED_REQUIRED = {
 }
 EXPECTED_FAST = {
     "devbase-check",
-    "lefthook-validate",
+    "prek-validate",
     "dev:check-ci-actionlint",
     "dev:check-ci-zizmor",
     "dev:check-typescript-oxlint",
@@ -120,7 +119,7 @@ EXPECTED_FULL = EXPECTED_REQUIRED
 EXPECTED_COMPONENTS = [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -614,12 +613,14 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertNotIn(".devbase/taskfile.yml", taskfile)
         self.assertNotIn("remotes:", taskfile)
         self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-        self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
+        self.assertIn(
+            "prek validate-config .pre-commit-config.yaml", task_block(taskfile, "prek-validate")
+        )
         self.assertIn("npm test", task_block(taskfile, "test"))
 
         fast_calls = task_calls(task_block(taskfile, "fast"))
         self.assertIn("devbase-check", fast_calls)
-        self.assertIn("lefthook-validate", fast_calls)
+        self.assertIn("prek-validate", fast_calls)
         self.assertIn("dev:check-ci-actionlint", fast_calls)
         self.assertIn("dev:check-ci-zizmor", fast_calls)
         self.assertIn("dev:check-typescript-oxlint", fast_calls)
@@ -677,7 +678,7 @@ class TypeScriptRenderTests(unittest.TestCase):
             expected,
             {
                 "task": "3.55.0",
-                "lefthook": "2.3.3",
+                "aqua:j178/prek": "0.6.2",
                 "python": "3.15.3",
                 "gitleaks": "8.30.1",
                 "trivy": "0.77.0",
@@ -823,7 +824,7 @@ class TypeScriptRenderTests(unittest.TestCase):
         self.assertIn("changelog/ru.md", agents)
         self.assertIn("new required gate", agents)
 
-        for relative in ("taskfile.yml", "lefthook.yml", "mise.toml", ".github/workflows/ci.yml"):
+        for relative in ("taskfile.yml", "mise.toml", ".github/workflows/ci.yml"):
             lowered = (project / relative).read_text(encoding="utf-8").lower()
             self.assertNotIn("commitlint", lowered, f"commitlint added in {relative}")
             self.assertNotIn("commit-msg", lowered, f"commit-msg hook added in {relative}")
@@ -832,7 +833,6 @@ class TypeScriptRenderTests(unittest.TestCase):
         project = render_typescript(self.root / "project")
         for relative, root_keys in {
             "taskfile.yml": ("version", "includes", "tasks"),
-            "lefthook.yml": ("remotes",),
             ".github/workflows/ci.yml": ("name", "on", "permissions", "jobs"),
         }.items():
             path = project / relative
@@ -949,11 +949,11 @@ class TypeScriptSyncFixtureTests(unittest.TestCase):
                 "dev:check-core-license-policy",
             ):
                 self.assertIn(task_name, commands)
-            managed_hooks = devbase.render_hooks(REPO, manifest["components"])
-            self.assertIn("name: oxlint", managed_hooks)
-            self.assertIn("oxlint {staged_files}", managed_hooks)
-            for absent_hook in ("name: vitest", "name: tsc", "name: oxfmt"):
-                self.assertNotIn(absent_hook, managed_hooks)
+            hooks = (project / ".pre-commit-config.yaml").read_text()
+            self.assertIn("id: oxlint", hooks)
+            self.assertIn("entry: oxlint", hooks)
+            for absent_hook in ("id: vitest", "id: tsc", "id: oxfmt"):
+                self.assertNotIn(absent_hook, hooks)
 
             for relative in (
                 ".devbase/config.toml",

@@ -87,7 +87,7 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 Сопоставления:
 
 - `core.sync-check` с `devbase-check`;
-- `core.lefthook-validate` с `lefthook-validate`;
+- `core.prek-validate` с `prek-validate`;
 - `core.license-policy` с `dev:check-core-license-policy`;
 - `ci.actionlint` с `dev:check-ci-actionlint`;
 - `ci.zizmor` с `dev:check-ci-zizmor`.
@@ -108,21 +108,19 @@ python3 scripts/bootstrap.py render TEMPLATE --project NAME --holder HOLDER --ye
 Запускайте `task dev:setup` в новом проекте. Ref по умолчанию — `main`. Теги релиза становятся обычной формой после
 релиза. Полный commit SHA необязателен.
 
-### `lefthook.yml`
+### `.pre-commit-config.yaml`
 
-- Использует удалённую запись `remotes` с `git_url: https://github.com/kisev/devbase.git`, `ref: main` и
-  `configs: [remote/lefthook.yml]`.
-- Сохраняет хуки детерминированными, ограниченными файлами и офлайн с локальной конфигурацией.
-- Задаёт `no_auto_install: true` и запускает `task --offline dev:hook-check`.
-  Setup сохраняет проверенный файл запуска в метаданных Git. Для локального подключения CI задаёт `DEVBASE_TASKFILE`.
-- Не добавляет генеративного ревью.
+- При первой синхронизации проект получает этот файл с выбранными офлайн-заданиями prek.
+- Только `task dev:setup` устанавливает хуки. До установки проверьте действующие скрипты.
+- CI задаёт `DEVBASE_TASKFILE` для локального подключения и не устанавливает хуки.
+- Хуки коммита детерминированы, ограничены файлами и не содержат генеративного ревью.
 
 ### `mise.toml`
 
 `mise.toml` закрепляет только permissive-инструменты core и ci:
 
 - `task = "3.55.0"`;
-- `lefthook = "2.3.3"`;
+- `"aqua:j178/prek" = "0.6.2"`;
 - `python = "3.15.3"`;
 - `gitleaks = "8.30.1"`;
 - `trivy = "0.77.0"`;
@@ -473,7 +471,7 @@ capabilities Tauri 2 с идентификатором `default`, окнами `
 `.devbase/gates.toml` сопоставляет каждую проверку выбранного компонента в `[profile_checks]` с задачей в `full`:
 
 - `core.sync-check`;
-- `core.lefthook-validate`;
+- `core.prek-validate`;
 - `ci.actionlint`;
 - `ci.zizmor`;
 - `rust.rustfmt`;

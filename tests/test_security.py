@@ -297,7 +297,7 @@ class SecurityTests(unittest.TestCase):
         )["checks"]
         self.assertEqual(
             [check["id"] for check in core_checks],
-            ["sync-check", "lefthook-validate", "license-policy"],
+            ["sync-check", "prek-validate", "license-policy"],
         )
         self.assertIn("core.license-policy", DEVBASE.COMPONENT_TOOLS)
         self.assertEqual(DEVBASE.COMPONENT_TOOLS["core.license-policy"], ("devbase-script",))
@@ -456,14 +456,14 @@ class SecurityTests(unittest.TestCase):
                 self.assertFalse(entry["source"].startswith("stacks/security/"))
                 self.assertNotIn("security", destination)
 
-        core_lefthook = DEVBASE.render_hooks(source, core_manifest["components"])
-        security_lefthook = DEVBASE.render_hooks(source, security_manifest["components"])
-        self.assertEqual(core_lefthook, security_lefthook)
-        self.assertEqual(security_lefthook.count("name: secret-scan"), 1)
-        self.assertIn("gitleaks protect --staged --redact --no-banner", security_lefthook)
-        self.assertNotIn("gitleaks dir", security_lefthook)
-        self.assertNotIn("security.secrets", security_lefthook)
-        self.assertNotIn("security.vulnerabilities", security_lefthook)
+        core_hooks = DEVBASE.render_hooks(source, core_manifest["components"])
+        security_hooks = DEVBASE.render_hooks(source, security_manifest["components"])
+        self.assertEqual(core_hooks, security_hooks)
+        self.assertEqual(security_hooks.count("name: secret-scan"), 1)
+        self.assertIn("gitleaks protect --staged --redact --no-banner", security_hooks)
+        self.assertNotIn("gitleaks dir", security_hooks)
+        self.assertNotIn("security.secrets", security_hooks)
+        self.assertNotIn("security.vulnerabilities", security_hooks)
 
     def test_excluding_security_component_removes_only_own_task_and_gate(self) -> None:
         source = self.make_source()

@@ -1,6 +1,6 @@
 # DevBase core agent rules
 
-Project: `@@PROJECT_NAME@@`. DevBase is attached through remote GitHub Taskfile and lefthook includes
+Project: `@@PROJECT_NAME@@`. DevBase is attached through a remote GitHub Taskfile include
 (`https://github.com/kisev/devbase.git`, default ref `main`); no local DevBase checkout is required.
 
 - Use OpenSpec for every behavior change: keep proposal, delta specs, design (for shared behavior), tasks and
@@ -23,18 +23,20 @@ Project: `@@PROJECT_NAME@@`. DevBase is attached through remote GitHub Taskfile 
   independently. Run the offline advisory report `core.license-policy` in `pre-push`/`full` only, never
   `fast` or commit hooks. Report findings and missing coverage without blocking merge or release.
   Keep required checks intact. Do not duplicate the audit.
-- Run `task dev:setup` in a Git repository to initialize the external runtime and install offline hooks.
-  On an existing clone, setup restores the locked revision. Review the Task include before accepting its checksum.
-  Keep the Lefthook guard active and disable automatic installation with `no_auto_install: true`.
-  Use `task dev:sync` for reviewed updates. Verify drift, content
-  fingerprint and gates with `task dev:check` and `task dev:sync -- --dry-run`. Do not hand-edit managed files
+- Review the Task include and its checksum. Reconcile existing Git hooks first. Installing prek over another
+  hook can chain it and run checks twice. Never force installation.
+  Run `task dev:setup -- --target-commit <full-sha>` for fresh adoption. On a clone, `task dev:setup` restores the
+  locked revision. Only setup installs hooks with prek. Sync creates `.pre-commit-config.yaml` when missing.
+  Track this file in Git. Reconcile selected hooks manually on upgrades and preserve project checks.
+  Preview updates with `task dev:sync -- --target-commit <full-sha> --dry-run`. Omit `--dry-run` after review.
+  Verify drift, content fingerprint and gates with `task dev:check`. Do not hand-edit managed files
   (`.devbase/manifest.json`, `LICENSE`, stack-managed config files, managed `.github/workflows/devbase-*.yml` and
   `.github/actions/devbase-setup/action.yml`); update DevBase or project configuration and sync.
 - Keep project-owned files under project ownership: `.devbase/config.toml`, `.devbase/gates.toml`,
-  root `taskfile.yml`, `lefthook.yml`, `mise.toml`, tests, docs,
-  `CHANGELOG.md`, `changelog/`, `AGENTS.md`, `README.md` and the CI caller `.github/workflows/ci.yml`. Sync never
-  writes project-owned files; shared templates, checks and managed workflows come from the remote DevBase include or a
-  temporary setup fetch, never a required local checkout.
+  root `taskfile.yml`, `.pre-commit-config.yaml`, `mise.toml`, tests, docs,
+  `CHANGELOG.md`, `changelog/`, `AGENTS.md`, `README.md` and the CI caller `.github/workflows/ci.yml`. Sync preserves
+  existing project files. Managed templates, checks and workflows come from the remote Task include or a
+  temporary setup fetch.
 - Follow Conventional Commits 1.0.0 for every commit in DevBase and in projects generated or launched via DevBase:
   - Header: `<type>[optional scope]: <description>`.
   - Type: one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.

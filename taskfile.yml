@@ -7,7 +7,7 @@ includes:
 
 tasks:
   hooks:
-    desc: Install local lefthook git hooks
+    desc: Install local prek git hooks
     cmds:
       - task: dev:setup
 
@@ -21,10 +21,10 @@ tasks:
     cmds:
       - openspec validate --all
 
-  lefthook-validate:
-    desc: Validate lefthook configuration
+  prek-validate:
+    desc: Validate prek configuration
     cmds:
-      - lefthook validate
+      - prek validate-config .pre-commit-config.yaml
 
   devbase-check:
     desc: Check DevBase managed files, fingerprint and gates for drift

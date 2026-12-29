@@ -1,7 +1,12 @@
-# DevBase ci.zizmor component hook jobs (staged files only, deterministic).
-- name: zizmor-workflows
-  glob: ".github/workflows/*.{yml,yaml}"
-  run: zizmor --offline --format plain --no-progress --color never {staged_files}
-- name: zizmor-actions
-  glob: ".github/actions/*/action.yml"
-  run: zizmor --offline --format plain --no-progress --color never {staged_files}
+- id: zizmor-workflows
+  name: zizmor-workflows
+  language: unsupported
+  entry: zizmor --offline --format plain --no-progress --color never
+  files: '^\.github/workflows/[^/]+\.ya?ml$'
+  types: [file]
+- id: zizmor-actions
+  name: zizmor-actions
+  language: unsupported
+  entry: zizmor --offline --format plain --no-progress --color never
+  files: '^\.github/actions/[^/]+/action\.yml$'
+  types: [file]

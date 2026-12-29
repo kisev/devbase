@@ -8,7 +8,9 @@ materialized as `LICENSE` by the `core.license` component.
 
 ## Quick start
 
-Run setup in a Git repository. No local DevBase checkout is required:
+In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
+Install the pinned tools with `mise install` and make them available on PATH before setup.
+No local DevBase checkout is required.
 
 ```bash
 task dev:setup -- --target-commit <full-sha>
@@ -16,9 +18,12 @@ task dev:check
 task fast
 ```
 
-Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
-`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates the selected `core`, `ci`
-and `rust` profiles, including `rustfmt.toml`, `clippy.toml`, `deny.toml` and `LICENSE`.
+Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
+Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+
+Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
+After review, omit `--dry-run` to update the selected `core`, `ci` and `rust` profiles,
+including `rustfmt.toml`, `clippy.toml`, `deny.toml` and `LICENSE`.
 `task dev:check` verifies managed files, content fingerprint, the license configuration and gates. Never hand-edit
 managed files; change DevBase or project configuration and re-sync.
 
@@ -32,9 +37,8 @@ managed files; change DevBase or project configuration and re-sync.
   `cargo nextest run`.
 - `deny.toml` — managed cargo-deny configuration limited to `[bans]` and `[sources]`; the rendered initial copy is
   byte-identical to the rust stack template so `task dev:sync` records it without conflict.
-- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `lefthook.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
-  project-owned configuration and documentation; the root entrypoints reference remote DevBase Taskfile and lefthook
-  includes, and sync materializes managed files.
+- `.devbase/config.toml`, `.devbase/gates.toml`, `taskfile.yml`, `mise.toml`, `AGENTS.md` and `docs/` —
+  project-owned configuration and documentation.
 
 ## Verification and gates
 

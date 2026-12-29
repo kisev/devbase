@@ -33,8 +33,8 @@ The rendered project contains:
 - a composed `AGENTS.md` with core and docs-site rules.
 
 The rendered `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. The `lefthook.yml` uses
-`configs: [remote/lefthook.yml]`. Run `task dev:setup` with no local DevBase checkout.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`. Run `task dev:setup`
+with no local DevBase checkout. Initial sync creates `.pre-commit-config.yaml` for prek.
 
 `package.json` pins `vitepress` exactly `1.6.4` and commits `package-lock.json` for `npm`.
 

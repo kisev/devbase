@@ -33,8 +33,8 @@ python3 scripts/bootstrap.py render docs-site \
 - составленный `AGENTS.md` с правилами core и docs-site.
 
 Сгенерированный `taskfile.yml` включает
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Его `lefthook.yml` использует
-`configs: [remote/lefthook.yml]`. Запускайте `task dev:setup` без локальной копии DevBase.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` с `flatten: true`. Запускайте `task dev:setup`
+без локальной копии DevBase. Первая синхронизация создаёт `.pre-commit-config.yaml` для prek.
 
 `package.json` закрепляет `vitepress` ровно `1.6.4` и фиксирует `package-lock.json` для `npm`.
 

@@ -27,7 +27,7 @@ def isolated_env(**extra: str) -> dict[str, str]:
 
 TASKS = [
     "dev:check-core-sync-check",
-    "dev:check-core-lefthook-validate",
+    "dev:check-core-prek-validate",
     "dev:check-python-uv-lock",
     "lint:checks",
     "format:check",
@@ -298,16 +298,16 @@ class CompactGates(unittest.TestCase):
             'exclude_components = ["core.license-policy"]\n'
         )
         self.gates.write_text(
-            'required = ["dev:check-core-sync-check", "dev:check-core-lefthook-validate", '
+            'required = ["dev:check-core-sync-check", "dev:check-core-prek-validate", '
             '"dev:check-security-secrets"]\n[tier_end]\n'
-            'fast = "dev:check-core-lefthook-validate"\npre-push = "dev:check-core-lefthook-validate"'
+            'fast = "dev:check-core-prek-validate"\npre-push = "dev:check-core-prek-validate"'
         )
         data, checks = self.context()
         self.assertEqual([], db.validate_gates_data(data, checks))
         self.assertEqual(data["fast"], data["pre-push"])
         self.gates.write_text(
             self.gates.read_text().replace(
-                'pre-push = "dev:check-core-lefthook-validate"',
+                'pre-push = "dev:check-core-prek-validate"',
                 'pre-push = "dev:check-security-secrets"',
             )
         )
@@ -452,7 +452,7 @@ class CompactGates(unittest.TestCase):
 class ExplicitGates(unittest.TestCase):
     CHECK_KEYS = (
         "core.sync-check",
-        "core.lefthook-validate",
+        "core.prek-validate",
         "core.license-policy",
         "python.uv-lock",
     )
@@ -739,15 +739,19 @@ class ExplicitGates(unittest.TestCase):
             full=full,
             mapping=mapping,
         )
-        generated = db.render_profile_check_tasks(checks, "")
         (self.project / "taskfile.yml").write_text(
-            "version: '3'\ntasks:\n"
-            + generated
-            + "\n\n  license-wrapper:\n    cmds:\n"
-            + "      - task --offline dev:check-core-license-policy\n"
-            + "      - echo WRAPPER_OK >> calls\n"
+            "version: '3'\nincludes:\n  base:\n    taskfile: '{{.DEVBASE_TASKFILE}}'\n    flatten: true\n"
+            "tasks:\n  license-wrapper:\n    cmds:\n"
+            "      - task --offline dev:check-core-license-policy\n"
+            "      - echo WRAPPER_OK >> calls\n"
         )
-        with patch.dict(os.environ, {"DEVBASE_RUNTIME": str(BASE)}):
+        env = isolated_env(
+            DEVBASE_SOURCE=str(BASE),
+            DEVBASE_TASKFILE=str(BASE / "remote/taskfile.yml"),
+            XDG_CACHE_HOME=self.enterContext(tempfile.TemporaryDirectory()),
+        )
+        subprocess.run(["task", "--offline", "dev:sync"], env=env, cwd=self.project, check=True)
+        with patch.dict(os.environ, env, clear=True):
             self.assertEqual(db.cmd_tier(self.project, str(BASE), "pre-push"), 0)
         self.assertEqual(self.calls.read_text().splitlines(), ["WRAPPER_OK"])
         self.assertFalse((self.project / ".git").exists())
@@ -756,10 +760,11 @@ class ExplicitGates(unittest.TestCase):
         original_config = config.read_text()
         config.write_text(original_config + '\n[license.inventory]\nrequired_locks = ["uv.lock"]\n')
         self.calls.unlink()
+        subprocess.run(["task", "--offline", "dev:sync"], env=env, cwd=self.project, check=True)
         result = subprocess.run(
             ["task", "--offline", "license-wrapper"],
             cwd=self.project,
-            env=isolated_env(DEVBASE_RUNTIME=str(BASE)),
+            env=env,
             capture_output=True,
             text=True,
             check=False,

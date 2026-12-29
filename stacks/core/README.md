@@ -1,14 +1,14 @@
 # core profile
 
 `core` is a profile preset over six components. Every project has the core preset; the mandatory runtime components
-`core.sync` and `core.taskfile` cannot be excluded. `core.lefthook`, `core.editorconfig`, `core.license` and
+`core.sync` and `core.taskfile` cannot be excluded. `core.prek`, `core.editorconfig`, `core.license` and
 `core.license-policy` are part of the preset but non-mandatory and can be removed with `exclude_components`.
 
 | Component | Managed artifacts | Checks | Hook snippet |
 | --- | --- | --- | --- |
 | `core.sync` (mandatory) | none | `sync-check` | none |
 | `core.taskfile` (mandatory) | none | none | none |
-| `core.lefthook` | none | `lefthook-validate` | secret scan and whitespace |
+| `core.prek` | none | `prek-validate` | secret scan and whitespace |
 | `core.editorconfig` | `.editorconfig` | none | none |
 | `core.license` | `LICENSE` (rendered from `packs/licenses/LICENSE.tmpl`) | none (artifact-only) | none |
 | `core.license-policy` | none | `license-policy` | none |
@@ -27,7 +27,7 @@ Profile and component metadata is centralized in the DevBase catalog. The execut
 | Check id | Component | Tool | Command | Tiers |
 | --- | --- | --- | --- | --- |
 | `sync-check` | `core.sync` | `devbase-script` | `python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check --project . --devbase "$DEVBASE_RUNTIME"` | `fast`, `pre-push`, `full` |
-| `lefthook-validate` | `core.lefthook` | `lefthook` | `lefthook validate` | `fast`, `full` |
+| `prek-validate` | `core.prek` | `prek` | `prek validate-config .pre-commit-config.yaml` | `fast`, `full` |
 | `license-policy` | `core.license-policy` | `devbase-script` | `python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .` | `pre-push`, `full` |
 
 The runtime resolves only selected checks as `dev:check-<profile>-<id>`. Unknown names fail.
@@ -35,7 +35,7 @@ Map every selected check under `[profile_checks]` in `.devbase/gates.toml` to a 
 
 ## Hook snippets
 
-`task --offline dev:staged` renders a private temporary configuration. Selecting `core.lefthook`
+Sync creates the initial `.pre-commit-config.yaml` if absent. Selecting `core.prek`
 adds `secret-scan` and `whitespace`. Independent jobs use the selected snippets from
 `templates/hooks/<component-id>.yml`. The base `secret-scan` job runs
 `gitleaks protect --staged --redact --no-banner` and stays deterministic, staged-file-scoped, offline and redacted.
@@ -66,10 +66,9 @@ runtime verification and the independent security gates. See the [audit referenc
 ## Base source and provenance
 
 Consumers attach DevBase through remote GitHub includes: root `taskfile.yml` includes
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`, root `lefthook.yml` uses
-`remotes` pointing at `https://github.com/kisev/devbase.git` (`ref: main`, `configs: [remote/lefthook.yml]`), and
-`task dev:setup` fetches the selected ref temporarily and syncs. No local DevBase checkout, symlink or `source` path is
-required; the default ref is `main`, release tags become normal after a release, and a full commit SHA is optional.
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
+Review the Task checksum and full target commit before running `task dev:setup`.
+Use a release tag, `main` or a full commit SHA. No persistent DevBase checkout is required.
 
 `task dev:sync` writes `.devbase/manifest.json` with `schema_version = 3` and a pinned `base_source` object alongside
 the content-based `base_fingerprint` and diagnostic `base_revision`. For this project the canonical public source is
@@ -78,9 +77,9 @@ the content-based `base_fingerprint` and diagnostic `base_revision`. For this pr
 (64-character for SHA-256 repositories) of the supplied checkout. Tags or branches may be resolved to a full commit at
 sync time (for example `git rev-parse <tag>^{commit}`), but only the resolved commit is stored; moving refs are never
 stored. The engine operates on the supplied checkout and does not fetch `base_source` itself; hooks run offline against
-local config with lefthook's tool-managed remote config cache.
+the project-owned `.pre-commit-config.yaml`.
 
-`task dev:setup` installs the offline Git preflight and restores the locked runtime on existing clones.
+`task dev:setup` installs prek hooks on prepared checkouts and restores the locked runtime on existing clones.
 Before running cached code, verify `runtime_sha256` against the commit and selected input files.
 An offline manifest-only check cannot detect base drift. Use `task dev:sync` to upgrade outdated manifests
 and apply reviewed updates. See [migration and recovery](../../docs/en/how-to/update-base.md).
@@ -102,8 +101,7 @@ the recomputed fingerprint matches the manifest; a mismatch fails closed and req
 - `[*.sh]` shfmt keys: `indent_style = space`, `indent_size = 2`, `binary_next_line = true`,
   `switch_case_indent = true`, `space_redirects = true`, `keep_padding = false`.
 - `core.taskfile`: the native include dispatches checks from the project root.
-- `core.lefthook`: use `no_auto_install: true` and keep the `task --offline dev:hook-check` guard.
-  The installed Git hook runs `task --offline dev:hook` before Lefthook, even on an empty index.
+- `core.prek` adds the shared secret and whitespace checks to the initial local configuration.
 - `LICENSE` (component `core.license`): renders the canonical MIT text from `packs/licenses/LICENSE.tmpl` with generic
   `@@CONFIG:<path>@@` placeholders resolved from `.devbase/config.toml` (`[license] copyright_holder` and
   `copyright_year`). No `spdx` field is required or validated by core, and missing license config does not trigger

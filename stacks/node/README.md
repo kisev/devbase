@@ -41,7 +41,7 @@ Formatting is owned exclusively by `oxfmt`; there is no additional formatter con
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `node.oxlint.yml`: `oxlint {staged_files}` on `*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`.
+- `node.oxlint.yml`: `oxlint` on `*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`.
 - `node.oxfmt` has no hook snippet; its check stays in the `fast`/`full` task tiers.
 
 The hook job is file-scoped, deterministic and local; no generative LLM/OCR or network command is part of the snippet.

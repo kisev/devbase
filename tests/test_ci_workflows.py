@@ -90,7 +90,7 @@ EXPECTED_CANCEL = {
 def read_template(destination: str, *, publish: bool = False) -> str:
     source = DESTINATIONS[destination]
     return devbase.render_template(
-        (REPO / source).read_text(encoding="utf-8"), source, {"publish_ci": publish}, [], REPO
+        (REPO / source).read_text(encoding="utf-8"), source, {"publish_ci": publish}
     )
 
 
@@ -1555,7 +1555,8 @@ class CiCheckCommandExecutionTests(unittest.TestCase):
                 proc = self.run_check(name, path=str(empty_bin))
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn(name, combined(proc))
-                self.assertRegex(combined(proc), "not found|executable file|command not found")
+                # Literal commands surface the OS error. Shell commands report Task's lookup error.
+                self.assertRegex(combined(proc), r"not found|executable file|\[Errno 2\]")
 
         shutil.rmtree(self.project / ".github" / "workflows")
         for name in CI_EXPECTED_COMMANDS:

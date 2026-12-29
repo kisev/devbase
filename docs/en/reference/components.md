@@ -7,7 +7,7 @@ Components are the first-class attachable units. Profiles (`core`, `docs`, `shel
 profile preset
 remains
 equivalent to selecting all of its components. Only selected components materialize files, generate
-`dev:check-<profile>-<id>` tasks and expand per-component lefthook jobs. The foundation catalog is centralized: profiles
+`dev:check-<profile>-<id>` tasks and expand per-component prek jobs. The foundation catalog is centralized: profiles
 and components are defined by the engine and the profile check/template files under `stacks/<profile>/`.
 
 ## Component catalog
@@ -16,7 +16,7 @@ and components are defined by the engine and the profile check/template files un
 | --- | --- | --- | --- | --- |
 | `core.sync` | `core` (mandatory runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | none |
 | `core.taskfile` | `core` (mandatory runtime) | — | none (`dev:sync`, `dev:check`, `dev:measure` facade) | none |
-| `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | shared job wiring |
+| `core.prek` | `core` | — | `core.prek-validate` -> `dev:check-core-prek-validate` | core jobs |
 | `core.editorconfig` | `core` | `.editorconfig` | none | none |
 | `core.license` | `core` | `LICENSE` (MIT) | none (light artifact-only component; no `spdx` validation) | none |
 | `core.license-policy` | `core` | none (license adapter under `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | none |
@@ -84,7 +84,7 @@ The optional `security` profile is the additive, opt-in preset over the check-on
 `security.vulnerabilities`; `core` alone never selects it. Both components materialize no managed artifacts or hooks,
 generate only `dev:check-security-secrets` and `dev:check-security-vulnerabilities` in `full` (not `fast`/`pre-push`) and
 map under `[profile_checks]` with keys `security.secrets` and `security.vulnerabilities`. They reuse the existing
-`gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins with no new pin, keep the existing `core.lefthook` staged `secret-scan`
+`gitleaks = "8.30.1"` and `trivy = "0.77.0"` pins with no new pin, keep the existing `core.prek` staged `secret-scan`
 hook as the only secret hook, require a separately provisioned offline Trivy cache, and leave `packs/licenses/` and
 `core.license-policy` separate. See [Security profile and checks](security.md).
 
@@ -95,6 +95,10 @@ before writing any file. `exclude_components` removes non-mandatory components f
 example `exclude_components = ["core.license"]` keeps an existing unmanaged `LICENSE` without configuring `[license]`.
 
 ## Check contracts
+
+The shared Task include resolves a check by name from the selected catalog. It runs literal
+commands directly and passes only the selected command to Task when shell syntax is needed.
+Consumers do not need a generated Taskfile of check definitions.
 
 Each `stacks/<profile>/checks.toml` declares executable contracts with fields `id`, `component`, `tool`, `description`,
 `command`, `tiers` and optional boolean `strict_tiers`. The runtime resolves selected checks as

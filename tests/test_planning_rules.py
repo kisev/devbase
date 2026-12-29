@@ -415,10 +415,8 @@ class PlanningFragmentsTest(unittest.TestCase):
         configured_paths = [
             ROOT / ".devbase" / "gates.toml",
             ROOT / "remote" / "taskfile.yml",
-            ROOT / "remote" / "lefthook.yml",
-            ROOT / "stacks/core/files/.devbase/lefthook.yml.tmpl",
             ROOT / "taskfile.yml",
-            ROOT / "lefthook.yml",
+            ROOT / ".pre-commit-config.yaml",
             ROOT / "core" / "tools.toml",
             ROOT / "mise.toml",
         ]
@@ -428,7 +426,6 @@ class PlanningFragmentsTest(unittest.TestCase):
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yaml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("taskfile.yml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("lefthook.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("gates.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("config.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("mise.toml.tmpl"))
@@ -689,10 +686,8 @@ class PlanningFragmentsTest(unittest.TestCase):
         configured_paths = [
             ROOT / ".devbase" / "gates.toml",
             ROOT / "remote" / "taskfile.yml",
-            ROOT / "remote" / "lefthook.yml",
-            ROOT / "stacks/core/files/.devbase/lefthook.yml.tmpl",
             ROOT / "taskfile.yml",
-            ROOT / "lefthook.yml",
+            ROOT / ".pre-commit-config.yaml",
             ROOT / "core" / "tools.toml",
             ROOT / "mise.toml",
         ]
@@ -702,7 +697,6 @@ class PlanningFragmentsTest(unittest.TestCase):
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("*.yaml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("taskfile.yml.tmpl"))
-            + sorted((ROOT / "templates" / "bootstrap").rglob("lefthook.yml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("gates.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("config.toml.tmpl"))
             + sorted((ROOT / "templates" / "bootstrap").rglob("mise.toml.tmpl"))

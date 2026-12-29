@@ -49,7 +49,7 @@ FIXTURE_PROFILE_COMPONENTS = {
     "core": (
         "core.sync",
         "core.taskfile",
-        "core.lefthook",
+        "core.prek",
         "core.editorconfig",
         "core.license",
         "core.license-policy",
@@ -92,16 +92,6 @@ TEMPLATES = {
         "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
         "SOFTWARE.\n"
     ),
-    "stacks/core/files/.devbase/taskfile.yml.tmpl": (
-        "version: '3'\n"
-        "# placeholders {{.TASK}} and {{if .CI}}ci{{end}} must be preserved\n"
-        "tasks:\n"
-        "  dev:sync:\n"
-        "    cmds:\n"
-        "      - python3 .devbase/devbase.py sync\n"
-        "@@PROFILE_CHECK_TASKS@@\n"
-    ),
-    "stacks/core/files/.devbase/lefthook.yml.tmpl": ("pre-commit:\n  jobs:\n@@HOOK_JOBS@@\n"),
     "stacks/docs/files/.ryl.toml.tmpl": "exclude = [@@IGNORE_TOML:ryl@@]\n",
     "stacks/docs/files/tombi.toml.tmpl": "exclude = [@@IGNORE_TOML:tombi@@]\n",
     "stacks/docs/files/.markdownlint-cli2.jsonc.tmpl": (
@@ -124,48 +114,6 @@ TEMPLATES = {
     "stacks/typescript/files/.oxfmtrc.json.tmpl": (
         '{\n  "typescript": true,\n  "ignore": [@@IGNORE_JSON:oxfmt@@]\n}\n'
     ),
-    "templates/hooks/docs.ryl.yml": (
-        "- name: ryl-check\n"
-        "  glob: '**/*.toml'\n"
-        "  run: ryl check {staged_files}\n"
-        "- name: ryl-format\n"
-        "  glob: '**/*.toml'\n"
-        "  run: ryl format --check {staged_files}\n"
-    ),
-    "templates/hooks/docs.tombi.yml": (
-        "- name: tombi-lint\n  glob: '**/*.toml'\n  run: tombi lint --offline {staged_files}\n"
-    ),
-    "templates/hooks/docs.markdownlint.yml": (
-        "- name: markdownlint\n  glob: '**/*.md'\n  run: markdownlint-cli2 {staged_files}\n"
-    ),
-    "templates/hooks/docs.mdformat.yml": (
-        "- name: mdformat\n  glob: '**/*.md'\n  run: mdformat --check --exclude 'skills/**' {staged_files}\n"
-    ),
-    "templates/hooks/shell.shellcheck.yml": (
-        "- name: shellcheck\n  glob: '**/*.sh'\n  run: shellcheck {staged_files}\n"
-    ),
-    "templates/hooks/shell.shfmt.yml": (
-        "- name: shfmt\n  glob: '**/*.sh'\n  run: shfmt -d {staged_files}\n"
-    ),
-    "templates/hooks/python.ruff.yml": "- name: ruff\n  glob: '**/*.py'\n",
-    "templates/hooks/python.uv.yml": "- name: uv-lock\n  glob: '**/*.toml'\n",
-    "templates/hooks/rust.rustfmt.yml": "- name: rustfmt\n  glob: '**/*.rs'\n",
-    "templates/hooks/node.oxlint.yml": "- name: oxlint\n  glob: '**/*.js'\n",
-    "templates/hooks/typescript.oxlint.yml": "- name: oxlint\n  glob: '**/*.ts'\n",
-    "templates/hooks/go.fmt.yml": "- name: gofmt\n  glob: '**/*.go'\n",
-    "templates/hooks/ci.actionlint.yml": (
-        "- name: actionlint\n"
-        "  glob: '.github/workflows/*.{yml,yaml}'\n"
-        "  run: actionlint -no-color -shellcheck= -pyflakes= {staged_files}\n"
-    ),
-    "templates/hooks/ci.zizmor.yml": (
-        "- name: zizmor-workflows\n"
-        "  glob: '.github/workflows/*.{yml,yaml}'\n"
-        "  run: zizmor --offline --format plain --no-progress --color never {staged_files}\n"
-        "- name: zizmor-actions\n"
-        "  glob: '.github/actions/*/action.yml'\n"
-        "  run: zizmor --offline --format plain --no-progress --color never {staged_files}\n"
-    ),
     "stacks/ci/files/.github/workflows/devbase-fast.yml.tmpl": "name: DevBase fast\n",
     "stacks/ci/files/.github/workflows/devbase-pre-push.yml.tmpl": "name: DevBase pre-push\n",
     "stacks/ci/files/.github/workflows/devbase-full.yml.tmpl": "name: DevBase full\n",
@@ -173,7 +121,7 @@ TEMPLATES = {
     "stacks/ci/files/.github/workflows/devbase-docs-site.yml.tmpl": "name: DevBase docs site\n",
     "stacks/ci/files/.github/actions/devbase-setup/action.yml.tmpl": ("name: DevBase setup\n"),
     "core/tools.toml": (
-        'schema_version = 1\n\n[tools]\ntask = "3.55.0"\nruff = "0.17.8"\nlefthook = "2.3.3"\n'
+        'schema_version = 1\n\n[tools]\ntask = "3.55.0"\nruff = "0.17.8"\n"aqua:j178/prek" = "0.6.2"\n'
         'node = "26.15.1"\nmise = "2026.12.11"\n"aqua:rhysd/actionlint" = "1.7.12"\n'
         'shfmt = "3.15.0"\ntombi = "1.12.1"\ngo = "1.27.5"\n'
     ),
@@ -469,7 +417,7 @@ class DevbaseCoreTests(unittest.TestCase):
         source = Path(tempfile.mkdtemp(prefix="source-", dir=self.base))
         (source / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, source / "scripts" / "devbase.py")
-        shutil.copyfile(REPO_ROOT / "scripts/devbase_hooks.py", source / "scripts/devbase_hooks.py")
+        shutil.copytree(REPO_ROOT / "templates/hooks", source / "templates/hooks")
         shutil.copytree(REPO_ROOT / "remote", source / "remote")
         for relative, content in TEMPLATES.items():
             path = source / relative
@@ -484,11 +432,13 @@ class DevbaseCoreTests(unittest.TestCase):
         self._git(source, "commit", "-m", "initial fixture")
         return source
 
-    def tasks(self, project: Path) -> str:
+    def selected_commands(self, project: Path) -> dict[str, str]:
         config = DEVBASE.load_config(project / ".devbase/config.toml")
         source = DEVBASE.resolve_source(project, config, None)
         checks = DEVBASE.load_profile_checks(source, None, config)
-        return "tasks:\n" + DEVBASE.render_profile_check_tasks(checks, "")
+        manifest = json.loads((project / DEVBASE.MANIFEST_REL).read_bytes())
+        self.assertEqual(manifest["check_keys"], [check.key for check in checks])
+        return {check.task_name: check.command for check in checks}
 
     def hooks(self, project: Path) -> str:
         config = DEVBASE.load_config(project / ".devbase/config.toml")
@@ -650,9 +600,9 @@ class DevbaseCoreTests(unittest.TestCase):
         ty_config = tomllib.loads((project / "ty.toml").read_text(encoding="utf-8"))
         self.assertEqual(ty_config["python-version"], "3.12")
         self.assertEqual(ty_config["exclude"], [".devbase"])
-        taskfile = self.tasks(project)
-        self.assertIn("\n  dev:check-python-ty:\n", taskfile)
-        self.assertNotIn("dev:check-python-mypy:", taskfile)
+        commands = self.selected_commands(project)
+        self.assertIn("dev:check-python-ty", commands)
+        self.assertNotIn("dev:check-python-mypy", commands)
 
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["profiles"], ["core", "docs", "python"])
@@ -663,11 +613,13 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertNotIn(".oxlintrc.json", manifest["files"])
         self.assertFalse((project / ".devbase/devbase.py").exists())
         hook_text = self.hooks(project)
-        self.assertIn("    - name: ryl-check", hook_text)
-        self.assertIn("    - name: ruff", hook_text)
+        self.assertIn("- id: ryl-check", hook_text)
+        self.assertIn("- id: ruff-check", hook_text)
         self.assertNotIn("shellcheck", hook_text)
-        self.assertIn("--exclude 'skills/**'", taskfile)
-        self.assertIn("mdformat --check --exclude 'skills/**' {staged_files}", hook_text)
+        self.assertEqual(
+            commands["dev:check-docs-mdformat"], "mdformat --check --exclude 'skills/**' ."
+        )
+        self.assertIn("exclude: '^skills/'", hook_text)
 
     def test_security_profile_is_opt_in_and_core_only_is_free_of_security(self) -> None:
         source = self.make_source()
@@ -680,8 +632,8 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(manifest["profiles"], ["core"])
         for component in ("security.secrets", "security.vulnerabilities"):
             self.assertNotIn(component, manifest["components"])
-        taskfile = self.tasks(core_project)
-        self.assertNotIn("dev:check-security-", taskfile)
+        commands = self.selected_commands(core_project)
+        self.assertFalse(any(name.startswith("dev:check-security-") for name in commands))
         mapping = self.check_mapping(source, ["core"])
         for key in ("security.secrets", "security.vulnerabilities"):
             self.assertNotIn(key, mapping)
@@ -697,9 +649,9 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(manifest["profiles"], ["core", "security"])
         self.assertIn("security.secrets", manifest["components"])
         self.assertIn("security.vulnerabilities", manifest["components"])
-        taskfile = self.tasks(security_project)
-        self.assertIn("\n  dev:check-security-secrets:\n", taskfile)
-        self.assertIn("\n  dev:check-security-vulnerabilities:\n", taskfile)
+        commands = self.selected_commands(security_project)
+        self.assertIn("dev:check-security-secrets", commands)
+        self.assertIn("dev:check-security-vulnerabilities", commands)
         mapping = self.check_mapping(source, ["core", "security"])
         self.assertEqual(mapping["security.secrets"], "dev:check-security-secrets")
         self.assertEqual(mapping["security.vulnerabilities"], "dev:check-security-vulnerabilities")
@@ -1119,15 +1071,11 @@ class DevbaseCoreTests(unittest.TestCase):
         project = self.make_project(config)
         sync = self.run_cli("sync", project=project, source=source)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        taskfile = self.tasks(project)
-        self.assertIn("\n  dev:check-core-license-policy:\n", taskfile)
-        self.assertIn(
-            json.dumps(
-                'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .'
-            ),
-            taskfile,
+        commands = self.selected_commands(project)
+        self.assertEqual(
+            commands["dev:check-core-license-policy"],
+            'python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .',
         )
-        self.assertNotIn("python3 .devbase/devbase.py licenses --project .", taskfile)
         hook_text = self.hooks(project)
         self.assertNotIn("license-policy", hook_text)
         checks = {
@@ -1228,9 +1176,9 @@ class DevbaseCoreTests(unittest.TestCase):
         )
         excluded = self.run_cli("sync", project=project, source=source)
         self.assertEqual(excluded.returncode, 0, self.combined(excluded))
-        taskfile = self.tasks(project)
+        commands = self.selected_commands(project)
         hook_text = self.hooks(project)
-        self.assertNotIn("dev:check-core-license-policy:", taskfile)
+        self.assertNotIn("dev:check-core-license-policy", commands)
         self.assertNotIn("license-policy", hook_text)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertNotIn("core.license-policy", manifest["components"])
@@ -1288,23 +1236,17 @@ class DevbaseCoreTests(unittest.TestCase):
         ):
             self.assertFalse((project / absent).exists(), absent)
 
-        taskfile = self.tasks(project)
-        self.assertIn("\n  dev:check-core-core-sanity:\n", taskfile)
-        self.assertIn("\n  dev:check-docs-ryl-check:\n", taskfile)
-        self.assertIn("\n  dev:check-docs-ryl-format:\n", taskfile)
-        for unselected in (
-            "dev:check-docs-tombi:",
-            "dev:check-docs-markdownlint:",
-            "dev:check-docs-mdformat:",
-            "dev:check-python-",
-            "dev:check-node-",
-        ):
-            self.assertNotIn(unselected, taskfile)
+        commands = self.selected_commands(project)
+        self.assertEqual(
+            [name for name in commands if not name.startswith("dev:check-core-")],
+            ["dev:check-docs-ryl-check", "dev:check-docs-ryl-format"],
+        )
+        self.assertIn("dev:check-core-core-sanity", commands)
 
         hook_text = self.hooks(project)
         self.assertNotIn("license-policy", hook_text)
-        self.assertIn("    - name: ryl-check", hook_text)
-        self.assertIn("    - name: ryl-format", hook_text)
+        self.assertIn("- id: ryl-check", hook_text)
+        self.assertIn("- id: ryl-format", hook_text)
         for unselected_hook in ("tombi", "markdownlint", "mdformat", "ruff", "oxlint"):
             self.assertNotIn(unselected_hook, hook_text)
 
@@ -1314,7 +1256,7 @@ class DevbaseCoreTests(unittest.TestCase):
             [
                 "core.sync",
                 "core.taskfile",
-                "core.lefthook",
+                "core.prek",
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
@@ -1417,15 +1359,10 @@ class DevbaseCoreTests(unittest.TestCase):
             self.assertTrue((project / present).is_file(), present)
         self.assertFalse((project / "tombi.toml").exists())
 
-        taskfile = self.tasks(project)
-        self.assertNotIn("dev:check-docs-tombi:", taskfile)
-        for selected_task in (
-            "dev:check-docs-ryl-check:",
-            "dev:check-docs-ryl-format:",
-            "dev:check-docs-markdownlint:",
-            "dev:check-docs-mdformat:",
-        ):
-            self.assertIn(selected_task, taskfile)
+        commands = self.selected_commands(project)
+        self.assertNotIn("dev:check-docs-tombi", commands)
+        for selected_task in ("ryl-check", "ryl-format", "markdownlint", "mdformat"):
+            self.assertIn(f"dev:check-docs-{selected_task}", commands)
 
         hook_text = self.hooks(project)
         self.assertNotIn("tombi-lint", hook_text)
@@ -1491,20 +1428,20 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertTrue((project / "ruff.toml").is_file())
         self.assertFalse((project / "ty.toml").exists())
 
-        taskfile = self.tasks(project)
-        self.assertIn("dev:check-python-ruff-check:", taskfile)
-        self.assertIn("dev:check-python-ruff-format:", taskfile)
-        self.assertNotIn("dev:check-python-ty:", taskfile)
+        commands = self.selected_commands(project)
+        self.assertIn("dev:check-python-ruff-check", commands)
+        self.assertIn("dev:check-python-ruff-format", commands)
+        self.assertNotIn("dev:check-python-ty", commands)
 
         hook_text = self.hooks(project)
-        self.assertIn("    - name: ruff", hook_text)
+        self.assertIn("- id: ruff-check", hook_text)
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(
             manifest["components"],
             [
                 "core.sync",
                 "core.taskfile",
-                "core.lefthook",
+                "core.prek",
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
@@ -1521,20 +1458,27 @@ class DevbaseCoreTests(unittest.TestCase):
         proc = self.run_cli("sync", project=project, source=source)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
 
-        lines: list[str] = []
-        for component in (
-            "docs.ryl",
-            "docs.tombi",
-            "docs.markdownlint",
-            "docs.mdformat",
-        ):
-            hook_text = TEMPLATES[f"templates/hooks/{component}.yml"]
-            for line in hook_text.splitlines():
-                lines.append("    " + line)
-        expected = "pre-commit:\n  jobs:\n" + "\n".join(lines) + "\n"
-        actual = self.hooks(project)
-        self.assertEqual(actual, expected)
-        self.assertNotIn("\n\n", actual)
+        path = project / DEVBASE.HOOK_CONFIG
+        actual = path.read_text()
+        self.assertEqual(actual, self.hooks(project))
+        self.assertEqual(
+            [line.strip()[6:] for line in actual.splitlines() if line.strip().startswith("- id: ")],
+            [
+                "secret-scan",
+                "whitespace",
+                "ryl-check",
+                "ryl-format",
+                "tombi-lint",
+                "tombi-format",
+                "markdownlint",
+                "mdformat",
+            ],
+        )
+        custom = actual + "# Project-owned hook configuration\n"
+        path.write_text(custom)
+        repeated = self.run_cli("sync", project=project, source=source)
+        self.assertEqual(repeated.returncode, 0, self.combined(repeated))
+        self.assertEqual(path.read_text(), custom)
 
     def test_checks_component_field_is_validated(self) -> None:
         source = self.make_source()
@@ -1572,7 +1516,7 @@ class DevbaseCoreTests(unittest.TestCase):
         expected_components = [
             "core.sync",
             "core.taskfile",
-            "core.lefthook",
+            "core.prek",
             "core.editorconfig",
             "core.license",
             "core.license-policy",
@@ -2034,7 +1978,7 @@ class DevbaseCoreTests(unittest.TestCase):
             [
                 "core.sync",
                 "core.taskfile",
-                "core.lefthook",
+                "core.prek",
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
@@ -2043,63 +1987,35 @@ class DevbaseCoreTests(unittest.TestCase):
         ok = self.run_cli("check", project=project, source=source)
         self.assertEqual(ok.returncode, 0, self.combined(ok))
 
-    def test_profile_check_tasks_render_python_and_rust_commands(self) -> None:
+    def test_sync_preserves_python_and_rust_check_order_and_commands(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python", "rust"]))
         proc = self.run_cli("sync", project=project, source=source)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = self.tasks(project)
-        for nested_task in (
-            "dev:check-core-core-sanity:",
-            "dev:check-python-ruff-check:",
-            "dev:check-python-ruff-format:",
-            "dev:check-python-ty:",
-            "dev:check-python-uv-lock:",
-            "dev:check-python-pytest:",
-            "dev:check-rust-rustfmt:",
-            "dev:check-rust-clippy:",
-            "dev:check-rust-nextest:",
-            "dev:check-rust-deny:",
-        ):
-            self.assertIn(f"\n  {nested_task}\n", taskfile)
-        for command in (
-            'desc: "Check Python formatting with ruff"',
-            '      - "ruff check ."',
-            '      - "ruff format --check ."',
-            '      - "ty check ."',
-            '      - "uv lock --check"',
-            '      - "uv run pytest"',
-            '      - "cargo clippy --all-targets --all-features -- -D warnings"',
-            '      - "cargo nextest run"',
-            '      - "cargo deny --offline check bans sources"',
-            '    dir: "{{.ROOT_DIR}}"',
-        ):
-            self.assertIn(command, taskfile)
-        self.assertNotIn("dev:check-docs-", taskfile)
-        self.assertNotIn("dev:check-node-", taskfile)
-        self.assertNotIn("dev:check-typescript-", taskfile)
-        self.assertNotIn("dev:check-go-", taskfile)
-        self.assertNotIn("mypy", taskfile)
-        self.assertNotIn("@@PROFILE_CHECK_TASKS@@", taskfile)
-        self.assertLess(
-            taskfile.index("dev:check-python-ruff-check:"), taskfile.index("dev:check-python-ty:")
+        commands = self.selected_commands(project)
+        self.assertEqual(
+            [
+                (name, command)
+                for name, command in commands.items()
+                if not name.startswith("dev:check-core-")
+            ],
+            [
+                ("dev:check-python-ruff-check", "ruff check ."),
+                ("dev:check-python-ruff-format", "ruff format --check ."),
+                ("dev:check-python-ty", "ty check ."),
+                ("dev:check-python-uv-lock", "uv lock --check"),
+                ("dev:check-python-pytest", "uv run pytest"),
+                ("dev:check-rust-rustfmt", "cargo fmt --all -- --check"),
+                (
+                    "dev:check-rust-clippy",
+                    "cargo clippy --all-targets --all-features -- -D warnings",
+                ),
+                ("dev:check-rust-nextest", "cargo nextest run"),
+                ("dev:check-rust-deny", "cargo deny --offline check bans sources"),
+            ],
         )
-        self.assertLess(
-            taskfile.index("dev:check-python-ty:"), taskfile.index("dev:check-python-uv-lock:")
-        )
-        self.assertLess(
-            taskfile.index("dev:check-python-uv-lock:"),
-            taskfile.index("dev:check-python-pytest:"),
-        )
-        self.assertLess(
-            taskfile.index("dev:check-rust-rustfmt:"), taskfile.index("dev:check-rust-clippy:")
-        )
-        self.assertLess(
-            taskfile.index("dev:check-rust-clippy:"), taskfile.index("dev:check-rust-nextest:")
-        )
-        self.assertLess(
-            taskfile.index("dev:check-rust-nextest:"), taskfile.index("dev:check-rust-deny:")
-        )
+        self.assertIn("dev:check-core-core-sanity", commands)
+        self.assertFalse((project / ".devbase/taskfile.yml").exists())
 
     def test_node_components_are_oxlint_and_oxfmt(self) -> None:
         source = self.make_source()
@@ -2109,10 +2025,10 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertTrue((project / ".oxlintrc.json").is_file())
         self.assertTrue((project / ".oxfmtrc.json").is_file())
 
-        taskfile = self.tasks(project)
-        self.assertEqual(taskfile.count("dev:check-node-"), 2)
-        self.assertIn("dev:check-node-oxlint:", taskfile)
-        self.assertIn("dev:check-node-oxfmt:", taskfile)
+        commands = self.selected_commands(project)
+        self.assertEqual(sum(name.startswith("dev:check-node-") for name in commands), 2)
+        self.assertIn("dev:check-node-oxlint", commands)
+        self.assertIn("dev:check-node-oxfmt", commands)
         mapping = self.check_mapping(source, ["core", "node"])
         self.assertEqual(
             [key for key in mapping if key.startswith("node.")],
@@ -2148,9 +2064,9 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(excluded.returncode, 0, self.combined(excluded))
         self.assertTrue((project / ".oxlintrc.json").is_file())
         self.assertFalse((project / ".oxfmtrc.json").exists())
-        taskfile = self.tasks(project)
-        self.assertIn("dev:check-node-oxlint:", taskfile)
-        self.assertNotIn("dev:check-node-oxfmt:", taskfile)
+        commands = self.selected_commands(project)
+        self.assertIn("dev:check-node-oxlint", commands)
+        self.assertNotIn("dev:check-node-oxfmt", commands)
         manifest = json.loads((project / ".devbase/manifest.json").read_text(encoding="utf-8"))
         self.assertNotIn("node.oxfmt", manifest["components"])
         self.assertIn("node.oxlint", manifest["components"])
@@ -2173,38 +2089,24 @@ class DevbaseCoreTests(unittest.TestCase):
             "deny.toml",
         ):
             self.assertTrue((project / present).is_file(), present)
-        taskfile = self.tasks(project)
-        for task_name in (
-            "dev:check-python-uv-lock:",
-            "dev:check-python-pytest:",
-            "dev:check-rust-nextest:",
-            "dev:check-rust-deny:",
-            "dev:check-typescript-oxlint:",
-            "dev:check-typescript-oxfmt-format:",
-            "dev:check-typescript-tsc:",
-            "dev:check-typescript-vitest:",
-            "dev:check-go-gofmt:",
-            "dev:check-go-vet:",
-            "dev:check-go-staticcheck:",
-            "dev:check-go-govulncheck:",
-            "dev:check-core-license-policy:",
-        ):
-            self.assertIn(f"\n  {task_name}\n", taskfile)
-        for command in (
-            '      - "uv lock --check"',
-            '      - "uv run pytest"',
-            '      - "cargo nextest run"',
-            '      - "cargo deny --offline check bans sources"',
-            '      - "oxlint ."',
-            '      - "oxfmt --check ."',
-            '      - "tsc --noEmit"',
-            '      - "vitest run"',
-            '      - "files=$(gofmt -l .) && test -z \\"$files\\""',
-            '      - "go vet ./..."',
-            '      - "staticcheck ./..."',
-            '      - "govulncheck ./..."',
-        ):
-            self.assertIn(command, taskfile)
+        commands = self.selected_commands(project)
+        expected = {
+            "python-uv-lock": "uv lock --check",
+            "python-pytest": "uv run pytest",
+            "rust-nextest": "cargo nextest run",
+            "rust-deny": "cargo deny --offline check bans sources",
+            "typescript-oxlint": "oxlint .",
+            "typescript-oxfmt-format": "oxfmt --check .",
+            "typescript-tsc": "tsc --noEmit",
+            "typescript-vitest": "vitest run",
+            "go-gofmt": 'files=$(gofmt -l .) && test -z "$files"',
+            "go-vet": "go vet ./...",
+            "go-staticcheck": "staticcheck ./...",
+            "go-govulncheck": "govulncheck ./...",
+        }
+        for suffix, command in expected.items():
+            self.assertEqual(commands[f"dev:check-{suffix}"], command)
+        self.assertIn("dev:check-core-license-policy", commands)
 
         hook_text = self.hooks(project)
         for hook_name in ("uv-lock", "rustfmt", "gofmt"):
@@ -2322,10 +2224,10 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertTrue((rust_only / "deny.toml").is_file())
         self.assertFalse((rust_only / "rustfmt.toml").exists())
-        taskfile = self.tasks(rust_only)
-        self.assertIn("dev:check-rust-deny:", taskfile)
-        self.assertNotIn("dev:check-rust-nextest:", taskfile)
-        self.assertNotIn("dev:check-rust-rustfmt:", taskfile)
+        commands = self.selected_commands(rust_only)
+        self.assertIn("dev:check-rust-deny", commands)
+        self.assertNotIn("dev:check-rust-nextest", commands)
+        self.assertNotIn("dev:check-rust-rustfmt", commands)
 
         tsc_only = self.make_project(
             self.make_config(source, profiles=["core"], components=["typescript.tsc"]),
@@ -2335,22 +2237,22 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertFalse((tsc_only / ".oxlintrc.json").exists())
         self.assertFalse((tsc_only / ".oxfmtrc.json").exists())
-        taskfile = self.tasks(tsc_only)
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
-        self.assertNotIn("dev:check-typescript-vitest:", taskfile)
+        commands = self.selected_commands(tsc_only)
+        self.assertIn("dev:check-typescript-tsc", commands)
+        self.assertNotIn("dev:check-typescript-vitest", commands)
         hook_text = self.hooks(tsc_only)
         self.assertNotIn("name: oxlint", hook_text)
 
         exclusions = (
-            ("python", "python.pytest", "dev:check-python-pytest:", "dev:check-python-uv-lock:"),
-            ("rust", "rust.deny", "dev:check-rust-deny:", "dev:check-rust-nextest:"),
+            ("python", "python.pytest", "dev:check-python-pytest", "dev:check-python-uv-lock"),
+            ("rust", "rust.deny", "dev:check-rust-deny", "dev:check-rust-nextest"),
             (
                 "typescript",
                 "typescript.vitest",
-                "dev:check-typescript-vitest:",
-                "dev:check-typescript-tsc:",
+                "dev:check-typescript-vitest",
+                "dev:check-typescript-tsc",
             ),
-            ("go", "go.govulncheck", "dev:check-go-govulncheck:", "dev:check-go-gofmt:"),
+            ("go", "go.govulncheck", "dev:check-go-govulncheck", "dev:check-go-gofmt"),
         )
         for profile, excluded_component, absent_task, present_task in exclusions:
             with self.subTest(profile=profile, excluded=excluded_component):
@@ -2364,9 +2266,9 @@ class DevbaseCoreTests(unittest.TestCase):
                 )
                 proc = self.run_cli("sync", project=project, source=source)
                 self.assertEqual(proc.returncode, 0, self.combined(proc))
-                taskfile = self.tasks(project)
-                self.assertNotIn(absent_task, taskfile)
-                self.assertIn(present_task, taskfile)
+                commands = self.selected_commands(project)
+                self.assertNotIn(absent_task, commands)
+                self.assertIn(present_task, commands)
                 manifest = json.loads(
                     (project / ".devbase/manifest.json").read_text(encoding="utf-8")
                 )
@@ -2476,10 +2378,10 @@ class DevbaseCoreTests(unittest.TestCase):
         oxfmt = json.loads((keep_typescript / ".oxfmtrc.json").read_text(encoding="utf-8"))
         self.assertIs(oxlint["typescript"], True)
         self.assertIs(oxfmt["typescript"], True)
-        taskfile = self.tasks(keep_typescript)
-        self.assertIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertIn("dev:check-typescript-oxfmt-format:", taskfile)
-        self.assertNotIn("dev:check-node-", taskfile)
+        commands = self.selected_commands(keep_typescript)
+        self.assertIn("dev:check-typescript-oxlint", commands)
+        self.assertIn("dev:check-typescript-oxfmt-format", commands)
+        self.assertFalse(any(name.startswith("dev:check-node-") for name in commands))
         manifest = json.loads(
             (keep_typescript / ".devbase/manifest.json").read_text(encoding="utf-8")
         )
@@ -2514,10 +2416,10 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertIn("node.oxlint", manifest["components"])
         self.assertIn("typescript.tsc", manifest["components"])
         self.assertIn("typescript.vitest", manifest["components"])
-        taskfile = self.tasks(keep_node)
-        self.assertIn("dev:check-node-oxlint:", taskfile)
-        self.assertIn("dev:check-typescript-tsc:", taskfile)
-        self.assertNotIn("dev:check-typescript-oxlint:", taskfile)
+        commands = self.selected_commands(keep_node)
+        self.assertIn("dev:check-node-oxlint", commands)
+        self.assertIn("dev:check-typescript-tsc", commands)
+        self.assertNotIn("dev:check-typescript-oxlint", commands)
 
         component_exclusion = self.make_project(
             self.make_config(
@@ -2532,9 +2434,9 @@ class DevbaseCoreTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         oxlint = json.loads((component_exclusion / ".oxlintrc.json").read_text(encoding="utf-8"))
         self.assertIs(oxlint["typescript"], True)
-        taskfile = self.tasks(component_exclusion)
-        self.assertIn("dev:check-typescript-oxlint:", taskfile)
-        self.assertNotIn("dev:check-node-oxlint:", taskfile)
+        commands = self.selected_commands(component_exclusion)
+        self.assertIn("dev:check-typescript-oxlint", commands)
+        self.assertNotIn("dev:check-node-oxlint", commands)
 
     def test_missing_or_invalid_profile_checks_file_fails_clearly(self) -> None:
         source = self.make_source()
@@ -2966,14 +2868,16 @@ class DevbaseCoreTests(unittest.TestCase):
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core", "python"]))
         self.assertEqual(self.run_cli("sync", project=project, source=source).returncode, 0)
-        mise_text = '[tools]\ntask = "3.50.0"\nruff = "0.17.8"\nlefthook = "2.3.3"\nextra = "1.0"\n'
+        mise_text = (
+            '[tools]\ntask = "3.50.0"\nruff = "0.17.8"\n"aqua:j178/prek" = "0.6.2"\nextra = "1.0"\n'
+        )
         (project / "mise.toml").write_text(mise_text, encoding="utf-8")
 
         proc = self.run_cli("check", project=project, source=source)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
         self.assertIn("TOOL_DRIFT task: project 3.50.0 canonical 3.55.0", proc.stdout)
         self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT lefthook", proc.stdout)
+        self.assertNotIn("TOOL_DRIFT aqua:j178/prek", proc.stdout)
         self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
 
     def test_tool_version_drift_accepts_exact_table_pins_without_rewriting_mise(self) -> None:
@@ -2984,7 +2888,7 @@ class DevbaseCoreTests(unittest.TestCase):
             "[tools]\n"
             'task = { version = "3.50.0", postinstall = "echo fixture" }\n'
             'ruff = { version = "0.17.8" }\n'
-            'lefthook = { version = "2.3.3" }\n'
+            '"aqua:j178/prek" = { version = "0.6.2" }\n'
             'mise = { version = "2026.12.11" }\n'
             '"aqua:rhysd/actionlint" = { version = "1.7.11" }\n'
             'extra = { version = "1.0" }\n'
@@ -2999,7 +2903,7 @@ class DevbaseCoreTests(unittest.TestCase):
             proc.stdout,
         )
         self.assertNotIn("TOOL_DRIFT ruff", proc.stdout)
-        self.assertNotIn("TOOL_DRIFT lefthook", proc.stdout)
+        self.assertNotIn("TOOL_DRIFT aqua:j178/prek", proc.stdout)
         self.assertNotIn("TOOL_DRIFT mise", proc.stdout)
         self.assertNotIn("TOOL_AMBIGUOUS", proc.stdout)
         self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
@@ -3013,7 +2917,7 @@ class DevbaseCoreTests(unittest.TestCase):
             'task = { version = ">=3.50.0 <4" }\n'
             'node = "latest"\n'
             'ruff = ["0.17.8", "secret-ruff-value"]\n'
-            'lefthook = { postinstall = "secret-hook-value" }\n'
+            '"aqua:j178/prek" = { postinstall = "secret-hook-value" }\n'
             'mise = "2026.12"\n'
             '"aqua:rhysd/actionlint" = { version = "latest" }\n'
             'shfmt = ""\n'
@@ -3028,7 +2932,7 @@ class DevbaseCoreTests(unittest.TestCase):
             "task",
             "node",
             "ruff",
-            "lefthook",
+            "aqua:j178/prek",
             "mise",
             "aqua:rhysd/actionlint",
             "shfmt",
@@ -3055,9 +2959,12 @@ class DevbaseCoreTests(unittest.TestCase):
             self.assertNotIn(value, proc.stdout)
         self.assertEqual((project / "mise.toml").read_text(encoding="utf-8"), mise_text)
 
-    def test_taskfile_braces_preserved_and_sync_check_are_offline(self) -> None:
+    def test_sync_and_check_leave_project_taskfile_untouched_offline(self) -> None:
         source = self.make_source()
         project = self.make_project(self.make_config(source, profiles=["core"]))
+        taskfile = project / "taskfile.yml"
+        body = "version: '3'\ntasks:\n  own:\n    cmds: ['echo {{.ROOT_DIR}}']\n"
+        taskfile.write_text(body)
         offline_env = {
             "http_proxy": "http://127.0.0.1:9",
             "https_proxy": "http://127.0.0.1:9",
@@ -3068,11 +2975,11 @@ class DevbaseCoreTests(unittest.TestCase):
         }
         proc = self.run_cli("sync", project=project, source=source, env=offline_env)
         self.assertEqual(proc.returncode, 0, self.combined(proc))
-        taskfile = self.tasks(project)
-        self.assertIn("{{.ROOT_DIR}}", taskfile)
+        self.assertEqual(taskfile.read_text(), body)
         self.assertNotIn(".devbase/taskfile.yml", proc.stdout)
         check = self.run_cli("check", project=project, source=source, env=offline_env)
         self.assertEqual(check.returncode, 0, self.combined(check))
+        self.assertEqual(taskfile.read_text(), body)
 
     def test_unknown_placeholder_is_rejected_before_writes(self) -> None:
         source = self.make_source()

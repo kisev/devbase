@@ -7,7 +7,7 @@ description: Guide for adopting, syncing, checking, and extending DevBase projec
 
 DevBase is a thin shared development baseline for consuming repositories. It provides a centralized component catalog,
 configuration templates, deterministic hooks, an offline standard-library sync/check engine, a task and gate
-contract, and OpenSpec planning rules. Consumers attach it through remote GitHub Taskfile and lefthook includes and
+contract, and OpenSpec planning rules. Consumers attach it through the remote GitHub Taskfile include and
 run `task dev:setup`; no local DevBase checkout, symlink or `source` path is required. It is not an orchestrator and
 does not replace Paperclip or gitlaw.
 
@@ -35,12 +35,10 @@ exist, and never create artifacts that belong to another reviewed change.
 1. Read `AGENTS.md`, `openspec/config.yaml` and the active change artifacts before editing. Every behavior change in
    DevBase goes through `openspec/changes/<name>/` with delta specs, design for shared behavior, tasks and passing
    `openspec validate --all`.
-2. Inspect `.devbase/config.toml`, `.devbase/manifest.json`, `.devbase/gates.toml`, the root `taskfile.yml` and
-   `lefthook.yml`, and the current catalog in `scripts/devbase.py`. Consumers use remote GitHub includes: root
-   `taskfile.yml` includes `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`,
-   root `lefthook.yml` uses `remotes` on `https://github.com/kisev/devbase.git` with `ref: main` and
-   `configs: [remote/lefthook.yml]`. Keep `no_auto_install: true` and the `devbase-guard` job running
-   `task --offline dev:hook-check`. See the [foundation reference](references/foundation.md) for both entrypoints.
+2. Inspect `.devbase/config.toml`, `.devbase/manifest.json`, `.devbase/gates.toml`, `taskfile.yml`,
+   `.pre-commit-config.yaml` and the current catalog in `scripts/devbase.py`. The project includes
+   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`.
+   See the [foundation reference](references/foundation.md) for Task and prek.
    Remote adoption omits `source` (self-hosted DevBase uses `source = "."`).
    Components are first-class units and profiles are presets over
    the centralized catalog: core always applies, `profiles` is additive, `components` attaches individual components,
@@ -50,13 +48,9 @@ exist, and never create artifacts that belong to another reviewed change.
    acceptance tests, serialization points and verification; tasks are vertical independently mergeable slices with
    disjoint parallel write sets and one owner or sequencing for shared and generated files. A small local fix may use
    the minimal record.
-4. With explicit operator permission, run `task dev:setup` to initialize a new project or restore the exact
-   manifest commit on a clone. Only setup installs the Git preflight (`task --offline dev:hook`).
-   Only `task dev:sync` follows updates. For a legacy project, replace both entrypoints, review the dry run,
-   sync explicitly and then run setup. Stop on conflicting hooks or shared checkouts and preserve local work.
-   Verify executable `pre-commit` and configured `commit-msg` and `pre-push` with `task --offline dev:hook-check`.
-   Follow `docs/en/how-to/update-base.md` in DevBase for stock wrappers.
-   Require explicit owner approval and a stopped-Git maintenance window before migration in a shared Git directory.
+4. Review existing hooks and obtain explicit operator permission before running `task dev:setup` on a prepared
+   project to initialize it or restore the exact manifest commit on a clone. Only setup runs `prek install`.
+   Only `task dev:sync` follows updates. Follow the upgrade procedure below for existing installations.
    Use `task --offline dev:check` to detect drift, stale content or outdated provenance without writes.
 5. Keep gates intact. `fast`, `pre-push` and `full` are tiers with `full` as the mandatory merge gate. Every required
    check declared by a selected component in `stacks/<profile>/checks.toml` is available as
@@ -81,19 +75,16 @@ including setup previews. Never update a consumer from the DevBase checkout.
 
 1. **Record the baseline.** Capture project HEAD and local changes, tool versions, selected components,
    gates and project-only jobs. Compare the manifest's `base_source.url` and full `base_source.commit`
-   to the trusted upstream and the intended revision. Resolve moving refs independently. Review both
-   executable includes at that revision, their matching refs and checksums before Task loads them.
-   Record the old and target commits separately. Stop on unreviewed bytes or a moving target.
+   to the trusted upstream and intended revision. Resolve moving refs independently. Review the Task
+   include and checksum before loading it. Record the old and target commits separately.
 2. **Check shared state.** Inspect `git worktree list --porcelain`, `git rev-parse --git-common-dir`,
-   `git rev-parse --git-path hooks`, local overrides and existing Lefthook checkouts. Compare
-   `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml` and `.devbase/manifest.json` byte for byte
-   across linked trees. Stop on missing, linked or differing inputs, unknown hooks or old checkouts.
-   Require regular files with `st_nlink == 1` on both sides. Check for symlink parents too.
+   `git rev-parse --git-path hooks`, `core.hooksPath` and local overrides. Identify active hooks,
+   event ownership and affected worktrees. Save prior configuration and scripts with their modes.
+   Stop on unresolved ownership. Check for links and writable ignored paths before transferring inputs.
    Preserve conflicts for owner review. Use an independent clone with no shared Git directory.
    Freeze WIP. Transfer reviewed staged and unstaged changes separately, including deletions,
    then copy approved untracked additions privately. Exclude secrets, ignored data and external links.
-   Compare the complete wrapper to the pinned Linux template rendered without extra roots in scratch
-   space. Project roots add binary lookups. Never install over live hooks to identify a variant.
+   Identify old scripts by inspection. Never install over live hooks to identify a variant.
    Follow the [rehearsal guide](https://github.com/kisev/devbase/blob/main/docs/en/how-to/update-base.md).
    Pin one literal YAML anchor digest in root `vars.DEVBASE_TASKFILE_SHA256` and reuse it as
    `checksum: *alias`; pass the reviewed full `--target-commit` to dry-run, apply and fresh setup for
@@ -103,30 +94,22 @@ including setup previews. Never update a consumer from the DevBase checkout.
 3. **Review and sync.** Serialize Task calls. Compare `task dev:sync -- --dry-run` with the intended
    component changes. Preserve project jobs and local edits. After approval run `task dev:sync`,
    inspect the diff, manifest commit, fingerprints and runtime digest, then repeat the actual sync.
-   Require exit 0 and `No changes`. A dry run alone is insufficient. Recheck every sibling before setup.
-   A fresh clone restoring the recorded revision
-   uses `task dev:setup` alone. Setup does not select an update.
-4. **Install safely.** Only on compatible trees, run `DEVBASE_HOOK_MIGRATION=preview task dev:setup`
-   in each. Preview can populate caches. For reviewed stock migration, stop all Git operations in every
-   affected worktree, obtain all owners' approval and confirm that maintenance window before
-   `DEVBASE_HOOK_MIGRATION=approve DEVBASE_HOOK_MAINTENANCE=all-git-stopped task dev:setup` once. Migration
-   requires an exact pinned Lefthook 2.3.3 stock wrapper with the independently verified binary path, owner-owned
-   hooks and executable files without group/other write, and a tested Linux x86-64 ext4-family or tmpfs hooks
-   directory. It verifies backups and switches one path atomically at a time without promising a whole-set transition.
-   Retain every backup. After interruption, owners verify that no installer or Git operation is active and remove the
-   empty `.git/devbase-setup.lock` explicitly before repeating; a started failure retains that lock while preflight
-   refusal before backup leaves no new lock. Otherwise use
-   ordinary `task dev:setup` for missing or current wrappers without the maintenance confirmation. Verify each
-   tree with `task --offline dev:hook-check`, `task --offline dev:check` and `task --offline dev:gates`.
-5. **Reproduce targeted regressions.** Compare old and new results on identical inputs. In disposable
-   clones test both partial staging directions, alternate indexes, project jobs, hook arguments, stdin
-   and a failing push job with aligned HEAD. Check selected schema exclusions, per-lock license evidence
+   Require exit 0 and `No changes`. Reconcile selected local jobs manually in `.pre-commit-config.yaml`.
+   A dry run alone is insufficient.
+4. **Install safely.** Get all owners' approval. For confirmed stock Lefthook use `lefthook uninstall`.
+   Owners must explicitly retire identified legacy DevBase wrappers or custom hooks. Leave unrelated hooks
+   intact. Never force installation. Installing over a prior script may move and chain it, duplicating jobs.
+   On a prepared checkout run `prek validate-config .pre-commit-config.yaml`, then `task dev:setup`,
+   `task --offline dev:check` and `task --offline dev:gates`. For rollback restore the prior reviewed files,
+   pins and matching installation together.
+5. **Reproduce targeted regressions.** Verify through Git that each migrated check runs once. In disposable
+   clones test both partial staging directions, project jobs, rejected messages and a failing push job
+   with an empty commit where configured. Check selected schema exclusions, per-lock license evidence
    and CI revision binding where applicable. Keep project coverage until parity is proven. Distinguish
    upstream defects from advisory findings, missing evidence and independent project blockers.
    Review [staged inputs](https://github.com/kisev/devbase/blob/main/docs/en/reference/stacks.md).
-   Only split destinations are replaced. Ignored links can be writable. Keep `TMPDIR` and logs
-   outside the checkout. Explicit `stage_fixed` uses native Lefthook handling. A staged deletion
-   needs no working copy, but another job may still require that path.
+   Ignored links can be writable. Keep logs outside the checkout. Use separate worktrees for concurrent
+   edits because prek can temporarily hide unstaged changes.
 6. **Promote only after independent verification.** Collect and reconcile all regression owners'
    results. Keep the live manifest and CI pins frozen on pending, failed or interrupted runs.
    With authorization, repeat the reviewed update on compatible trees and verify CI binding.
@@ -142,8 +125,7 @@ including setup previews. Never update a consumer from the DevBase checkout.
 - With `docs.tombi`, use `overrides.tombi_uv` only for explicitly selected project-relative
   `pyproject.toml` files. Review lint exclusions and conflicting schema or Tombi directives.
   Keep both ordinary checks. The extra offline batch validates `tool.uv` against the pinned uv
-  schema on working files in tree checks and active-index bytes in staged jobs.
-  Restore missing staged destinations or stage their deletion. Other schemas still use ordinary lint.
+  schema on working files in `fast` and `full` only. Staged Tombi runs native lint and format only.
 - Review changed `remote/taskfile.yml` bytes before updating any pinned checksum. Serialize Task 3.55.0 calls
   sharing an include cache. Project hooks must isolate Git bindings before Task loads includes and
   preserve the original staged index for shared checks.
@@ -151,12 +133,12 @@ including setup previews. Never update a consumer from the DevBase checkout.
   Use ordinary Task for setup and offline hooks. See the adoption guide before copying the optional launcher.
 - Setup seeds missing `.devbase/gates.toml` from selected checks. Preserve existing mappings and project tasks.
   Task aliases provide `fast`, `pre-push` and `full` unless the project defines them. Use `dev:full` to run the
-  mapped tier directly. Change `main` in both includes for tags. For a SHA use the raw GitHub URL for
-  `remote/taskfile.yml` at that commit and set the same full SHA in Lefthook `remotes`.
+  mapped tier directly. Change `main` in the Task include for tags. For a SHA use the raw GitHub URL for
+  `remote/taskfile.yml` at that commit and review its checksum.
 
-- **Remote adoption:** add the remote Taskfile include and lefthook `remotes` config, then run `task dev:setup`; no
+- **Remote adoption:** add the remote Taskfile include and run `task dev:setup` on a prepared checkout. No
   local DevBase checkout, symlink or `source` path is required. The default ref is `main`, release tags become normal
-  after a release, and a full commit SHA is optional. Task and lefthook caches are tool-managed and never committed.
+  after a release, and a full commit SHA is optional. Keep Task caches outside Git.
 - **Config and selection:** `.devbase/config.toml` supports `profiles`, `components`, `exclude_components`,
   optional `source`, `extensions`, `[license] copyright_holder`/`copyright_year`,
   optional `[license.inventory]` required_locks and `[overrides]`. Remote adoption omits `source`. Local self-hosted
@@ -186,19 +168,13 @@ including setup previews. Never update a consumer from the DevBase checkout.
   Non-permissive tools are rejected. `dev:check` reports non-fatal `TOOL_DRIFT` for mismatched exact string/table pins
   with three ASCII numeric components and `TOOL_AMBIGUOUS` for non-comparable forms without echoing the value or
   rewriting `mise.toml`.
-- **Hooks and safety:** remote lefthook jobs are deterministic, file-scoped, check selected components and skip
-  unselected tools; they run offline against local config with lefthook's tool-managed remote config cache and no
-  generative LLM/OCR review runs in `pre-commit` or `pre-push`. Native cache keys double every `-` in the devbase ref
-  (`test-ref` becomes `devbase-test--ref`); `main`, `0.2.0` and full SHAs keep their paths, unsupported refs fail
-  before shared writes and stale single-hyphen paths stay untouched. No secrets belong in files, fixtures, examples,
-  logs or commits; secrets stay only in environment variables. Tests and fixtures run offline without secrets.
+- **Hooks and safety:** selected local prek jobs are deterministic, file-scoped and offline. Keep generative
+  LLM/OCR review out of `pre-commit` and `pre-push`. No secrets belong in files, fixtures, examples, logs or commits.
+  Keep secrets only in environment variables. Tests and fixtures run offline without secrets.
 
-Pre-Task diagnostics use a reviewed copy of standalone `scripts/diagnose.py` (`python3 -I -B`) to read known 0.2.0
-project files and emit one JSON v1 document before Task or runtime. It is not auto-installed or run by DevBase tasks, and
-running from a checkout executes that checkout's bytes, so review the script first. Its bounded static report separates
-facts from `unknown` and does not prove full hook compatibility, repair files or provide OS isolation. See the
-[diagnose guide](../../docs/en/how-to/diagnose.md) and
-[diagnostics reference](../../docs/en/reference/diagnostics.md).
+If Task cannot load the project, inspect the root `taskfile.yml`, its YAML, include URL and checksum,
+and check tool availability before running project code. Restore missing or malformed inputs from a reviewed
+revision. Only in a trusted, prepared checkout run `task --offline dev:check` and inspect native hook errors.
 
 ## Optional packs summary
 
@@ -282,7 +258,7 @@ operator-approved workflow action, not an automatic agent action.
 - Do not weaken, drop or bypass gates, required checks or the mandatory `full` merge gate, and do not add hook-time
   base fetches or generative LLM/OCR review to hooks or offline tests; hooks stay offline against local config and
   tests stay network-free.
-- Do not modify `AGENTS.md`, docs, root `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml`
+- Do not modify `AGENTS.md`, docs, root `taskfile.yml`, an existing `.pre-commit-config.yaml`, `.devbase/config.toml`, `.devbase/gates.toml`
   or `mise.toml` through sync; they remain project-owned.
 - Do not present planned or optional-pack files as existing; inspect the repository and follow the owning OpenSpec
   change instead.

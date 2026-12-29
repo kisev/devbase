@@ -3,7 +3,7 @@
 **Language:** English | [Русский](../../ru/how-to/dogfood-devbase.md)
 
 DevBase consumes its own component model through `.devbase/config.toml` and syncs itself from its local checkout.
-Consumers instead use the remote Taskfile and lefthook includes with `task dev:setup` and no local DevBase checkout.
+Consumers instead use the remote Taskfile include with `task dev:setup` and no local DevBase checkout.
 
 Source templates and executable checks live only under:
 
@@ -119,7 +119,7 @@ Remote consumers use:
 
 - the remote Taskfile include
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- the remote lefthook `remotes` config (`configs: [remote/lefthook.yml]`);
+- project-owned `.pre-commit-config.yaml` for prek;
 - `task dev:setup`.
 
 Consumers need no local DevBase checkout.

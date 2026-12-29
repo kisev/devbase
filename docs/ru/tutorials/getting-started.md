@@ -12,7 +12,7 @@ DevBase, символическая ссылка или путь `source` не �
 
 - Сетевой доступ к GitHub, когда удалённые задачи загружают выбранный ref DevBase (по умолчанию `main`), и `git`.
 - Python 3.12+ (только стандартная библиотека).
-- `task` для контракта Taskfile и `lefthook` для локальных git-хуков.
+- `task` для контракта Taskfile и `prek` для локальных git-хуков.
 - Установленный набор инструментов из явных версий mise в `mise.toml`. См.
   [Установку инструментов](../how-to/install-toolchain.md) и [Справочник по инструментам](../reference/toolchain.md).
 - Инициализированный OpenSpec-проект для фиксации подключения и отклонений. См.
@@ -119,7 +119,7 @@ Sync никогда не перезаписывает неуправляемую
 required = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -134,7 +134,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -149,7 +149,7 @@ fast = [
 pre-push = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -165,7 +165,7 @@ pre-push = [
 full = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -180,7 +180,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "docs.ryl-check" = "dev:check-docs-ryl-check"
 "docs.ryl-format" = "dev:check-docs-ryl-format"
@@ -226,34 +226,25 @@ tasks:
     cmds:
       - task --offline dev:check
 
-  lefthook-validate:
-    desc: Validate lefthook configuration
+  prek-validate:
+    desc: Validate prek configuration
     cmds:
-      - lefthook validate
+      - prek validate-config .pre-commit-config.yaml
 ```
 
 Проект и подключаемый Taskfile содержат исполняемый код. Проверьте их перед подтверждением доверия или
 сменой контрольной суммы. Task загружает файл до проверки движка. Запускайте Task 3.55.0 с общим кешем
 последовательно. Не добавляйте кеши в Git.
 
-## 4. Настройте Lefthook
+## 4. Подготовьте хуки Git
 
-Добавьте в `lefthook.yml` следующие настройки, сохранив задания проекта:
+До установки [проверьте имеющиеся хуки](../how-to/update-base.md). При установке поверх другого менеджера
+скрипты могут запускаться по цепочке, а задания выполняться дважды. Согласуйте переход с владельцами
+и сохраните проверки проекта.
 
-```yaml
-no_auto_install: true
-remotes:
-  - git_url: https://github.com/kisev/devbase.git
-    ref: main
-    configs: [remote/lefthook.yml]
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
-```
-
-Для тега релиза замените `main` в обоих примерах. Для привязки к коммиту укажите полный SHA в `ref`
-и в адресе Task по умолчанию: `https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`.
+Если в корне нет `.pre-commit-config.yaml`, sync создаст его с выбранными локальными заданиями.
+Файл принадлежит проекту. Для тега релиза замените `main` в подключении Task. Для полного SHA используйте
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` и проверенную контрольную сумму.
 
 ## 5. Установите и проверьте
 
@@ -270,10 +261,9 @@ task --offline fast
 синхронизирует управляемые файлы. В `.devbase/` остаются только `.devbase/config.toml`, `.devbase/gates.toml`
 и `.devbase/manifest.json`. Движок, проверки и пакеты хранятся во внешнем приватном кеше.
 Перед запуском DevBase сверяет его содержимое с `runtime_sha256`.
-Setup устанавливает хук Git pre-commit, который вызывает `task --offline dev:hook` даже для пустого коммита.
-До запуска заданий проекта хук проверяет движок и файл запуска Lefthook. Тот вызывает
-`task --offline dev:staged` с исходным индексом Git. При прямом запуске Lefthook защита действует
-для подготовленных файлов и не гарантирует проверку пустого коммита.
+Только `task dev:setup` вызывает `prek install`. Проверьте и добавьте в Git `.pre-commit-config.yaml` вместе с задачами
+проекта. Выполните `prek validate-config .pre-commit-config.yaml`. Git запускает проверки подходящих файлов из
+индекса офлайн. При изменении выбранных компонентов или заданий базы обновляйте локальные записи вручную.
 
 После клонирования или потери кеша `task dev:setup` восстанавливает записанный коммит без правок отслеживаемых
 файлов. Перед `task dev:sync` просмотрите план через `task dev:sync -- --dry-run`. Sync обновляет файлы
@@ -317,8 +307,8 @@ task --offline dev:check-core-license-policy
 `.github/workflows/ci.yml` владеет триггерами и никогда не записывается sync.
 
 Удалённые задачи настройки получают выбранный ref явно. Команды движка работают с переданной копией и сами не
-загружают `base_source`. Хуки работают офлайн с локальной конфигурацией и управляемым инструментом кэшем удалённой
-конфигурации lefthook. См. [Настройку CI](../how-to/configure-ci.md) и [Справочник CI](../reference/ci.md).
+загружают `base_source`. Хуки работают офлайн с локальной конфигурацией.
+См. [Настройку CI](../how-to/configure-ci.md) и [Справочник CI](../reference/ci.md).
 
 ### Необязательный профиль security
 

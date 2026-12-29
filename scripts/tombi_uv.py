@@ -46,10 +46,7 @@ def selection(rules: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run(project: Path, targets: list[str], staged: list[str] | None) -> int:
-    if staged is not None:
-        selected = set(staged)
-        targets = [name for name in targets if name in selected]
+def run(project: Path, targets: list[str]) -> int:
     if not targets:
         return 0
     rules = tomllib.loads((project / "tombi.toml").read_text(encoding="utf-8"))
@@ -86,11 +83,8 @@ def run(project: Path, targets: list[str], staged: list[str] | None) -> int:
             dest.write_bytes(data)
         env = {k: v for k, v in os.environ.items() if not k.startswith("TOMBI_")}
         env["TOMBI_CACHE_HOME"] = str(root / "cache")
-        # Tombi applies files.include during discovery, but treats named staged paths
-        # as explicit inputs. Mirror each original invocation on the private subset.
-        inputs = ["."] if staged is None else targets
         return subprocess.run(
-            ["tombi", "lint", "--offline", "--no-cache", "--error-on-warnings", "--", *inputs],
+            ["tombi", "lint", "--offline", "--no-cache", "--error-on-warnings", "--", "."],
             cwd=work,
             env=env,
             check=False,
@@ -100,6 +94,6 @@ def run(project: Path, targets: list[str], staged: list[str] | None) -> int:
 if __name__ == "__main__":
     try:
         paths = json.loads(os.environ["DEVBASE_TOMBI_UV"])
-        sys.exit(run(Path.cwd(), paths, sys.argv[2:] if len(sys.argv) > 1 else None))
+        sys.exit(run(Path.cwd(), paths))
     except (OSError, ValueError) as exc:
         sys.exit(f"tombi_uv: {exc}")

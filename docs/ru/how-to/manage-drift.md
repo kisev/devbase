@@ -26,7 +26,7 @@ DevBase владеет только назначениями, записанны
 
 - удалённый include Taskfile
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- удалённую конфигурацию `remotes` lefthook (`configs: [remote/lefthook.yml]`);
+- проектный файл `.pre-commit-config.yaml` для prek;
 - `task dev:setup`.
 
 Локальная копия DevBase, символическая ссылка или путь `source` не требуются.

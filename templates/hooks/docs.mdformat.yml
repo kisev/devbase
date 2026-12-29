@@ -1,4 +1,7 @@
-# DevBase docs.mdformat component hook jobs (staged files only, deterministic).
-- name: mdformat
-  glob: "*.{md,markdown}"
-  run: mdformat --check --exclude 'skills/**' {staged_files}
+- id: mdformat
+  name: mdformat
+  language: unsupported
+  entry: mdformat --check
+  files: '\.(md|markdown)$'
+  exclude: '^skills/'
+  types: [file]

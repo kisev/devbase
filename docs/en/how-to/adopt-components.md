@@ -130,7 +130,7 @@ After `task dev:sync`, only two tasks are generated:
 Both run in `full` only, not `fast`/`pre-push`. They map under `[profile_checks]` as `security.secrets` and
 `security.vulnerabilities` and must appear in `full`.
 
-They add no artifacts, hooks or duplicate secret hook. The existing `core.lefthook` staged `secret-scan` hook remains
+They add no artifacts, hooks or duplicate secret hook. The existing `core.prek` staged `secret-scan` hook remains
 the only secret hook.
 
 `security.vulnerabilities` requires a pre-populated offline Trivy cache. Set `TRIVY_CACHE_DIR` and run
@@ -187,8 +187,8 @@ Consumers adopt DevBase through remote GitHub includes:
 
 - root `taskfile.yml` includes
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` with `flatten: true`;
-- root `lefthook.yml` adds the `remotes` entry with `git_url: https://github.com/kisev/devbase.git`, `ref: main` and
-  `configs: [remote/lefthook.yml]`;
+- sync creates a missing project-owned `.pre-commit-config.yaml` with local prek jobs. Review and reconcile
+  it on each selection change. Excluding `core.prek` keeps independently selected hooks and the prek pin.
 - `task dev:setup` fetches the selected ref temporarily before syncing.
 
 No local DevBase checkout, symlink or `source` path is required. The default ref is `main`; release tags become normal
@@ -248,7 +248,7 @@ apply therefore needs the explicit reviewed `--target-commit` (or a verified loc
 If the file changes, Task rejects the include before `dev:check` or `dev:sync` can run. Review the
 file at the intended commit, calculate `sha256sum remote/taskfile.yml` on those exact bytes and
 update the project's anchor explicitly. Never copy an unexpected digest from an error without review.
-Raw SHA mode also requires that same full SHA in the root Lefthook `ref`.
+The raw SHA URL must match the target commit.
 
 ### Parallel Task calls on Linux
 
@@ -289,7 +289,7 @@ Git can export `GIT_DIR` for a linked worktree. Task may then resolve `main` in 
 and report `invalid ref` or attempt checkout in the wrong tree. Task loads Git includes before
 the remote command can isolate its own checkout.
 
-If a project hook already invokes Task, scope the cleanup to each invocation in its `run` shell.
+If a project hook invokes Task, scope the cleanup to each invocation in the hook script.
 This POSIX shell function forwards the original task and arguments:
 
 ```sh
@@ -301,9 +301,9 @@ project_task() (
 )
 ```
 
-For example, replace an existing `task pre-push` with `project_task pre-push` in the same shell.
-Keep staged checks on their original index. Shared DevBase hooks stay offline. This function
-does not make remote tasks offline: include resolution and temporary clones may need network access.
+In a project script call `project_task --offline pre-push`. Prepare the ordinary Task cache first.
+For a gate on every push use `stages: [pre-push]`, `always_run: true` and `pass_filenames: false`.
+Add `pre-push` to `default_install_hook_types` before setup. Keep staged linting independent of Task.
 
 ## OpenSpec verify workflow guidance
 
@@ -320,7 +320,7 @@ Sync does not manage `AGENTS.md`, docs or `openspec/config.yaml`. Copy the copya
 
 Selecting a profile preset is equivalent to selecting all of its components:
 
-- `core`: `core.sync`, `core.taskfile`, `core.lefthook`, `core.editorconfig`, `core.license` and `core.license-policy`;
+- `core`: `core.sync`, `core.taskfile`, `core.prek`, `core.editorconfig`, `core.license` and `core.license-policy`;
 - `docs`: `docs.ryl`, `docs.tombi`, `docs.markdownlint` and `docs.mdformat`;
 - `shell`: `shell.shellcheck` and `shell.shfmt`;
 - `python`: `python.ruff`, `python.ty`, `python.uv` and `python.pytest`;

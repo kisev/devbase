@@ -41,7 +41,7 @@ exclude_components = []
 ```toml
 full = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-security-secrets",
   "dev:check-security-vulnerabilities",
@@ -49,7 +49,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "security.secrets" = "dev:check-security-secrets"
 "security.vulnerabilities" = "dev:check-security-vulnerabilities"
@@ -79,7 +79,7 @@ exclude_components = ["security.secrets"]
 коммиты. `--no-banner` сохраняет детерминированный вывод, а `--exit-code 1` делает любую находку провалом проверки.
 Не отключайте редактирование и не публикуйте сырые находки; файлы fixtures и тесты используют только не-секретные
 синтетические маркеры или переменные окружения, никогда не литералы, похожие на секреты, или учётные данные.
-Существующий staged-хук `secret-scan` в `core.lefthook` (`gitleaks protect --staged --redact --no-banner`)
+Существующий staged-хук `secret-scan` в `core.prek` (`gitleaks protect --staged --redact --no-banner`)
 остаётся единственным хуком секретов; `security.secrets` и `security.vulnerabilities` не добавляют фрагмент хука или
 дублирующий хук безопасности. `gitleaks = "8.30.1"` — существующий канонический пин; новые пины не добавляются и не
 меняются.

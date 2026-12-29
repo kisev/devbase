@@ -14,11 +14,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "devbase.py"
 REMOTE_TASKFILE = ROOT / "remote" / "taskfile.yml"
-REMOTE_LEFTHOOK = ROOT / "remote" / "lefthook.yml"
 
 
 def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None):
-    merged_env = os.environ.copy()
+    merged_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    merged_env.update(
+        GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
+    )
     merged_env.pop("DEVBASE_HOME", None)
     for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
         merged_env.pop(key, None)
@@ -46,9 +48,6 @@ class RemoteIncludesTests(unittest.TestCase):
             "dev:check:",
             "dev:gates:",
             "dev:measure:",
-            "dev:hook:",
-            "dev:hook-check:",
-            "dev:staged:",
             "dev:check-*:",
         ):
             self.assertIn(task, text)
@@ -60,13 +59,6 @@ class RemoteIncludesTests(unittest.TestCase):
         self.assertIn("--remote", text)
         self.assertIn("{{.ROOT_DIR}}", text)
         self.assertNotIn('source = "../devbase"', text)
-
-    def test_remote_lefthook_guards_component_jobs(self):
-        text = REMOTE_LEFTHOOK.read_text(encoding="utf-8")
-        self.assertIn("pre-commit:", text)
-        self.assertIn("task --offline dev:staged", text)
-        self.assertNotIn(".devbase/devbase.py", text)
-        self.assertNotIn("remotes:", text)
 
     def test_setup_creates_config_and_syncs_without_local_checkout(self):
         with tempfile.TemporaryDirectory(prefix="devbase-remote-setup-") as raw:
@@ -105,7 +97,7 @@ class RemoteIncludesTests(unittest.TestCase):
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             self.assertIn("OK", check.stdout)
 
-            enabled = run_cli("component-enabled", "--project", str(project), "core.lefthook")
+            enabled = run_cli("component-enabled", "--project", str(project), "core.prek")
             self.assertEqual(enabled.returncode, 0)
             disabled = run_cli("component-enabled", "--project", str(project), "docs.mdformat")
             self.assertEqual(disabled.returncode, 1)
@@ -209,39 +201,24 @@ class GitConsumerFixture(unittest.TestCase):
         self.run_tool("git", "commit", "-qam", "test: advance main", cwd=self.base)
         self.main = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
 
-    def include(self, ref="main", extra="", raw=None):
+    def include(self, ref="main", extra="", raw=None, *, expect_hooks=True):
         snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        taskfile, hooks = [snippet.split("```")[0] for snippet in snippets[1:3]]
+        taskfile = snippets[1].split("```")[0]
         if raw:
             taskfile = taskfile.replace(
                 "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main", raw
             )
-            ref = self.sha
         digest = hashlib.sha256((self.base / "remote" / "taskfile.yml").read_bytes()).hexdigest()
-        if "<sha256-of-reviewed-remote-taskfile>" in taskfile:
-            taskfile = taskfile.replace("<sha256-of-reviewed-remote-taskfile>", digest)
-        else:
-            taskfile = taskfile.replace(
-                "version: '3'\n",
-                "version: '3'\n\nvars:\n"
-                f'  DEVBASE_TASKFILE_SHA256: &devbase_include_sha256 "{digest}"\n',
-                1,
-            )
-            taskfile = taskfile.replace(
-                "flatten: true",
-                "flatten: true\n    checksum: *devbase_include_sha256",
-                1,
-            )
+        taskfile = taskfile.replace("<sha256-of-reviewed-remote-taskfile>", digest)
         (self.project / "taskfile.yml").write_text(
             taskfile.replace("ref=main", f"ref={ref}") + extra
         )
-        (self.project / "lefthook.yml").write_text(hooks.replace("ref: main", f"ref: {ref}"))
         if raw or ref == self.main:
             target = self.sha if raw else self.main
         else:
             target = self.run_tool("git", "rev-parse", f"{ref}^{{commit}}", cwd=self.base)
         self.run_tool("task", "-y", "dev:setup", "--", "--target-commit", target)
-        self.assertTrue((self.project / ".git/hooks/pre-commit").is_file())
+        self.assertEqual(os.access(self.project / ".git/hooks/pre-commit", os.X_OK), expect_hooks)
         self.assertFalse(list(self.project.parent.glob("devbase.*")))
         self.run_tool("task", "dev:gates")
         self.assertEqual(self.run_tool("git", "rev-parse", "--show-object-format"), "sha1")
@@ -257,10 +234,12 @@ class GitConsumerTests(GitConsumerFixture):
             self.run_tool("task", tier)
         (self.project / "sample.py").write_text("x=1  \n")
         self.run_tool("git", "add", "sample.py")
-        self.run_tool("lefthook", "run", "pre-commit", fail=True)
+        self.run_tool(
+            "git", "commit", "-qm", "test: reject invalid sample", fail=True, error="whitespace"
+        )
         (self.project / "sample.py").write_text("x=1\n")
         self.run_tool("git", "add", "sample.py")
-        self.run_tool("lefthook", "run", "pre-commit")
+        self.run_tool("git", "commit", "-qm", "test: accept sample")
         self.env.update(
             CI="true",
             DEVBASE_SOURCE=str(self.base),
@@ -302,7 +281,9 @@ class GitConsumerTests(GitConsumerFixture):
         self.assertIn("tested", self.run_tool("task", "full"))
         (self.project / "sample.py").write_text("x=1\n")
         self.run_tool("git", "add", "sample.py")
-        self.run_tool("lefthook", "run", "pre-commit", fail=True)
+        self.run_tool(
+            "git", "commit", "-qm", "test: reject invalid sample", fail=True, error="ruff-format"
+        )
         self.run_tool("task", "dev:fast", fail=True)
         self.run_tool("task", "dev:sync", "--", "--devbase", self.base, fail=True)
         self.env.update(CI="true", DEVBASE_SOURCE=str(self.base))
@@ -587,7 +568,7 @@ class GitConsumerTests(GitConsumerFixture):
         self.assertFalse((self.project / "candidate-executed").exists())
         self.assertTrue(base_commit and digest)
 
-    def test_raw_sha_requires_checksum_and_matching_lefthook(self):
+    def test_raw_sha_requires_checksum_and_matching_target(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_HEAD(self):
                 self.send_response(200)
@@ -624,7 +605,7 @@ class GitConsumerTests(GitConsumerFixture):
                 self.assertIn("verified include checksum", result.stderr + result.stdout)
                 self.assertFalse((project / ".devbase").exists())
 
-                project2 = self.project.parent / "raw-wrong-lefthook"
+                project2 = self.project.parent / "raw-wrong-target"
                 project2.mkdir()
                 (project2 / "taskfile.yml").write_text(
                     "version: '3'\nvars:\n"
@@ -634,71 +615,20 @@ class GitConsumerTests(GitConsumerFixture):
                     "    checksum: *devbase_include_sha256\n",
                     encoding="utf-8",
                 )
-                (project2 / "lefthook.yml").write_text(
-                    "no_auto_install: true\nremotes:\n"
-                    "  - git_url: https://github.com/kisev/devbase.git\n"
-                    "    ref: main\n    configs: [remote/lefthook.yml]\n",
-                    encoding="utf-8",
-                )
-                result = subprocess.run(
-                    ["task", "--insecure", "-y", "dev:setup"],
-                    cwd=project2,
-                    env=self.env,
-                    text=True,
-                    capture_output=True,
-                    timeout=30,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("same ref in Lefthook", result.stderr + result.stdout)
-                self.assertFalse((project2 / ".devbase").exists())
-
-                project3 = self.project.parent / "raw-two-remotes"
-                project3.mkdir()
-                (project3 / "taskfile.yml").write_text(
-                    (project2 / "taskfile.yml").read_text(), encoding="utf-8"
-                )
-                (project3 / "lefthook.yml").write_text(
-                    "no_auto_install: true\nremotes:\n"
-                    "  - git_url: https://github.com/kisev/devbase.git\n"
-                    "    ref: main\n    configs: [remote/lefthook.yml]\n"
-                    "  - git_url: https://example.invalid/other.git\n"
-                    f"    ref: {self.sha}\n    configs: [other.yml]\n",
-                    encoding="utf-8",
-                )
-                result = subprocess.run(
-                    ["task", "--insecure", "-y", "dev:setup"],
-                    cwd=project3,
-                    env=self.env,
-                    text=True,
-                    capture_output=True,
-                    timeout=30,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("same ref in Lefthook", result.stderr + result.stdout)
-                self.assertFalse((project3 / ".devbase").exists())
-
-                project4 = self.project.parent / "raw-wrong-configs"
-                project4.mkdir()
-                (project4 / "taskfile.yml").write_text(
-                    (project2 / "taskfile.yml").read_text(), encoding="utf-8"
-                )
-                (project4 / "lefthook.yml").write_text(
-                    "no_auto_install: true\nremotes:\n"
-                    "  - git_url: https://github.com/kisev/devbase.git\n"
-                    f"    ref: {self.sha}\n    configs: [other.yml]\n",
-                    encoding="utf-8",
-                )
-                result = subprocess.run(
-                    ["task", "--insecure", "-y", "dev:setup"],
-                    cwd=project4,
-                    env=self.env,
-                    text=True,
-                    capture_output=True,
-                    timeout=30,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("remote/lefthook.yml", result.stderr + result.stdout)
-                self.assertFalse((project4 / ".devbase").exists())
+                for command in ("dev:setup", "dev:sync"):
+                    self.run_tool(
+                        "task",
+                        "-y",
+                        command,
+                        "--",
+                        "--target-commit",
+                        self.main,
+                        cwd=project2,
+                        fail=True,
+                        error="does not match the raw SHA URL",
+                        env={"GIT_ALLOW_PROTOCOL": "none"},
+                    )
+                    self.assertFalse((project2 / ".devbase").exists())
             finally:
                 server.shutdown()
                 thread.join()
@@ -722,11 +652,10 @@ class GitConsumerTests(GitConsumerFixture):
         commit_a = self.run_tool("git", "rev-parse", "HEAD", cwd=self.base)
         digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
         snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        taskfile, hooks = [snippet.split("```")[0] for snippet in snippets[1:3]]
+        taskfile = snippets[1].split("```")[0]
         (self.project / "taskfile.yml").write_text(
             taskfile.replace("<sha256-of-reviewed-remote-taskfile>", digest), encoding="utf-8"
         )
-        (self.project / "lefthook.yml").write_text(hooks, encoding="utf-8")
         (self.project / ".devbase").mkdir()
         (self.project / ".devbase/config.toml").write_text(
             '[devbase]\nprofiles = ["core"]\ncomponents = []\nexclude_components = []\n'
@@ -788,21 +717,8 @@ class GitConsumerTests(GitConsumerFixture):
         self.assertEqual(marker.read_text(), "B")
         manifest = json.loads((self.project / ".devbase/manifest.json").read_text())
         self.assertEqual(manifest["base_source"]["commit"], commit_b)
-        after = {
-            p.relative_to(self.project).as_posix(): p.read_bytes()
-            for p in self.project.rglob("*")
-            if p.is_file()
-            and ".git" not in p.parts
-            and ".task" not in p.parts
-            and p.relative_to(self.project).as_posix() != "taskfile.yml"
-            and p.relative_to(self.project).as_posix() != "lefthook.yml"
-            and p.relative_to(self.project).as_posix() != ".devbase/manifest.json"
-        }
         for path, content in before.items():
-            if path in ("taskfile.yml", "lefthook.yml"):
-                continue
-            if path in after:
-                self.assertEqual(after[path], content, path)
+            self.assertEqual((self.project / path).read_bytes(), content, path)
 
     def test_root_taskfile_checksum_uses_actual_root_and_nesting(self):
         digest = hashlib.sha256((self.base / "remote/taskfile.yml").read_bytes()).hexdigest()
@@ -817,11 +733,6 @@ class GitConsumerTests(GitConsumerFixture):
             "    flatten: true\n    checksum: *devbase_include_sha256\n"
         )
         (project / "taskfile.yml").write_text(canonical, encoding="utf-8")
-        (project / "lefthook.yml").write_text(
-            "no_auto_install: true\nremotes:\n  - git_url: https://github.com/kisev/devbase.git\n"
-            "    ref: main\n    configs: [remote/lefthook.yml]\n",
-            encoding="utf-8",
-        )
         alt = canonical.replace("    checksum: *devbase_include_sha256\n", "")
         (project / "alt.yml").write_text(alt, encoding="utf-8")
         result = subprocess.run(
@@ -859,9 +770,6 @@ class GitConsumerTests(GitConsumerFixture):
         env_project.mkdir()
         subprocess.run(["git", "init", "-qb", "main"], cwd=env_project, env=self.env, check=True)
         (env_project / "taskfile.yml").write_text(canonical, encoding="utf-8")
-        snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        hooks = snippets[2].split("```")[0]
-        (env_project / "lefthook.yml").write_text(hooks, encoding="utf-8")
         env = dict(self.env, DEVBASE_TASKFILE_SHA256="0" * 64)
         result = subprocess.run(
             ["task", "-y", "dev:setup", "--", "--target-commit", target],
@@ -1015,9 +923,6 @@ class GitConsumerTests(GitConsumerFixture):
             "    flatten: true\n    checksum: *devbase_include_sha256\n",
             encoding="utf-8",
         )
-        snippets = (ROOT / "README.md").read_text().split("```yaml\n")
-        hooks = snippets[2].split("```")[0]
-        (project / "lefthook.yml").write_text(hooks, encoding="utf-8")
         proc = run_cli(
             "setup",
             "--project",

@@ -43,7 +43,7 @@ separate membership in non-full tiers; keep `core.license-policy` in `pre-push`/
 required = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -51,7 +51,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
 ]
@@ -59,7 +59,7 @@ fast = [
 pre-push = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -68,7 +68,7 @@ pre-push = [
 full = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
@@ -76,7 +76,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "ci.actionlint" = "dev:check-ci-actionlint"
 "ci.zizmor" = "dev:check-ci-zizmor"
@@ -88,7 +88,7 @@ needed:
 ```toml
 [tools]
 task = "3.55.0"
-lefthook = "2.3.3"
+"aqua:j178/prek" = "0.6.2"
 python = "3.15.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
@@ -107,8 +107,8 @@ mise exec -- zizmor --version
 ## 3. Add your caller and sync
 
 Add the remote Taskfile include
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`) and the remote lefthook `remotes`
-config to the project, then run the initial setup. `task dev:setup` fetches the selected ref temporarily and syncs
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`). Review local hooks in
+`.pre-commit-config.yaml`. On a prepared project `task dev:setup` fetches the selected ref temporarily and syncs
 without a local DevBase checkout, symlink or `source` path; default ref is `main`, release tags become normal after a
 release, and a full commit SHA is optional for the Taskfile. For a new project run `task dev:setup` first.
 

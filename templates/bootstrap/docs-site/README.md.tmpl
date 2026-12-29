@@ -6,8 +6,10 @@ is included or used.
 
 ## Setup
 
-DevBase is attached through remote GitHub includes from `https://github.com/kisev/devbase.git` on the `main` ref by
-default. Run setup in a Git repository. No local DevBase checkout is required.
+The root Taskfile includes DevBase from `https://github.com/kisev/devbase.git` on the `main` ref by default.
+In your Git repository, review existing hooks and resolve conflicts to avoid running checks twice.
+Install the pinned tools with `mise install` and make them available on PATH before setup.
+No local DevBase checkout is required.
 
 ```bash
 task dev:setup -- --target-commit <full-sha>
@@ -15,10 +17,13 @@ task dev:check
 npm ci
 ```
 
-Setup installs offline hooks and prepares the external runtime. On a clone it restores the locked revision.
-`task dev:sync -- --dry-run` previews updates. `task dev:sync` updates managed files, including docs configuration and
-the selected `ci` GitHub Actions workflows; `task dev:check` verifies managed files and drift. The VitePress dependency
-is pinned exactly in `package.json` and `package-lock.json`; content and configuration remain project-owned.
+Setup prepares the external runtime and installs offline hooks with prek. On a clone it restores the locked revision.
+Commit the project-owned `.pre-commit-config.yaml` created by the first sync. Reconcile hook changes on upgrades.
+
+Preview an update with `task dev:sync -- --target-commit <full-sha> --dry-run`.
+After review, omit `--dry-run` to update the docs configuration and selected `ci` GitHub Actions workflows.
+Use `task dev:check` to verify managed files and drift. The project owns the site content and configuration
+and pins VitePress in `package.json` and `package-lock.json`.
 
 ## Commands
 
@@ -85,8 +90,8 @@ commit SHA without weakening required gates; do not edit managed action pins by 
   so it stays outside the pinned toolchain. Bun lockfiles produce incomplete coverage warnings.
 - **Dependency licenses:** Review the advisory `core.license-policy` report in `pre-push`/`full` only.
   Check which dependencies ship in the static site. Warnings do not block tests or deployment.
-- **Static/offline caveats:** hooks and DevBase sync/check are offline; `docs:build`, `docs:preview` and `docs:llms`
-  run offline after `npm ci`. Do not run build tooling from hooks.
+- **Static/offline caveats:** prek hooks and prepared checks work offline.
+  `docs:build`, `docs:preview` and `docs:llms` run offline after `npm ci`. Do not run build tooling from hooks.
 - **Development-server advisories:** VitePress `1.6.4` resolves Vite 5 and esbuild 0.21 with known
   development/preview-server advisories reported by `npm audit` (severity counts depend on the advisory database
   snapshot). Keep `docs:dev` and `docs:preview` local, do not expose them to untrusted networks, and prefer the static

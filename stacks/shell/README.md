@@ -38,7 +38,7 @@ mandatory merge gate.
 
 Per-component snippets in `templates/hooks/`, expanded only for selected components:
 
-- `shell.shellcheck.yml`: `shellcheck {staged_files}` on `*.sh`.
-- `shell.shfmt.yml`: `shfmt -d {staged_files}` on `*.sh`.
+- `shell.shellcheck.yml`: `shellcheck` on `*.sh`.
+- `shell.shfmt.yml`: `shfmt -d --` on `*.sh`.
 
 Both are file-scoped, deterministic and local; no generative LLM/OCR or network command is part of any snippet.

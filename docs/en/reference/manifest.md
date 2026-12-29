@@ -17,14 +17,14 @@ The manifest is the managed boundary and provenance record.
   },
   "runtime_sha256": "<64 lowercase hexadecimal digits>",
   "config_fingerprint": "<normalized config hash>",
-  "check_keys": ["core.sync-check", "core.lefthook-validate", "core.license-policy"],
+  "check_keys": ["core.sync-check", "core.prek-validate", "core.license-policy"],
   "base_fingerprint": "<content fingerprint over selected base inputs>",
   "base_revision": "<diagnostic git HEAD>",
   "profiles": ["core"],
   "components": [
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy"
@@ -63,8 +63,8 @@ Fields:
 - `base_revision` is the git HEAD of the DevBase source at sync time. It is diagnostic metadata only. Advancing git HEAD
   without changing base content does not change `base_fingerprint` and does not make a project stale.
 
-`runtime_sha256` binds the exact commit to sorted paths and hashes of the verified inputs, including both
-remote entrypoints, engine, hook adapter, selected templates, checks, tools and pack files. It contains
+`runtime_sha256` binds the exact commit to sorted paths and hashes of the verified inputs, including the
+Task entrypoint, engine, selected templates, checks, tools and pack files. It contains
 64 lowercase hexadecimal digits. Schema 3 without this field is outdated.
 The selected `license_policy.py` stays in the verified external runtime. Its retired policy table is excluded.
 `packs/licenses/LICENSE.tmpl` renders the root `LICENSE` and is not copied under `.devbase/`.
@@ -85,7 +85,7 @@ Consumers adopt DevBase with:
 
 - the remote Taskfile include
   `https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`);
-- the remote lefthook `remotes` entry (`configs: [remote/lefthook.yml]`);
+- project-owned `.pre-commit-config.yaml` for prek;
 - `task dev:setup`.
 
 This requires no local DevBase checkout, symlink or `source` path.
@@ -162,8 +162,7 @@ Selected `ci.github` managed workflow and action destinations are recorded under
 `.github/workflows/ci.yml` is never managed.
 
 In CI the setup step is the only base-source checkout. Locally remote setup tasks acquire the selected ref explicitly.
-Engine commands operate on a supplied checkout without fetching `base_source`. Hooks run offline against local config
-with tool-managed remote include caches.
+Engine commands operate on a supplied checkout without fetching `base_source`. Hooks run offline against local config.
 
 See [Update the base content](../how-to/update-base.md), [Configuration](config.md), [CLI](cli.md),
 [CI reference](ci.md) and [Architecture](../explanation/architecture.md).

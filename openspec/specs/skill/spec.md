@@ -265,9 +265,9 @@ update `AGENTS.md`. The `docs.mdformat` full check and staged hook MUST exclude 
 #### Scenario: Docs formatter preserves skill frontmatter
 
 - **WHEN** docs tooling and generated DevBase dogfooding outputs are inspected
-- **THEN** `stacks/docs/checks.toml` full mdformat command and `templates/hooks/docs.mdformat.yml` include
-  `--exclude 'skills/**'`, `stacks/docs/README.md` documents it, markdownlint still validates Markdown, and no new tool
-  pins or weakened gates are introduced
+- **THEN** `stacks/docs/checks.toml` full mdformat command and the delivered pre-commit job both exclude
+  `skills/**`, `stacks/docs/README.md` documents it, markdownlint still validates Markdown, and the change
+  preserves required gates
 
 ### Requirement: Skill is verified offline and evidenced in both baselines
 
@@ -340,8 +340,8 @@ sync target and distinguish focused checks from final acceptance.
 ### Requirement: Independent evidence precedes pin promotion
 
 The skill MUST require independent regression results and authorization before
-advancing the live manifest or CI pins. It MUST explain physical links, stock
-template variants, safe WIP transfer and writable ignored paths.
+advancing the live manifest or CI pins. It MUST explain safe WIP transfer and writable ignored paths. It MUST
+cover identifying existing hooks, reviewing their removal and testing that each migrated check runs once.
 
 #### Scenario: Pending regression
 

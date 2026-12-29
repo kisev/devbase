@@ -15,6 +15,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests.remote_target import fixture_env
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 
@@ -63,7 +65,7 @@ EXPECTED_CHECKS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
     ),
 }
 SUPPORTED_PLACEHOLDER_RE = re.compile(
-    r"^@@(?:HOOK_JOBS|PROFILE_CHECK_TASKS|CONFIG:[^@\n]+|"
+    r"^@@(?:CONFIG:[^@\n]+|"
     r"IGNORE_JSON:[A-Za-z0-9_-]+|IGNORE_TOML:[A-Za-z0-9_-]+|"
     r"IGNORE_TOML_SUFFIX:[A-Za-z0-9_-]+)@@$"
 )
@@ -92,7 +94,7 @@ class TypeScriptStackTests(unittest.TestCase):
     # -- helpers ---------------------------------------------------------
 
     def offline_env(self) -> dict[str, str]:
-        env = os.environ.copy()
+        env = fixture_env()
         unreachable_proxy = "http://127.0.0.1:9"
         for key in (
             "http_proxy",
@@ -168,7 +170,7 @@ class TypeScriptStackTests(unittest.TestCase):
             if source is None:
                 source = REPO
             commit = subprocess.check_output(
-                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True, env=fixture_env()
             ).strip()
             digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
             extra = (*extra, "--expected-commit", commit, "--expected-include-sha256", digest)
@@ -367,9 +369,7 @@ class TypeScriptStackTests(unittest.TestCase):
             runtime = self.runtime_dir(project)
             for runtime_input in (
                 "scripts/devbase.py",
-                "scripts/devbase_hooks.py",
                 "remote/taskfile.yml",
-                "remote/lefthook.yml",
                 "stacks/typescript/checks.toml",
                 "templates/hooks/typescript.oxlint.yml",
                 "packs/licenses/license_policy.py",
@@ -508,8 +508,6 @@ class TypeScriptStackTests(unittest.TestCase):
             (template_dir / ".oxlintrc.json.tmpl").read_text(encoding="utf-8"),
             "stacks/typescript/files/.oxlintrc.json.tmpl",
             config,
-            list(EXPECTED_COMPONENTS),
-            REPO,
         )
         self.assertIsNone(ANY_PLACEHOLDER_RE.search(rendered_lint))
         lint_data = json.loads(rendered_lint)
@@ -521,8 +519,6 @@ class TypeScriptStackTests(unittest.TestCase):
             (template_dir / ".oxfmtrc.json.tmpl").read_text(encoding="utf-8"),
             "stacks/typescript/files/.oxfmtrc.json.tmpl",
             config,
-            list(EXPECTED_COMPONENTS),
-            REPO,
         )
         self.assertIsNone(ANY_PLACEHOLDER_RE.search(rendered_format))
         format_data = json.loads(rendered_format)
@@ -552,9 +548,9 @@ class TypeScriptStackTests(unittest.TestCase):
         hook_text = (REPO / "templates" / "hooks" / "typescript.oxlint.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("- name: oxlint", hook_text)
-        self.assertIn('glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"', hook_text)
-        self.assertIn("run: oxlint {staged_files}", hook_text)
+        self.assertIn("- id: oxlint", hook_text)
+        self.assertIn(r"\.[cm]?[jt]sx?$", hook_text)
+        self.assertIn("entry: oxlint", hook_text)
         self.assertNotIn("http://", hook_text)
         self.assertNotIn("https://", hook_text)
         for absent_hook in ("oxfmt", "tsc", "vitest"):
@@ -574,7 +570,7 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertEqual(rendered_hooks.count("name: oxlint"), 1)
         for absent_name in ("name: oxfmt", "name: tsc", "name: vitest"):
             self.assertNotIn(absent_name, rendered_hooks)
-        self.assertIn("oxlint {staged_files}", rendered_hooks)
+        self.assertIn("oxlint", rendered_hooks)
 
     # -- selection, legacy node and collisions --------------------------
 
@@ -658,7 +654,7 @@ class TypeScriptStackTests(unittest.TestCase):
         )
         hooks = self.render_hooks(legacy_node)
         self.assertIn("name: oxlint", hooks)
-        self.assertIn("oxlint {staged_files}", hooks)
+        self.assertIn("oxlint", hooks)
         ok = self.run_cli("check", project=legacy_node)
         self.assertEqual(ok.returncode, 0, self.combined(ok))
 
@@ -938,30 +934,13 @@ class TypeScriptStackTests(unittest.TestCase):
         self.assertIn("no changes", repeat.stdout.lower())
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("lefthook"), "lefthook must be installed")
+        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
         project = self.make_project(
             self.make_config(profiles=["core", "typescript"]), "staged-hooks"
         )
-        (project / "remote").mkdir(parents=True)
-        (project / "remote" / "lefthook.yml").write_bytes(
-            (REPO / "remote" / "lefthook.yml").read_bytes()
-        )
-        (project / "lefthook.yml").write_text(
-            "no_auto_install: true\n"
-            "extends: [remote/lefthook.yml]\n"
-            "\n"
-            "pre-commit:\n"
-            "  jobs:\n"
-            "    - name: devbase-guard\n"
-            "      run: task --offline dev:hook-check\n",
-            encoding="utf-8",
-        )
         sync = self.run_cli("sync", project=project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        runtime = self.runtime_dir(project)
         env = self.offline_env()
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
         for command in (
             ["git", "init", "-qb", "main"],
             ["git", "config", "user.name", "DevBase Stack Test"],
@@ -988,17 +967,7 @@ class TypeScriptStackTests(unittest.TestCase):
         hook_env = env.copy()
         hook_env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
         staged = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,
@@ -1015,17 +984,7 @@ class TypeScriptStackTests(unittest.TestCase):
         self.make_fake_tools(fake_bin, ("oxlint",), log, exit_code=4)
         log.unlink(missing_ok=True)
         failure = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,

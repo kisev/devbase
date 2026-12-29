@@ -41,7 +41,7 @@ under `[profile_checks]` to its task in `full`:
 ```toml
 full = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-security-secrets",
   "dev:check-security-vulnerabilities",
@@ -49,7 +49,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "security.secrets" = "dev:check-security-secrets"
 "security.vulnerabilities" = "dev:check-security-vulnerabilities"
@@ -78,7 +78,7 @@ bypasses `core.license-policy` when it is selected.
 values must never be printed into command output, logs, fixtures, examples, docs or commits. `--no-banner` keeps output
 deterministic and `--exit-code 1` makes any finding fail the check. Do not disable redaction or publish raw findings;
 fixture files and tests use only non-secret synthetic markers or environment variables, never secret-like literals or
-credentials. The existing staged `secret-scan` hook in `core.lefthook`
+credentials. The existing staged `secret-scan` hook in `core.prek`
 (`gitleaks protect --staged --redact --no-banner`) stays the only secret hook; `security.secrets` and
 `security.vulnerabilities` add no hook snippet or duplicate security hook. `gitleaks = "8.30.1"` is the existing
 canonical pin; no pin is added or changed.

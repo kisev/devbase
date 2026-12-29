@@ -3,7 +3,7 @@
 # python.pytest check stays absent while python.pytest is excluded.
 required = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
   "dev:check-core-license-policy",
@@ -16,7 +16,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
   "dev:check-python-ruff-check",
@@ -27,7 +27,7 @@ fast = [
 
 pre-push = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
   "test",
@@ -40,7 +40,7 @@ pre-push = [
 
 full = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-ci-actionlint",
   "dev:check-ci-zizmor",
   "test",
@@ -53,7 +53,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "ci.actionlint" = "dev:check-ci-actionlint"
 "ci.zizmor" = "dev:check-ci-zizmor"

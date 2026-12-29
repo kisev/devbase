@@ -40,14 +40,14 @@ commit-хуков; `go.govulncheck` (`govulncheck ./...`) — только в `f
 ```toml
 required = [
   "dev:check-core-sync-check",
-  "dev:check-core-lefthook-validate",
+  "dev:check-core-prek-validate",
   "dev:check-core-license-policy",
   "test",
   "build",
 ]
 
 [tier_end]
-fast = "dev:check-core-lefthook-validate"
+fast = "dev:check-core-prek-validate"
 pre-push = "test"
 ```
 
@@ -85,7 +85,7 @@ pre-push = "test"
 docs и python, без shell; `core` включает `core.license` и `core.license-policy`):
 
 - `"core.sync-check" = "devbase-check"`
-- `"core.lefthook-validate" = "lefthook-validate"`
+- `"core.prek-validate" = "prek-validate"`
 - `"core.license-policy" = "dev:check-core-license-policy"`
 - `"docs.ryl-check" = "dev:check-docs-ryl-check"`
 - `"docs.ryl-format" = "dev:check-docs-ryl-format"`
@@ -166,7 +166,7 @@ Dogfooding DevBase помещает `dev:check-core-license-policy` в `required
 Корневой `taskfile.yml` передаёт каждый публичный уровень соответствующей задаче `dev:` в офлайн-режиме.
 Порядок задаётся в `.devbase/gates.toml`. Две локальные обёртки требуют явного сопоставления.
 Имена сгенерированных проверок определяются автоматически. Теперь `dev:fast` запускает `devbase-check`
-и `lefthook-validate` перед линтерами CI. Последняя из 13 быстрых проверок — ty. `dev:pre-push` и
+и `prek-validate` перед линтерами CI. Последняя из 13 быстрых проверок — ty. `dev:pre-push` и
 `dev:full` теперь начинают с этих проверок, затем проверяют лицензии, запускают тесты и проверяют
 OpenSpec. Ошибка конфигурации может остановить запуск до первой задачи. Для диагностики вызовите
 `task --offline dev:check` напрямую.
@@ -202,7 +202,6 @@ Commit-хуки детерминированы и ограничены файл�
 OpenSpec и проверку политики лицензий, а `task full` — полный гейт перед merge. Используйте `task dev:measure` для
 длительностей уровней; см. [Измерение гейтов](../how-to/measure-gates.md) и [CLI](cli.md).
 
-Ожидания жизненного цикла хуков используются только в тестах: регрессии в одноразовых репозиториях запускают реальные
-хуки через `git hook run` и вне stdout наблюдают обязательные ID и точные команды. Проверки различают разрешённый
-пропуск, отсутствие старта/завершения, повторный или неизвестный запуск, ошибку exec и ненулевой результат команды,
-не меняя stdout хуков и не добавляя задания потребителям. Эти фикстуры не используют Git-индекс текущего checkout.
+Временные репозитории позволяют проверить хуки на реальных коммитах и отправках в локальный Git-репозиторий.
+Тесты сверяют списки файлов и число вызовов, проверяют отказ при ошибке и восстановление незаписанных правок.
+Только тесты собирают сведения о вызовах. Проектам не нужны дополнительные хуки или задания.

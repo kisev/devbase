@@ -19,24 +19,15 @@ includes:
 
 Replace the digest with `sha256sum remote/taskfile.yml` for the reviewed target commit; `dev:setup` and `dev:sync`
 refuse an unconfirmed moving include. Local CI uses a verified `DEVBASE_TASKFILE`/`DEVBASE_SOURCE` pair.
-Point `lefthook.yml` at the remote lefthook config:
 
-```yaml
-no_auto_install: true
-remotes:
-  - git_url: https://github.com/kisev/devbase.git
-    ref: main
-    configs: [remote/lefthook.yml]
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
-```
+The default ref is `main`. Use release tags in `?ref=` or pin a full commit SHA with
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml`. Keep tool caches out of Git.
 
-Review the Task include before trusting it. In Git with Python 3.12+, Task 3.55 and Lefthook 2.3.3, run
-`task dev:setup -- --target-commit <full SHA>` for fresh adoption (or restore an existing manifest runtime), then
-`task --offline dev:check` and `task --offline full`. Keep tool caches out of Git; update with `task dev:sync`. Use
-matching release tags or a full commit SHA in Lefthook and the raw SHA URL in Task; default ref is `main`.
+Prepare Git, Python 3.12+, Task 3.55, prek 0.6.2 and selected tools. [Review existing hooks](docs/en/how-to/update-base.md)
+first. Installing over them can run checks twice. On a prepared project run `task dev:setup -- --target-commit <full SHA>`
+for fresh adoption or `task dev:setup` to restore the manifest commit. Only setup runs `prek install`.
+Review the project-owned `.pre-commit-config.yaml`, then run `task --offline dev:check` and `task --offline full`.
+Update with `task dev:sync` and reconcile hook changes manually.
 
 ## What ships
 
@@ -51,8 +42,7 @@ Call [workflows](docs/en/how-to/configure-ci.md) directly by excluding `ci.githu
 - **Security:** `security.secrets`/`security.vulnerabilities` full-only offline Trivy (`TRIVY_CACHE_DIR`) behind `ci-pack`.
 - **Licenses:** `packs/licenses/` runs advisory `core.license-policy` ([security boundary](docs/en/reference/security.md)).
 
-Pre-Task diagnostics: reviewed `scripts/diagnose.py` reports static facts/unknown ([guide](docs/en/how-to/diagnose.md));
-no auto-install, full compatibility proof or OS isolation; checkout untrusted ([ref](docs/en/reference/diagnostics.md)).
+Before running Task, [inspect the entrypoint and tools](docs/en/reference/cli.md).
 
 - [chooser](docs/README.md) · [English](docs/en/README.md) · [Русский](docs/ru/README.md)
 - [stacks](docs/en/reference/stacks.md) · [CLI](docs/en/reference/cli.md) · [CI](docs/en/reference/ci.md)

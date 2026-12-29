@@ -6,7 +6,7 @@
 `typescript`, `go`, `ci`, `security`) — аддитивные пресеты над компонентами профиля; `core` применяется всегда.
 Пресет профиля
 по-прежнему эквивалентен выбору всех его компонентов. Только выбранные компоненты материализуют файлы, генерируют задачи
-`dev:check-<profile>-<id>` и разворачивают задания lefthook по компонентам. Каталог foundation централизован: профили и
+`dev:check-<profile>-<id>` и разворачивают задания prek по компонентам. Каталог foundation централизован: профили и
 компоненты определяются движком и файлами проверок/шаблонов профиля в `stacks/<profile>/`.
 
 ## Каталог компонентов
@@ -15,7 +15,7 @@
 | --- | --- | --- | --- | --- |
 | `core.sync` | `core` (обязательный runtime) | — | `core.sync-check` -> `dev:check-core-sync-check` | нет |
 | `core.taskfile` | `core` (обязательный runtime) | — | нет (фасад `dev:sync`, `dev:check`, `dev:measure`) | нет |
-| `core.lefthook` | `core` | — | `core.lefthook-validate` -> `dev:check-core-lefthook-validate` | общая проводка заданий |
+| `core.prek` | `core` | — | `core.prek-validate` -> `dev:check-core-prek-validate` | базовые задания |
 | `core.editorconfig` | `core` | `.editorconfig` | нет | нет |
 | `core.license` | `core` | `LICENSE` (MIT) | нет (лёгкий компонент только с артефактом; без валидации `spdx`) | нет |
 | `core.license-policy` | `core` | нет (адаптер в `$DEVBASE_RUNTIME/packs/licenses/`) | `core.license-policy` -> `dev:check-core-license-policy` (`python3 -I -B "$DEVBASE_RUNTIME/packs/licenses/license_policy.py" licenses --project .`, `pre-push`/`full`) | нет |
@@ -92,7 +92,7 @@ backend, лицензии и хуки по стекам см. в [Стековы
 материализуют управляемых артефактов или хуков, создают только задачи `dev:check-security-secrets` и
 `dev:check-security-vulnerabilities` в `full` (не в `fast`/`pre-push`) и сопоставляются в `[profile_checks]` по ключам
 `security.secrets` и `security.vulnerabilities`. Они переиспользуют существующие пины `gitleaks = "8.30.1"` и
-`trivy = "0.77.0"` без нового пина, сохраняют существующий staged-хук `secret-scan` в `core.lefthook` единственным
+`trivy = "0.77.0"` без нового пина, сохраняют существующий staged-хук `secret-scan` в `core.prek` единственным
 хуком секретов, требуют отдельно подготовленный офлайн-кэш Trivy и оставляют `packs/licenses/` и `core.license-policy`
 независимыми от проверок безопасности. См. [Профиль безопасности и проверки](security.md).
 
@@ -103,6 +103,10 @@ backend, лицензии и хуки по стекам см. в [Стековы
 `exclude_components = ["core.license"]` сохраняет существующий неуправляемый `LICENSE` без настройки `[license]`.
 
 ## Контракты проверок
+
+Общий Taskfile находит проверку по имени в выбранном каталоге. Простые команды запускаются
+напрямую. Если нужен синтаксис оболочки, Task получает только выбранную команду.
+Генерировать отдельный Taskfile со списком проверок не требуется.
 
 Каждый `stacks/<profile>/checks.toml` объявляет исполняемые контракты с полями `id`, `component`, `tool`,
 `description`, `command`, `tiers` и необязательным булевым `strict_tiers`. При запуске доступны только выбранные

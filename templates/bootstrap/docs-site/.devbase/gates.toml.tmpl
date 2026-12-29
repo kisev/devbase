@@ -2,7 +2,7 @@
 # The docs-site template maps the selected core, docs and ci profile checks.
 required = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -17,7 +17,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -30,7 +30,7 @@ fast = [
 
 pre-push = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -45,7 +45,7 @@ pre-push = [
 
 full = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -60,7 +60,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "docs.ryl-check" = "dev:check-docs-ryl-check"
 "docs.ryl-format" = "dev:check-docs-ryl-format"

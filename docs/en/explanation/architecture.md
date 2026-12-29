@@ -14,7 +14,7 @@ The target has no mandatory bundle. A project adds a Task include and uses its t
 a preset, a list of components or a combination of both. Prefer native includes where available.
 
 - A project that wants only Ruff settings and a pre-commit hook needs Ruff, Git and a hook runner such as
-  Lefthook. It can leave out CI, license scanning and any prescribed check tiers.
+  prek. It can leave out CI, license scanning and any prescribed check tiers.
 - A project can start with the Python preset, add a shell formatter and exclude pytest. An explicit update
   uses the preset from the chosen revision, keeps the formatter and honors the exclusion.
 - If that preset gains a linter, the update lists and includes it by default. Projects that exclude it or
@@ -33,10 +33,10 @@ integrity checks on executable inputs still apply.
 
 ### When to add custom logic
 
-Use Task, Lefthook, CI and the selected tools directly. If Task already runs a formatter with all required
-checks, another dispatcher or installer CLI adds no value. If a missing remote hook configuration silently
-skips a required job, reproduce that failure and show why the native tools miss it. A small presence check
-can qualify if it catches the missing file and lets the job run when present. Leave scheduling to Lefthook.
+Use Task, prek, CI and the selected tools directly. If Task already runs a formatter with all required
+checks, another dispatcher or installer CLI adds no value. Reproduce native skips, document limitations
+and retain required checks in the mandatory gate. Use separate worktrees when writers need uninterrupted
+access to unstaged edits. Leave staging and scheduling to prek.
 Agent coordination and general skill distribution belong in Skills.
 
 ## Current behavior
@@ -45,8 +45,8 @@ Check `base_source.commit` in the project's `.devbase/manifest.json` for the syn
 a project pinned to DevBase 0.2.0 still inherits `core`. Editing a managed `ruff.toml` can fail
 `task --offline dev:check` and block setup. The current update command is `task dev:sync`.
 
-DevBase is a thin, spec-driven shared development layer, not an orchestrator. Consumers add remote GitHub Taskfile and
-lefthook includes and run `task dev:setup`. That task fetches the selected ref temporarily. No local DevBase checkout,
+Consumers add the remote GitHub Taskfile include and run `task dev:setup`.
+That task fetches the selected ref temporarily. No local DevBase checkout,
 symlink or `source` path is required.
 
 Managed files are deterministic. Hooks are file-scoped and run offline against local config. Engine commands work on a
@@ -85,7 +85,7 @@ the setup action are managed too: `.github/workflows/devbase-{fast,pre-push,full
 
 DevBase owns only declared managed destinations. These stay project-owned:
 
-- `taskfile.yml`, `lefthook.yml`, `.devbase/config.toml`, `.devbase/gates.toml` and `mise.toml`;
+- `taskfile.yml`, `.pre-commit-config.yaml`, `.devbase/config.toml`, `.devbase/gates.toml` and `mise.toml`;
 - project source, tests and docs;
 - project-owned `.github/workflows/ci.yml` callers.
 
@@ -135,7 +135,7 @@ Both checks are `full`-only. They generate `dev:check-security-secrets`
 (`trivy fs --scanners vuln --offline-scan --skip-db-update --skip-check-update --skip-version-check --exit-code 1 .`).
 Both map under `[profile_checks]` in `full`.
 
-They add no artifacts, hooks or duplicate secret hook. The existing staged `secret-scan` hook in `core.lefthook` stays the
+They add no artifacts, hooks or duplicate secret hook. The existing staged `secret-scan` hook in `core.prek` stays the
 only secret hook. The secret check keeps redaction mandatory and never prints secret values.
 
 The vulnerability check needs a separately provisioned offline Trivy cache. Set `TRIVY_CACHE_DIR` and run
@@ -170,8 +170,7 @@ Tags may resolve to a full commit at sync time. Only the resolved commit is stor
 `base_revision` is diagnostic git HEAD metadata only.
 
 Consumers adopt DevBase with the remote Taskfile include
-`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`), the remote lefthook `remotes`
-entry (`git_url: https://github.com/kisev/devbase.git`, `ref: main`, `configs: [remote/lefthook.yml]`), and
+`https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main` (`flatten: true`), `.pre-commit-config.yaml` and
 `task dev:setup`. No local DevBase checkout, symlink or `source` path is required. The default ref is `main`. Release
 tags become normal after a release, and a full commit SHA is optional.
 
@@ -195,8 +194,7 @@ Uncommitted content is represented by the fingerprint while `base_source.commit`
 changes only `HEAD` with unchanged content does not produce `STALE_BASE`.
 
 The engine operates on the supplied checkout and does not fetch `base_source` or configuration itself. Remote setup
-tasks are the explicit local acquisition path. Hooks run offline against local config with lefthook's tool-managed
-remote config cache.
+tasks are the explicit local acquisition path. Hooks run offline against local config.
 
 The optional `ci` profile's `ci.github` component materializes `.github/actions/devbase-setup/action.yml`. It validates
 the public HTTPS URL and full commit with no token, checks out the exact commit into a cache/temp directory keyed by URL
@@ -227,6 +225,6 @@ security workflow is part of core or the profile.
 
 The docs-site workflow builds static Node LTS/npm Pages output without a Bun pin, VitePress core pin or server runtime.
 
-Commit hooks are deterministic and file-scoped. Remote lefthook jobs check selected components before running and skip
-unselected tools. Generative LLM/OCR review runs in a separate stage and never as a blocking `pre-commit` or `pre-push`
-hook. See [Gates reference](../reference/gates.md).
+Commit hooks are deterministic and file-scoped. Sync supplies selected local jobs in `.pre-commit-config.yaml`.
+Generative LLM/OCR review runs separately and never as a blocking `pre-commit` or `pre-push` hook.
+See [Gates reference](../reference/gates.md).

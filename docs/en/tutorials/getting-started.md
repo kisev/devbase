@@ -12,7 +12,7 @@ maintenance tasks. Hooks run offline against local configuration.
 
 - Network access to GitHub when remote tasks fetch the selected DevBase ref (default `main`), plus `git`.
 - Python 3.12+ (standard library only).
-- `task` for the Taskfile contract and `lefthook` for local git hooks.
+- `task` for the Taskfile contract and `prek` for local git hooks.
 - The selected toolchain installed from explicit mise pins in `mise.toml`. See
   [Install the toolchain](../how-to/install-toolchain.md) and [Toolchain reference](../reference/toolchain.md).
 - An initialized OpenSpec project to record adoption and deviations. See
@@ -117,7 +117,7 @@ Map project gates in `.devbase/gates.toml` (project-owned).
 required = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -132,7 +132,7 @@ required = [
 
 fast = [
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
   "dev:check-docs-tombi-lint",
@@ -147,7 +147,7 @@ fast = [
 pre-push = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -163,7 +163,7 @@ pre-push = [
 full = [
   "test",
   "devbase-check",
-  "lefthook-validate",
+  "prek-validate",
   "dev:check-core-license-policy",
   "dev:check-docs-ryl-check",
   "dev:check-docs-ryl-format",
@@ -178,7 +178,7 @@ full = [
 
 [profile_checks]
 "core.sync-check" = "devbase-check"
-"core.lefthook-validate" = "lefthook-validate"
+"core.prek-validate" = "prek-validate"
 "core.license-policy" = "dev:check-core-license-policy"
 "docs.ryl-check" = "dev:check-docs-ryl-check"
 "docs.ryl-format" = "dev:check-docs-ryl-format"
@@ -225,34 +225,24 @@ tasks:
     cmds:
       - task --offline dev:check
 
-  lefthook-validate:
-    desc: Validate lefthook configuration
+  prek-validate:
+    desc: Validate prek configuration
     cmds:
-      - lefthook validate
+      - prek validate-config .pre-commit-config.yaml
 ```
 
 The project and Task include are executable. Review both before trusting the include or accepting a changed
 checksum. Task loads the include before runtime verification. Serialize Task 3.55.0 loads on a shared cache.
 Keep tool-managed caches out of Git.
 
-## 4. Configure Lefthook
+## 4. Prepare Git hooks
 
-Merge this into `lefthook.yml`, preserving your project's jobs:
+Before setup, [review any existing hooks](../how-to/update-base.md). Installing over another manager
+can chain scripts and run jobs twice. Resolve ownership and preserve project checks first.
 
-```yaml
-no_auto_install: true
-remotes:
-  - git_url: https://github.com/kisev/devbase.git
-    ref: main
-    configs: [remote/lefthook.yml]
-pre-commit:
-  jobs:
-    - name: devbase-guard
-      run: task --offline dev:hook-check
-```
-
-For a release tag, replace `main` in both snippets. For a full commit SHA use the same SHA in `ref` and
-`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` as the Task default.
+Sync creates a missing root `.pre-commit-config.yaml` with selected local jobs. The project owns this file.
+For a release tag, replace `main` in the Task include. To pin a full commit SHA use
+`https://raw.githubusercontent.com/kisev/devbase/<SHA>/remote/taskfile.yml` and its reviewed checksum.
 
 ## 5. Install and verify
 
@@ -268,10 +258,9 @@ task --offline fast
 First setup temporarily acquires the selected ref, creates missing config and gates, and syncs managed files.
 Only `.devbase/config.toml`, `.devbase/gates.toml` and `.devbase/manifest.json` belong under `.devbase/`.
 The engine, checks and selected packs live in a private external cache verified against `runtime_sha256`.
-Setup installs a Git pre-commit hook that runs `task --offline dev:hook` even for an empty commit.
-It verifies the runtime and cached Lefthook launcher before project jobs run. The launcher calls
-`task --offline dev:staged` to run selected jobs against the original index. Direct Lefthook runs rely on
-the guard for staged files and cannot enforce empty-commit preflight.
+Only `task dev:setup` runs `prek install`. Review and track `.pre-commit-config.yaml` alongside the project tasks.
+Check it with `prek validate-config .pre-commit-config.yaml`. Git runs matching staged checks offline.
+When selections or upstream jobs change, reconcile the local entries yourself.
 
 On a new clone or a missing cache, run `task dev:setup` to restore the recorded commit without changing tracked
 files. Review `task dev:sync -- --dry-run` before `task dev:sync`. Sync updates the runtime without reinstalling
@@ -315,7 +304,7 @@ Managed `devbase-*.yml` workflows and the setup action are never hand-edited. Pr
 owns triggers and is never written by sync.
 
 Remote setup tasks acquire the selected ref explicitly. Engine commands operate on a supplied checkout; the engine does
-not fetch `base_source` itself. Hooks run offline against local config with lefthook's tool-managed remote config cache.
+not fetch `base_source` itself. Hooks run offline against local config.
 See [Configure CI](../how-to/configure-ci.md) and [CI reference](../reference/ci.md).
 
 ### Optional security profile

@@ -77,7 +77,7 @@ PROJECT_OWNED_FILES = {
     "mise.toml": (
         "[tools]\n"
         'task = "3.55.0"\n'
-        'lefthook = "2.3.3"\n'
+        '"aqua:j178/prek" = "0.6.2"\n'
         'python = "3.15.3"\n'
         'node = "26.15.1"\n'
         'gitleaks = "8.30.1"\n'
@@ -108,7 +108,7 @@ SECRET_PATTERNS = [
 
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "docs.ryl-check": "dev:check-docs-ryl-check",
     "docs.ryl-format": "dev:check-docs-ryl-format",
@@ -123,7 +123,7 @@ EXPECTED_PROFILE_CHECKS = {
 EXPECTED_COMPONENTS = {
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -365,11 +365,8 @@ class DocumentationContentTest(unittest.TestCase):
         for needle in (
             "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
             "flatten: true",
-            "remotes:",
-            "git_url: https://github.com/kisev/devbase.git",
-            "ref: main",
-            "configs:",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
+            "prek install",
             "task dev:setup",
             "default ref is `main`",
             "release tags",
@@ -527,27 +524,14 @@ class DocumentationContentTest(unittest.TestCase):
             )
             self.assertIn("version: '3'", taskfile)
             self.assertIn("devbase-check:", taskfile)
-            self.assertIn("lefthook-validate:", taskfile)
+            self.assertIn("prek-validate:", taskfile)
             self.assertNotIn(".devbase/taskfile.yml", taskfile)
-            lefthook = find_block(
-                text,
-                "yaml",
-                "remotes:",
-                "https://github.com/kisev/devbase.git",
-                "remote/lefthook.yml",
-            )
-            self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
-            self.assertIn("ref: main", lefthook)
-            self.assertIn("configs:", lefthook)
-            self.assertIn("configs: [remote/lefthook.yml]", lefthook)
-            self.assertIn("no_auto_install: true", lefthook)
-            self.assertIn("name: devbase-guard", lefthook)
-            self.assertIn("run: task --offline dev:hook-check", lefthook)
+            self.assertIn("prek validate-config .pre-commit-config.yaml", taskfile)
             self.assertIn("taskfile: '{{.DEVBASE_TASKFILE | default \"", taskfile)
             self.assertIn("task --offline dev:check", taskfile)
-            self.assertIn("task --offline dev:staged", text)
-            self.assertNotIn("lefthook install", text)
-            self.assertNotIn("extends:", lefthook)
+            self.assertIn("prek install", text)
+            self.assertNotIn("dev:hook", text)
+            self.assertNotIn("dev:staged", text)
             self.assertIn("task dev:setup", text)
             self.assertIn("task dev:sync -- --dry-run", text)
             self.assertIn("task dev:sync", text)
@@ -560,10 +544,9 @@ class DocumentationContentTest(unittest.TestCase):
             self.assertNotIn('source = "../devbase"', text)
             for needle in (
                 "remote/taskfile.yml",
-                "remote/lefthook.yml",
+                ".pre-commit-config.yaml",
                 "task dev:setup",
                 "flatten: true",
-                "configs:",
                 "dev:gates",
                 "--remote",
                 "--devbase DIR",
@@ -687,7 +670,7 @@ class DocumentationContentTest(unittest.TestCase):
             for component_id in (
                 "core.sync",
                 "core.taskfile",
-                "core.lefthook",
+                "core.prek",
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
@@ -991,7 +974,7 @@ class DocumentationContentTest(unittest.TestCase):
             "cache/temp",
             "--devbase <checkout>",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "task dev:setup",
             "no local DevBase checkout",
             "runtime_sha256",
@@ -1165,7 +1148,7 @@ class DocumentationContentTest(unittest.TestCase):
                 "--devbase <checkout>",
                 "task dev:setup",
                 "remote/taskfile.yml",
-                "remote/lefthook.yml",
+                ".pre-commit-config.yaml",
                 "flatten: true",
                 "devbase_source",
                 "--remote",
@@ -1187,7 +1170,7 @@ class DocumentationContentTest(unittest.TestCase):
             "No changes",
             "ci.yml",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "task dev:setup",
             "default ref is `main`",
             "release tags",
@@ -1195,7 +1178,6 @@ class DocumentationContentTest(unittest.TestCase):
             "no local",
             "tool-managed",
             "runtime_sha256",
-            "configs:",
         ):
             self.assertIn(needle, flat(read(GETTING_STARTED)), f"{needle!r} missing from tutorial")
         en_tutorial = read(GETTING_STARTED).lower()
@@ -1336,7 +1318,7 @@ class DocumentationContentTest(unittest.TestCase):
             "auto-sync",
             "task dev:setup",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "does not fetch `base_source`",
             "openspec-verify-change",
             "opsx verify",
@@ -2041,7 +2023,7 @@ class DocumentationContentTest(unittest.TestCase):
             ".devbase/config.toml",
             ".devbase/gates.toml",
             "taskfile.yml",
-            "lefthook.yml",
+            ".pre-commit-config.yaml",
             "mise.toml",
             ".github/workflows/ci.yml",
             "docs/en/README.md",
@@ -2106,8 +2088,7 @@ class DocumentationContentTest(unittest.TestCase):
             "conventional-commits",
             "templates/planning-rules/**",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
-            "configs: [remote/lefthook.yml]",
+            ".pre-commit-config.yaml",
             "task dev:setup",
             "flatten: true",
         )
@@ -2199,7 +2180,7 @@ class DocumentationContentTest(unittest.TestCase):
             "task dev:check",
             "task fast",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "flatten: true",
             "task pre-push",
             "task full",
@@ -2903,7 +2884,7 @@ class DocumentationContentTest(unittest.TestCase):
             "fast",
             "task dev:setup",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "flatten: true",
         )
         how_to_needles = (
@@ -3164,7 +3145,7 @@ class DocumentationContentTest(unittest.TestCase):
             "auto-sync",
             "task dev:setup",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "flatten: true",
             "no local devbase checkout",
             "devbase_taskfile",
@@ -3231,9 +3212,9 @@ class DocumentationContentTest(unittest.TestCase):
             "auto-sync",
             "task dev:setup",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "flatten: true",
-            "local DevBase checkout",
+            "No persistent DevBase checkout is required",
             "does not fetch `base_source`",
         ):
             self.assertIn(needle, core_readme, f"{needle!r} missing from core profile README")
@@ -3729,10 +3710,9 @@ class DocumentationContentTest(unittest.TestCase):
             "base_fingerprint",
             "base_revision",
             "remote/taskfile.yml",
-            "remote/lefthook.yml",
+            ".pre-commit-config.yaml",
             "task dev:setup",
             "flatten: true",
-            "configs: [remote/lefthook.yml]",
             "core.sync",
             "core.taskfile",
             "exclude_components",
@@ -4279,7 +4259,7 @@ class DocumentationContentTest(unittest.TestCase):
             "stack-expansion",
             "secret-scan",
             "gitleaks protect --staged --redact --no-banner",
-            "core.lefthook",
+            "core.prek",
             "security.md",
         )
         for text in (en_security, ru_security):
@@ -4551,9 +4531,6 @@ class DocumentedExampleTest(unittest.TestCase):
             "flatten: true",
             "https://github.com/kisev/devbase.git//remote/taskfile.yml?ref=main",
         )
-        self.lefthook_yml = find_block(
-            tutorial, "yaml", "remotes:", "remote/lefthook.yml", "ref: main"
-        )
         self.assertIn("task dev:setup", tutorial)
         self.assertNotIn('source = "../devbase"', self.config_toml)
         # Exercise the documented CI override without rewriting the native include.
@@ -4567,7 +4544,6 @@ class DocumentedExampleTest(unittest.TestCase):
         (self.project / ".devbase" / "config.toml").write_text(self.config_toml, encoding="utf-8")
         (self.project / ".devbase" / "gates.toml").write_text(self.gates_toml, encoding="utf-8")
         (self.project / "taskfile.yml").write_text(self.taskfile_yml, encoding="utf-8")
-        (self.project / "lefthook.yml").write_text(self.lefthook_yml, encoding="utf-8")
         for relative, content in PROJECT_OWNED_FILES.items():
             path = self.project / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -4742,7 +4718,7 @@ class DocumentedExampleTest(unittest.TestCase):
                 ".devbase/config.toml",
                 ".devbase/gates.toml",
                 "taskfile.yml",
-                "lefthook.yml",
+                ".pre-commit-config.yaml",
                 *PROJECT_OWNED_FILES.keys(),
             }:
                 path = self.project / relative
@@ -4855,17 +4831,20 @@ class DocumentedExampleTest(unittest.TestCase):
     def test_documented_sync_check_measure_flow(self):
         self.assertIn("remote/taskfile.yml", self.taskfile_doc_yml)
         self.assertIn("flatten: true", self.taskfile_doc_yml)
-        self.assertIn("remotes:", self.lefthook_yml)
-        self.assertIn("configs:", self.lefthook_yml)
+        hook_path = self.project / ".pre-commit-config.yaml"
+        self.assertFalse(hook_path.exists())
         expected_owned = {
             ".devbase/config.toml": self.config_toml,
             ".devbase/gates.toml": self.gates_toml,
             "taskfile.yml": self.taskfile_yml,
-            "lefthook.yml": self.lefthook_yml,
             **PROJECT_OWNED_FILES,
         }
 
         bootstrap = self.run_source_cli("sync")
+        self.assertTrue(hook_path.is_file())
+        self.run_command(["prek", "validate-config", hook_path.name])
+        expected_owned[hook_path.name] = read(hook_path) + "# project customization\n"
+        hook_path.write_text(expected_owned[hook_path.name], encoding="utf-8")
 
         manifest_path = self.project / ".devbase" / "manifest.json"
         self.assertTrue(manifest_path.is_file(), "manifest .devbase/manifest.json was not created")
@@ -4883,7 +4862,7 @@ class DocumentedExampleTest(unittest.TestCase):
         self.assertEqual(manifest.get("profiles"), ["core"])
         self.assertEqual(set(manifest.get("components", [])), EXPECTED_COMPONENTS)
 
-        runtime = self.runtime(self.project)
+        self.runtime(self.project)
 
         destinations = manifest_destinations(manifest)
         self.assertGreaterEqual(
@@ -4926,17 +4905,17 @@ class DocumentedExampleTest(unittest.TestCase):
         for removed in ("gitleaks dir .", "trivy fs --scanners vuln", "yamllint"):
             self.assertNotIn(removed, "\n".join(commands.values()))
         self.run_task("dev:check-shell-shfmt", expect=1)
-        lefthook_text = devbase.render_hooks(runtime, manifest["components"])
-        self.assertNotIn("license_policy.py", lefthook_text)
-        self.assertNotIn("license-policy", lefthook_text)
-        self.assertNotIn("devbase.py licenses", lefthook_text)
-        self.assertIn("secret-scan", lefthook_text)
-        self.assertIn("gitleaks protect --staged --redact --no-banner", lefthook_text)
-        self.assertIn("ryl", lefthook_text)
-        self.assertNotIn("yamllint", lefthook_text)
-        self.assertNotIn("shellcheck", lefthook_text)
-        self.assertNotIn("shfmt", lefthook_text)
-        self.assertNotIn("oxlint", lefthook_text)
+        hooks = read(hook_path)
+        self.assertNotIn("license_policy.py", hooks)
+        self.assertNotIn("license-policy", hooks)
+        self.assertNotIn("devbase.py licenses", hooks)
+        self.assertIn("secret-scan", hooks)
+        self.assertIn("gitleaks protect --staged --redact --no-banner", hooks)
+        self.assertIn("ryl", hooks)
+        self.assertNotIn("yamllint", hooks)
+        self.assertNotIn("shellcheck", hooks)
+        self.assertNotIn("shfmt", hooks)
+        self.assertNotIn("oxlint", hooks)
 
         # Project-owned files stay untouched across every documented command.
         self.assert_project_owned_untouched(expected_owned)
@@ -5057,7 +5036,7 @@ class DocumentedExampleTest(unittest.TestCase):
                 ".devbase/config.toml",
                 ".devbase/gates.toml",
                 "taskfile.yml",
-                "lefthook.yml",
+                ".pre-commit-config.yaml",
             }:
                 self.assertEqual(after[relative], value, f"project-owned file changed: {relative}")
 
@@ -5316,7 +5295,7 @@ class DocumentedExampleTest(unittest.TestCase):
                 """
                 required = [
                   "devbase-check",
-                  "lefthook-validate",
+                  "prek-validate",
                   "dev:check-core-license-policy",
                   "dev:check-docs-ryl-check",
                   "dev:check-docs-ryl-format",
@@ -5324,14 +5303,14 @@ class DocumentedExampleTest(unittest.TestCase):
 
                 fast = [
                   "devbase-check",
-                  "lefthook-validate",
+                  "prek-validate",
                   "dev:check-docs-ryl-check",
                   "dev:check-docs-ryl-format",
                 ]
 
                 pre-push = [
                   "devbase-check",
-                  "lefthook-validate",
+                  "prek-validate",
                   "dev:check-core-license-policy",
                   "dev:check-docs-ryl-check",
                   "dev:check-docs-ryl-format",
@@ -5339,7 +5318,7 @@ class DocumentedExampleTest(unittest.TestCase):
 
                 full = [
                   "devbase-check",
-                  "lefthook-validate",
+                  "prek-validate",
                   "dev:check-core-license-policy",
                   "dev:check-docs-ryl-check",
                   "dev:check-docs-ryl-format",
@@ -5347,7 +5326,7 @@ class DocumentedExampleTest(unittest.TestCase):
 
                 [profile_checks]
                 "core.sync-check" = "devbase-check"
-                "core.lefthook-validate" = "lefthook-validate"
+                "core.prek-validate" = "prek-validate"
                 "core.license-policy" = "dev:check-core-license-policy"
                 "docs.ryl-check" = "dev:check-docs-ryl-check"
                 "docs.ryl-format" = "dev:check-docs-ryl-format"
@@ -5388,7 +5367,7 @@ class DocumentedExampleTest(unittest.TestCase):
             {
                 "core.sync",
                 "core.taskfile",
-                "core.lefthook",
+                "core.prek",
                 "core.editorconfig",
                 "core.license",
                 "core.license-policy",
@@ -5417,20 +5396,20 @@ class DocumentedExampleTest(unittest.TestCase):
             set(commands),
             {
                 "dev:check-core-sync-check",
-                "dev:check-core-lefthook-validate",
+                "dev:check-core-prek-validate",
                 "dev:check-core-license-policy",
                 "dev:check-docs-ryl-check",
                 "dev:check-docs-ryl-format",
             },
         )
-        lefthook_text = devbase.render_hooks(self.runtime(single), manifest["components"])
-        self.assertNotIn("license_policy.py", lefthook_text)
-        self.assertNotIn("license-policy", lefthook_text)
-        self.assertNotIn("devbase.py licenses", lefthook_text)
-        self.assertIn("ryl", lefthook_text)
-        self.assertNotIn("yamllint", lefthook_text)
+        hooks = read(single / ".pre-commit-config.yaml")
+        self.assertNotIn("license_policy.py", hooks)
+        self.assertNotIn("license-policy", hooks)
+        self.assertNotIn("devbase.py licenses", hooks)
+        self.assertIn("ryl", hooks)
+        self.assertNotIn("yamllint", hooks)
         for absent_job in ("tombi", "markdownlint", "mdformat", "ruff", "ty check"):
-            self.assertNotIn(absent_job, lefthook_text)
+            self.assertNotIn(absent_job, hooks)
 
     def test_fixture_source_files_contain_no_secret_material(self):
         for relative, content in PROJECT_OWNED_FILES.items():

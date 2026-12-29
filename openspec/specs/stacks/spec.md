@@ -23,7 +23,7 @@ The `python` profile MUST include `python.uv` and `python.pytest` alongside `pyt
 
 #### Scenario: Python pytest stays out of fast and commit hooks
 
-- **WHEN** gates and lefthook output are rendered for a project selecting `python.pytest`
+- **WHEN** gates and pre-commit configuration are rendered for a project selecting `python.pytest`
 - **THEN** `dev:check-python-pytest` is absent from `fast`, no `pytest` hook job exists, and the hook set stays
   deterministic and file-scoped
 
@@ -55,7 +55,7 @@ hook.
 
 #### Scenario: Vitest stays out of fast and commit hooks
 
-- **WHEN** gates and lefthook output are rendered for the `typescript` preset
+- **WHEN** gates and pre-commit configuration are rendered for the `typescript` preset
 - **THEN** `dev:check-typescript-vitest` is absent from `fast` and no hook exists for `typescript.oxfmt`,
   `typescript.tsc` or `typescript.vitest`
 
@@ -249,7 +249,7 @@ durations for clean install/binary starts of new tools, stack checks, sync/check
 ### Requirement: Shell format checks share tracked file selection
 
 With `shell.shfmt` selected, `dev:check-shell-shfmt` in `fast` and `full` MUST check existing
-regular tracked `.sh` working copies once each. Both tree and staged checks MUST exclude
+regular tracked `.sh` working copies once each. Tree checks MUST exclude
 `.git`, `.agents` and `.devbase` directories and honor `overrides.exclude` plus
 `overrides.paths.shfmt`. Explicit paths MUST only narrow the selection. Empty selections
 MUST pass without invoking shfmt. Git, configuration and tool failures MUST block the check.
@@ -270,26 +270,30 @@ MUST pass without invoking shfmt. Git, configuration and tool failures MUST bloc
 
 ### Requirement: Shell hooks check staged script content
 
-The generated and remote hooks MUST work offline with both default and `doublestar` matchers,
-preserve the active index and check only added, changed or renamed eligible staged scripts
-using their indexed bytes. Unselected components MUST skip the formatter.
+Selected shell formatting hooks MUST pass matching staged scripts directly to shfmt in check
+mode. Selection MUST use native file filters, including the delivered exclusions. No staged
+Python file reader or alternate index manager is required. Tree checks retain their own selection.
 
 #### Scenario: Partial staging in an alternate index
 
-- **WHEN** `a/b/c/two words.sh` is malformed only in the alternate index
-- **THEN** the hook fails even with a clean working copy and leaves both copies intact
-- **AND** the reverse case passes the hook and fails the tree check
+- **WHEN** a project invokes its hook with an alternate index and partial edits
+- **THEN** native selection and restoration apply without an additional DevBase index reader
+
+#### Scenario: Nested paths and project indentation
+
+- **WHEN** a staged `a/b/c/two words.sh` conflicts with the project's indentation
+- **THEN** the hook reports the formatting error without applying a fix
 
 #### Scenario: Excluded changes only
 
-- **WHEN** staged paths contain only deletions, symlinks, excluded scripts and unrelated files
-- **THEN** neither hook invokes shfmt
+- **WHEN** the staged list contains only deletions, excluded scripts and unrelated files
+- **THEN** the formatter does not run
 
 ### Requirement: Tombi respects native per-check overrides
 
 Selected `docs.tombi` MUST retain both offline lint and format checks in fast and full. Tree and staged
 checks MUST honor native `[[overrides]]` and `[files]` exclusions in project-owned `tombi.toml`.
-Local and remote consumers MUST check each matching root and nested staged file once with either matcher.
+The native manager MUST pass matching root and nested files to each selected check.
 
 #### Scenario: Preserve vendored formatting
 
@@ -303,16 +307,16 @@ Local and remote consumers MUST check each matching root and nested staged file 
 
 #### Scenario: Remote advances before resync
 
-- **WHEN** the remote advances after setup with `doublestar` enabled
-- **THEN** the locked jobs handle nested paths with spaces offline and only valid deselection skips them
+- **WHEN** the remote advances after setup
+- **THEN** the delivered jobs keep handling nested paths with spaces offline
 
 ### Requirement: Optional offline uv schema validation
 
 `overrides.tombi_uv` MUST accept only unique exact project-relative `pyproject.toml`
 paths with `docs.tombi` selected. Ordinary lint and format MUST retain their coverage.
-After successful lint the tree check and staged lint job MUST run at most one extra offline
-Tombi batch over selected working copies, respecting native file and lint exclusions.
-Absent or empty opt-in and empty staged intersections MUST add no invocation.
+After successful lint the tree check MUST retain the additional offline Tombi batch for
+opted-in paths in fast and full, respecting file and lint exclusions. Staged hooks MUST
+use native Tombi lint and format only. Empty selections MUST add no invocation.
 
 #### Scenario: Explicit scope and filters
 
@@ -322,8 +326,9 @@ Absent or empty opt-in and empty staged intersections MUST add no invocation.
 
 #### Scenario: Partial stage
 
-- **WHEN** only the nested file is staged and its working copy differs from the index
-- **THEN** the staged job validates that working copy and ignores the unstaged root file
+- **WHEN** only the nested file is staged and it violates a rule exclusive to the extra uv schema
+- **THEN** the staged jobs run ordinary Tombi checks and invoke no schema helper
+- **AND** fast and full still detect that violation on the corresponding working copy
 
 ### Requirement: Verified uv schema input
 
@@ -343,17 +348,16 @@ directives MUST fail closed without fetching replacements.
 
 ### Requirement: Staged path readers see indexed content
 
-After sync from `d3c67ea` to this revision, native staged path readers MUST see
-the active index's regular file bytes and executable modes at their original relative
-paths. This supersedes the earlier working-copy rule for staged Tombi including
-`overrides.tombi_uv`. Tree jobs MUST retain working-copy semantics and native filters.
+For ordinary partially staged text files, the native manager MUST run eligible checks against
+the staged version and restore pending edits on normal success or failure. DevBase MUST expose
+the manager's own limitations, including temporary worktree changes. Tree jobs MUST retain
+working-copy semantics. No independent byte, mode, filter or crash recovery guarantee is added.
 
 #### Scenario: Split edits
 
-- **WHEN** a nested opted-in pyproject, TOML formatting, YAML or a project reader sees
-  invalid staged input and a valid working copy
-- **THEN** the commit fails
-- **AND** reversing the inputs passes the staged check while tree checks still see the edits
+- **WHEN** an ordinary Python file has a lint failure only in its staged version
+- **THEN** the commit fails and the pending fix is restored
+- **AND** reversing the inputs permits commit while the tree linter still sees the pending error
 
 ### Requirement: Go formatting check propagates gofmt failures
 
@@ -392,6 +396,6 @@ check.
 
 #### Scenario: Standard Go hook remains unchanged
 
-- **WHEN** the change is inspected for hook behavior
-- **THEN** `templates/hooks/go.fmt.yml` still runs on staged `*.go` files with its existing status-preserving command
-  and is not modified
+- **WHEN** staged Go files include a path with spaces
+- **THEN** the configured hook passes each matching path as one argument to `gofmt -l`
+- **AND** both tool errors and listed formatting violations block the commit

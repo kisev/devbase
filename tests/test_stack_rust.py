@@ -15,6 +15,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests.remote_target import fixture_env
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "devbase.py"
 RUST_DIR = REPO / "stacks" / "rust"
@@ -42,14 +44,14 @@ RUST_CHECK_KEYS = {
 
 CORE_PROFILE_CHECKS = {
     "core.sync-check": "dev:check-core-sync-check",
-    "core.lefthook-validate": "dev:check-core-lefthook-validate",
+    "core.prek-validate": "dev:check-core-prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
 }
 
 CORE_COMPONENTS = (
     "core.sync",
     "core.taskfile",
-    "core.lefthook",
+    "core.prek",
     "core.editorconfig",
     "core.license",
     "core.license-policy",
@@ -114,7 +116,7 @@ class RustStackContractTests(unittest.TestCase):
         *extra: str,
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        run_env = os.environ.copy()
+        run_env = fixture_env()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             run_env.pop(key, None)
@@ -142,7 +144,7 @@ class RustStackContractTests(unittest.TestCase):
             if source is None:
                 source = REPO
             commit = subprocess.check_output(
-                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ["git", "-C", str(source), "rev-parse", "HEAD"], text=True, env=fixture_env()
             ).strip()
             digest = hashlib.sha256((source / "remote/taskfile.yml").read_bytes()).hexdigest()
             extra = (*extra, "--expected-commit", commit, "--expected-include-sha256", digest)
@@ -186,7 +188,7 @@ class RustStackContractTests(unittest.TestCase):
             for task in (
                 "test",
                 checks.get("core.sync-check"),
-                checks.get("core.lefthook-validate"),
+                checks.get("core.prek-validate"),
                 checks.get("rust.rustfmt"),
             )
             if task is not None
@@ -280,7 +282,7 @@ class RustStackContractTests(unittest.TestCase):
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         runtime = self.runtime_dir(project)
-        run_env = os.environ.copy()
+        run_env = fixture_env()
         run_env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("DEVBASE_HOME", "CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             run_env.pop(key, None)
@@ -511,9 +513,7 @@ class RustStackContractTests(unittest.TestCase):
             runtime = self.runtime_dir(project)
             for runtime_input in (
                 "scripts/devbase.py",
-                "scripts/devbase_hooks.py",
                 "remote/taskfile.yml",
-                "remote/lefthook.yml",
                 "stacks/rust/checks.toml",
                 "templates/hooks/rust.rustfmt.yml",
                 "packs/licenses/license_policy.py",
@@ -547,7 +547,7 @@ class RustStackContractTests(unittest.TestCase):
 
         hook_text = self.render_hooks(preset)
         self.assertIn("name: rustfmt", hook_text)
-        self.assertIn("rustfmt --check {staged_files}", hook_text)
+        self.assertIn("rustfmt --check", hook_text)
         for tier_only in (
             "name: nextest",
             "name: deny",
@@ -822,8 +822,8 @@ class RustStackContractTests(unittest.TestCase):
         self.assertTrue((project / "clippy.toml").is_file())
         hook_text = self.render_hooks(project)
         self.assertIn("name: rustfmt", hook_text)
-        self.assertIn('glob: "*.rs"', hook_text)
-        self.assertIn("run: rustfmt --check {staged_files}", hook_text)
+        self.assertIn(r"\.rs$", hook_text)
+        self.assertIn("entry: rustfmt --check", hook_text)
 
     def test_isolated_offline_sync_check(self) -> None:
         project = self.make_project(name="offline")
@@ -848,32 +848,15 @@ class RustStackContractTests(unittest.TestCase):
         self.assertIn("OK", check.stdout)
 
     def test_staged_runtime_hooks_run_selected_jobs_offline(self) -> None:
-        self.assertIsNotNone(shutil.which("lefthook"), "lefthook must be installed")
+        self.assertIsNotNone(shutil.which("prek"), "prek must be installed")
         project = self.make_project(name="staged-hooks")
-        (project / "remote").mkdir(parents=True)
-        (project / "remote" / "lefthook.yml").write_bytes(
-            (REPO / "remote" / "lefthook.yml").read_bytes()
-        )
-        (project / "lefthook.yml").write_text(
-            "no_auto_install: true\n"
-            "extends: [remote/lefthook.yml]\n"
-            "\n"
-            "pre-commit:\n"
-            "  jobs:\n"
-            "    - name: devbase-guard\n"
-            "      run: task --offline dev:hook-check\n",
-            encoding="utf-8",
-        )
         sync = self.run_cli("sync", project)
         self.assertEqual(sync.returncode, 0, self.combined(sync))
-        runtime = self.runtime_dir(project)
-        env = os.environ.copy()
+        env = fixture_env()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         for key in ("CI", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             env.pop(key, None)
         env["XDG_CACHE_HOME"] = str(self.base / "cache")
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
         for command in (
             ["git", "init", "-qb", "main"],
             ["git", "config", "user.name", "DevBase Stack Test"],
@@ -900,17 +883,7 @@ class RustStackContractTests(unittest.TestCase):
         hook_env = env.copy()
         hook_env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
         staged = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,
@@ -925,17 +898,7 @@ class RustStackContractTests(unittest.TestCase):
         self.make_fake_tools(fake_bin, ("rustfmt",), log, exit_code=5)
         log.unlink(missing_ok=True)
         failure = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                str(runtime / "scripts" / "devbase.py"),
-                "staged",
-                "--project",
-                str(project),
-                "--devbase",
-                str(runtime),
-            ],
+            ["prek", "run"],
             cwd=project,
             env=hook_env,
             capture_output=True,

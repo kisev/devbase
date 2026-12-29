@@ -103,9 +103,10 @@ unrelated project files.
 
 ### Requirement: Common skeleton implements current foundation contracts
 
-The common skeleton MUST provide project-owned configuration, gates, Task and Lefthook entrypoints,
+The common skeleton MUST provide project-owned configuration, gates, Task and prek entrypoints,
 mise pins, agents, a CI caller and bilingual guidance. Rendering MUST work offline without a mandatory
-checkout parameter. One setup MUST initialize the external runtime and install hooks.
+checkout parameter. One setup MUST initialize the external runtime and install hooks from the root
+`.pre-commit-config.yaml` using native prek.
 
 #### Scenario: Common skeleton renders, parses and preserves gates
 
@@ -128,14 +129,14 @@ checkout parameter. One setup MUST initialize the external runtime and install h
 
 - **WHEN** config and mise are rendered
 - **THEN** defaults select core and CI without a local source, provide license holder/year without SPDX,
-  empty policy lists and overrides, and pin Task, Lefthook, Python, Gitleaks, Trivy, actionlint and zizmor without Bun
+  overrides and no license policy lists, and pin Task, prek, Python, Gitleaks, Trivy, actionlint and zizmor without Bun
 
 #### Scenario: Common gates and task wiring preserve tiers
 
 - **WHEN** generated entrypoints and gates are inspected
-- **THEN** Task flattens the native remote include with a verified local CI override and Lefthook runs offline
-- **AND** sync, Lefthook validation, license and both CI checks map into full, CI runs in fast and
-  license policy runs only in pre-push and full
+- **THEN** Task flattens the native remote include with a verified local CI override and prek runs offline
+- **AND** sync, prek validation, license and both CI checks map into full, CI runs in fast and
+  the advisory license task runs only in pre-push and full
 
 #### Scenario: Common CI caller and docs keep boundaries
 

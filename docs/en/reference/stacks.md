@@ -5,7 +5,7 @@
 DevBase ships additive stack profiles over the centralized component catalog: `python` and `rust` are expanded presets
 over four components each, while `typescript` and `go` are optional profiles. The legacy `node` profile remains
 available. `core` always applies, and only selected components materialize artifacts, generated
-`dev:check-<profile>-<id>` tasks and per-component lefthook jobs. See [Components](components.md) for the full catalog
+`dev:check-<profile>-<id>` tasks and per-component prek jobs. See [Components](components.md) for the full catalog
 and [Gates](gates.md) for tier rules.
 
 ## Selecting expanded stack components
@@ -24,22 +24,14 @@ extensions = []
 
 ## Staged inputs
 
-The installed pre-commit hook and `task --offline dev:staged` check the active Git index,
-including on the first commit. A missing staged destination stops the run before file
-filters apply. Restore its working copy or stage the deletion. Renames require only the
-destination. Tree checks still read working files.
+Git invokes prek with the project's `.pre-commit-config.yaml`. Native filters select staged files.
+Local checks use prepared tools offline. Missing tools fail matching jobs. Ordinary staged linting
+needs no Task include, DevBase runtime or hook cache. A project push gate invoking Task still
+needs its offline Task cache.
 
-Read-only jobs run in place when staged files match. For partial edits DevBase copies
-visible project files and the active index into a temporary directory. Only split
-destinations receive indexed bytes and executable modes. Other local edits remain
-visible. Independent jobs can still require a staged deletion, such as a package manifest.
-
-The view shares Git metadata and can link ignored data back to writable originals.
-Even `ruff check` can populate an existing ignored `.ruff_cache` through a link.
-Use trusted jobs, private dependencies and disposable caches. Keep `TMPDIR` and
-persistent logs outside the checkout. Explicit `stage_fixed` projects retain
-Lefthook's native stash and re-stage behavior. For timing comparisons keep staged
-blobs and jobs identical and change only the unstaged bytes.
+For ordinary partially staged text, prek temporarily hides unstaged edits and restores them on
+success or failure. Use separate worktrees for concurrent edits. Inspect local changes after an
+interruption. DevBase adds no snapshot or recovery layer. Tree checks read working copies.
 
 ## Keep your Tombi rules
 
@@ -91,8 +83,8 @@ lint.enabled = false
 ```
 
 Run `task dev:check-docs-tombi-lint` and `task dev:check-docs-tombi-format` to check the tree.
-The synced and remote pre-commit jobs use the same rules for staged paths, including nested files with
-`glob_matcher: doublestar`. Tombi opens the staged files at their project-relative paths.
+The pre-commit jobs pass matching root and nested paths to Tombi using project-relative names.
+Tombi applies the same exclusions to staged files.
 Neither check rewrites files.
 
 ### Check tool.uv with a pinned schema
@@ -118,9 +110,9 @@ download is required. Missing or corrupt inputs block the check. Restore a damag
 with `task dev:setup` from the reviewed revision.
 
 The batch uses the root `tombi.toml` file filters and native `[[overrides]]` lint switches.
-Tree discovery respects `files.include`. The hook passes only explicitly staged paths on the
-list, using indexed content and Tombi's explicit-path semantics. File exclusions and lint
-disables apply. A format-only exclusion keeps lint active. Remove conflicting `#:schema`
+Tree discovery respects `files.include`. Only `fast` and `full` include the extra schema check.
+Staged hooks run ordinary Tombi lint and format only. File and lint exclusions apply.
+A format-only exclusion keeps lint active. Remove conflicting `#:schema`
 or `# tombi:` directives from selected files. The extra pass treats warnings as errors.
 Ordinary lint and format retain their settings and cache. Other external schemas, such as
 Ruff or Mypy, still depend on their availability to ordinary Tombi.
@@ -145,8 +137,8 @@ shfmt = ["vendor/**"]
 
 `task dev:check-shell-shfmt` checks the working copies of tracked regular `.sh` files in `fast` and `full`.
 Use `git add` to include new scripts. Untracked dependencies, symlinks and scripts under `.agents`, `.git`
-or `.devbase` are skipped. The pre-commit job reads changed script bytes from the active Git index, including
-partial staging. Both modes use the visible project EditorConfig settings. The check never writes files.
+or `.devbase` are skipped. The pre-commit job passes matching staged paths directly to shfmt in check mode.
+Both modes use project EditorConfig settings and leave files unchanged.
 
 Global and shfmt exclusions add up. Match paths from the project root, case sensitively. `*`, `?` and character
 classes match within one segment. `**` matches zero or more segments. To restrict a check further, pass literal
@@ -156,11 +148,10 @@ Task supplies `DEVBASE_RUNTIME` to the check. Internal CLI examples:
 
 ```text
 python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt -- "tools/build app.sh"
-python3 -I -B "$DEVBASE_RUNTIME/scripts/devbase.py" check-shfmt --staged -- "tools/build app.sh"
 ```
 
-The staged hook uses the locked engine until `task dev:sync`. Sync may remove `.editorconfig` if
-its component is excluded. Save any settings you want to keep before changing ownership.
+Review the hook's `exclude` regex after changing path rules. Sync may remove a previously managed
+`.editorconfig` if its component is excluded. Save any settings you want to keep before changing ownership.
 
 ## Python: uv, ruff, ty and pytest
 

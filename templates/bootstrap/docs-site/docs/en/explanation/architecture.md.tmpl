@@ -18,8 +18,9 @@ The documentation site is a thin static artifact built from Markdown by VitePres
 
 ## Offline boundary
 
-DevBase uses remote GitHub Taskfile and Lefthook includes. `task dev:setup` installs offline hooks and restores
-the locked revision on clones. Only `task dev:sync` follows updates to that ref. Managed-file verification stays
+Task includes DevBase from GitHub. `task dev:setup` uses prek to install offline hooks from the project's
+`.pre-commit-config.yaml` and restores the locked revision on clones.
+Use `task dev:sync -- --target-commit <full-sha>` for updates. Managed-file verification stays
 deterministic, and building after `npm ci` uses only local dependencies and content: no network is needed during
 `docs:build`. `npm ci` itself installs from the npm registry in CI or local development. The optional
 `npm run docs:llms` script derives `llms.txt` and `llms-full.txt` only from local `docs/en` and `docs/ru` Markdown

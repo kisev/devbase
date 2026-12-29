@@ -1,7 +1,6 @@
 """Project Tombi rules survive sync and govern both generated check paths."""
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from scripts import devbase
-from tests.remote_target import target_args
+from tests.remote_target import fixture_env, target_args
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = (sys.executable, str(ROOT / "scripts/devbase.py"), "--devbase", str(ROOT))
@@ -48,12 +47,10 @@ class ProjectTombiTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LEFTHOOK"))}
+        self.env = fixture_env()
         for key in ("CI", "DEVBASE_HOME", "DEVBASE_SOURCE", "DEVBASE_TASKFILE"):
             self.env.pop(key, None)
         self.env.update(
-            GIT_CONFIG_GLOBAL=os.devnull,
-            GIT_CONFIG_NOSYSTEM="1",
             NO_COLOR="1",
             XDG_CACHE_HOME=self.enterContext(tempfile.TemporaryDirectory()),
             DEVBASE_SOURCE=str(ROOT),
@@ -70,7 +67,6 @@ class ProjectTombiTests(unittest.TestCase):
         (self.root / "taskfile.yml").write_text(
             f"version: '3'\nincludes:\n  dev:\n    taskfile: {ROOT}/remote/taskfile.yml\n    flatten: true\n"
         )
-        (self.root / "lefthook.yml").write_text(devbase.render_hooks(ROOT, ["docs.tombi"]))
         self.call(*ENGINE, "setup", "--remote")
 
     def test_native_overrides_for_tree_and_staged_paths(self) -> None:
@@ -95,8 +91,7 @@ lint.enabled = false
         normal = "a/b/c/normal.toml"
         ignored = "server/Cargo.toml"
         bad = '""=1\n'
-        jobs = (self.root / "lefthook.yml").read_text()
-        hook = ("lefthook", "run", "pre-commit", "--no-auto-install", "--no-tty", "--job")
+        hook = ("prek", "run")
         for name, failing in (
             (ignored, ()),
             (vendor, ("lint",)),
@@ -111,17 +106,13 @@ lint.enabled = false
                 job = f"tombi-{check}"
                 fails = check in failing
                 self.call("task", "--offline", f"dev:check-docs-{job}", fails=fails)
-                for matcher in ("", "glob_matcher: doublestar\n"):
-                    with self.subTest(name=name, check=check, matcher=matcher):
-                        (self.root / "lefthook.yml").write_text(matcher + jobs)
-                        result = self.call(*hook, job, fails=fails)
-                        if fails:
-                            diagnostic = (
-                                "an empty key is discouraged"
-                                if check == "lint"
-                                else "is not formatted"
-                            )
-                            self.assertEqual(result.count(diagnostic), 1, result)
+                with self.subTest(name=name, check=check):
+                    result = self.call(*hook, job, fails=fails)
+                    if fails:
+                        diagnostic = (
+                            "an empty key is discouraged" if check == "lint" else "is not formatted"
+                        )
+                        self.assertEqual(result.count(diagnostic), 1, result)
             self.assertEqual(path.read_text(), bad)
             if name != ignored and name != normal:
                 self.call("git", "rm", "-f", name)
@@ -150,13 +141,9 @@ lint.enabled = false
                     "task", "--offline", f"dev:check-docs-tombi-{check}", fails=rules == strict
                 )
                 self.call(
-                    "lefthook",
+                    "prek",
                     "run",
-                    "pre-commit",
-                    "--job",
                     f"tombi-{check}",
-                    "--no-auto-install",
-                    "--no-tty",
                     fails=rules == strict,
                 )
         gates = self.config.with_name("gates.toml")

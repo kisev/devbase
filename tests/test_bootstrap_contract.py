@@ -29,7 +29,6 @@ COMMON_FILES = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml.tmpl",
     "mise.toml.tmpl",
     "taskfile.yml.tmpl",
 }
@@ -42,14 +41,13 @@ COMMON_DESTINATIONS = {
     "changelog/ru.md",
     "docs/en/README.md",
     "docs/ru/README.md",
-    "lefthook.yml",
     "mise.toml",
     "taskfile.yml",
     "AGENTS.md",
 }
 EXPECTED_TOOLS = {
     "task": "3.55.0",
-    "lefthook": "2.3.3",
+    "aqua:j178/prek": "0.6.2",
     "python": "3.15.3",
     "gitleaks": "8.30.1",
     "trivy": "0.77.0",
@@ -59,7 +57,7 @@ EXPECTED_TOOLS = {
 }
 EXPECTED_PROFILE_CHECKS = {
     "core.sync-check": "devbase-check",
-    "core.lefthook-validate": "lefthook-validate",
+    "core.prek-validate": "prek-validate",
     "core.license-policy": "dev:check-core-license-policy",
     "ci.actionlint": "dev:check-ci-actionlint",
     "ci.zizmor": "dev:check-ci-zizmor",
@@ -779,8 +777,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 REPO / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__")
             )
         (source / "scripts").mkdir()
-        for script in ("devbase.py", "devbase_hooks.py"):
-            shutil.copy2(REPO / "scripts" / script, source / "scripts")
+        shutil.copy2(REPO / "scripts/devbase.py", source / "scripts")
         git_env = {k: v for k, v in offline_env().items() if not k.startswith("GIT_")}
         git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "test: freeze runtime"]):
@@ -809,8 +806,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
                 self.assertEqual(render.returncode, 0, combined(render))
                 config = tomllib.loads((project / ".devbase/config.toml").read_text())
                 self.assertNotIn("source", config["devbase"])
-                with (project / "lefthook.yml").open("a") as hooks:
-                    hooks.write("    - name: project-check\n      run: 'true'\n")
+                hooks = project / ".pre-commit-config.yaml"
+                self.assertFalse(hooks.exists())
                 before = snapshot_tree(project)
                 sync = run_command(
                     [
@@ -833,6 +830,21 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     env,
                 )
                 self.assertEqual(sync.returncode, 0, combined(sync))
+                config_text = hooks.read_text()
+                self.assertIn("repo: local", config_text)
+                self.assertIn("language: unsupported", config_text)
+                self.assertIn("id: actionlint", config_text)
+                self.assertIn("id: zizmor-workflows", config_text)
+                self.assertNotIn("commit-msg", config_text)
+                self.assertNotIn("commitlint", config_text)
+                self.assertNotIn("pre-push", config_text)
+                hooks.write_text(
+                    config_text + "      - id: project-check\n"
+                    "        name: project-check\n"
+                    "        language: unsupported\n"
+                    "        entry: git status --short\n"
+                    "        pass_filenames: false\n"
+                )
                 after = snapshot_tree(project)
                 for path, content in before.items():
                     self.assertEqual(after[path], content, path)
@@ -841,7 +853,12 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     DEVBASE_SOURCE=str(source),
                     DEVBASE_TASKFILE=str(source / "remote/taskfile.yml"),
                 )
-                for args in (["dev:sync"], ["dev:sync", "--", "--dry-run"], ["devbase-check"]):
+                for args in (
+                    ["dev:sync"],
+                    ["dev:sync", "--", "--dry-run"],
+                    ["devbase-check"],
+                    ["prek-validate"],
+                ):
                     result = run_command(["task", "--offline", *args], project, env)
                     self.assertEqual(result.returncode, 0, combined(result))
                     if args[0] == "dev:sync":
@@ -943,7 +960,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             )
             self.assertEqual(raw_gates["profile_checks"], EXPECTED_PROFILE_CHECKS)
 
-    def test_taskfile_lefthook_and_ci_caller_contract(self) -> None:
+    def test_taskfile_prek_and_ci_caller_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = self._render_common(root)
@@ -958,11 +975,14 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertNotIn("core.secrets", taskfile)
             self.assertNotIn("core.vulnerabilities", taskfile)
             self.assertIn("task --offline dev:check", task_block(taskfile, "devbase-check"))
-            self.assertIn("lefthook validate", task_block(taskfile, "lefthook-validate"))
+            self.assertIn(
+                "prek validate-config .pre-commit-config.yaml",
+                task_block(taskfile, "prek-validate"),
+            )
 
             fast_calls = task_calls(task_block(taskfile, "fast"))
             self.assertIn("devbase-check", fast_calls)
-            self.assertIn("lefthook-validate", fast_calls)
+            self.assertIn("prek-validate", fast_calls)
             self.assertIn("dev:check-ci-actionlint", fast_calls)
             self.assertIn("dev:check-ci-zizmor", fast_calls)
             self.assertNotIn("dev:check-core-license-policy", fast_calls)
@@ -985,19 +1005,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
             for commit_gate in ("commit-msg", "commitlint"):
                 self.assertNotIn(commit_gate, taskfile.lower())
 
-            lefthook = (project / "lefthook.yml").read_text(encoding="utf-8")
-            self.assertIn("remotes:", lefthook)
-            self.assertIn("git_url: https://github.com/kisev/devbase.git", lefthook)
-            self.assertIn("ref: main", lefthook)
-            self.assertIn("configs:", lefthook)
-            self.assertIn("configs: [remote/lefthook.yml]", lefthook)
-            self.assertIn("no_auto_install: true", lefthook)
-            self.assertIn("name: devbase-guard", lefthook)
-            self.assertIn("run: task --offline dev:hook-check", lefthook)
-            self.assertNotIn("extends:", lefthook)
-            self.assertNotIn(".devbase/lefthook.yml", lefthook)
-            self.assertNotIn("commit-msg", lefthook)
-            self.assertNotIn("commitlint", lefthook.lower())
+            self.assertIn("task: dev:setup", task_block(taskfile, "hooks"))
+            self.assertNotIn("prek install", taskfile)
 
             ci_text = (project / ".github/workflows/ci.yml").read_text(encoding="utf-8")
             self.assertIn("pull_request:", ci_text)
@@ -1026,7 +1035,7 @@ class CommonSkeletonContractTests(unittest.TestCase):
             self.assertIn("contents: read", ci_text)
             self.assertNotIn("commitlint", ci_text.lower())
 
-            for path in (project / "taskfile.yml", project / "lefthook.yml", project / "mise.toml"):
+            for path in (project / "taskfile.yml", project / "mise.toml"):
                 lowered = path.read_text(encoding="utf-8").lower()
                 self.assertNotIn("commitlint", lowered, f"commitlint added in {path}")
 
@@ -1046,7 +1055,6 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     tomllib.loads((COMMON / raw).read_text(encoding="utf-8"))
             yaml_paths = {
                 project / "taskfile.yml": ("version", "includes", "tasks"),
-                project / "lefthook.yml": ("remotes",),
                 project / ".github/workflows/ci.yml": (
                     "name",
                     "on",
@@ -1059,7 +1067,6 @@ class CommonSkeletonContractTests(unittest.TestCase):
                     assert_yaml_structure(self, path, root_keys)
             raw_yaml = {
                 COMMON / "taskfile.yml.tmpl": ("version", "includes", "tasks"),
-                COMMON / "lefthook.yml.tmpl": ("remotes",),
                 COMMON / ".github/workflows/ci.yml.tmpl": (
                     "name",
                     "on",
@@ -1086,6 +1093,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
             for doc in (en, ru):
                 self.assertIn("https://github.com/kisev/devbase.git", doc)
                 self.assertIn("task dev:setup", doc)
+                self.assertIn(".pre-commit-config.yaml", doc)
+                self.assertIn("prek", doc)
                 self.assertIn("dev:sync", doc)
             for path, text in ((en_path, en), (ru_path, ru)):
                 for line in text.splitlines():
@@ -1167,6 +1176,8 @@ class CommonSkeletonContractTests(unittest.TestCase):
             "no local devbase checkout is required",
             "temporary setup fetch",
             "project-owned",
+            ".pre-commit-config.yaml",
+            "prek",
             ".github/workflows/ci.yml",
             "multilingual changelog",
             "changelog/en.md",
