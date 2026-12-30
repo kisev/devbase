@@ -10,6 +10,8 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-30
+
 ### Security
 
 - **Breaking**. [Repeat setup](../docs/en/how-to/update-base.md) to protect every installed
