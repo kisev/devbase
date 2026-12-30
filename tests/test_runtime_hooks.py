@@ -111,6 +111,85 @@ class TestLinkedHooks(fixtures.GitConsumerFixture):
 
 class TestNativeHooks(fixtures.GitConsumerFixture):
     @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
+    def test_all_installed_events_check_modes_before_prek(self, subtests):
+        def git(*args):
+            return self.run_tool("git", *args)
+
+        note = self.project / "notes.txt"
+        note.write_text("base\n")
+        git("add", note.name)
+        git("commit", "-qm", "test: base")
+        old = git("rev-parse", "HEAD")
+        message = ".git/COMMIT_EDITMSG"
+        events = {
+            "pre-commit": [],
+            "commit-msg": [message],
+            "prepare-commit-msg": [message, "message"],
+            "post-commit": [],
+            "pre-merge-commit": [],
+            "post-merge": ["0"],
+            "pre-rebase": ["main"],
+            "post-rewrite": ["amend"],
+            "post-checkout": [old, "HEAD", "1"],
+            "pre-push": ["origin", str(self.project.parent / "remote.git")],
+        }
+        config = self.project / ".pre-commit-config.yaml"
+        config.write_text(
+            f"""default_install_hook_types: &events [{", ".join(events)}]
+repos:
+  - repo: local
+    hooks:
+      - id: witness
+        name: Witness
+        language: unsupported
+        entry: sh -c 'echo run >> "$HOME/calls"'
+        always_run: true
+        pass_filenames: false
+        stages: *events
+"""
+        )
+        git("add", config.name)
+        git("commit", "-qm", "test: select events")
+        new = git("rev-parse", "HEAD")
+        events["post-checkout"][1] = new
+        self.include()
+        inputs = {
+            "pre-push": f"refs/heads/main {new} refs/heads/main {old}\n",
+            "post-rewrite": f"{old} {new}\n",
+        }
+        stdin = self.project.parent / "stdin"
+        calls = self.project.parent / "calls"
+        unused = self.project.parent / "unused-prek-home"
+        self.env["GIT_ALLOW_PROTOCOL"] = "none"
+        note.write_text("local\n")
+        before = self.snapshot()
+        index = git("ls-files", "--stage")
+        for event, args in events.items():
+            with subtests.test(event=event):
+                stdin.write_text(inputs.get(event, ""))
+                calls.write_text("")
+                hook = (
+                    "sh",
+                    "-c",
+                    'umask 002 && exec git hook run "$@"',
+                    "probe",
+                    f"--to-stdin={stdin}",
+                    event,
+                    "--",
+                    *args,
+                )
+                note.chmod(0o600)
+                self.run_tool(*hook, env={"PREK_HOME": str(unused)}, fail=True, error="notes.txt")
+                assert not unused.exists() and not calls.read_text()
+                assert note.stat().st_mode & 0o777 == 0o600
+                assert self.snapshot() == before and git("ls-files", "--stage") == index
+                note.chmod(0o664)
+                self.run_tool(*hook)
+                assert calls.read_text() == "run\n"
+                assert note.stat().st_mode & 0o777 == 0o664
+                assert self.snapshot() == before and git("ls-files", "--stage") == index
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file creation masks")
     @pytest.mark.parametrize("event", ["pre-commit", "commit-msg"])
     def test_refuse_mode_changes_before_prek(self, event, subtests):
         config = self.project / ".pre-commit-config.yaml"
@@ -285,16 +364,37 @@ repos:
         self.run_tool("git", "commit", "-qm", "test: declare project checks")
         remote = self.project.parent / "remote.git"
         self.run_tool("git", "init", "--bare", "-qb", "main", remote)
-        push = ("git", "push", "-q", remote, "main")
+        self.run_tool("git", "remote", "add", "origin", remote)
+        push = ("git", "push", "-q", "origin", "main")
         self.run_tool(*push)
         calls = self.project.parent / "calls"
         assert calls.read_text() == "push\n"
         before_push = self.run_tool("git", "rev-parse", "HEAD")
+        self.run_tool(*push)  # Already up to date.
+        self.run_tool("git", "push", "-q", "origin", "HEAD:refs/heads/copy", "HEAD:refs/tags/tmp")
+        self.run_tool("git", "push", "-q", "origin", ":refs/tags/tmp")
+        assert calls.read_text() == "push\n"
         self.run_tool("git", "commit", "--allow-empty", "-qm", "test: empty update")
-        # A risky local edit must not consume push input or block the project job.
-        notes.write_text("pending edit\n")
-        notes.chmod(0o600)
         next_push = self.run_tool("git", "rev-parse", "HEAD")
+        if os.name == "posix":
+            # The nonzero remote tip makes prek hide pending edits on this update.
+            notes.write_text("pending edit\n")
+            notes.chmod(0o600)
+            for ref in ("main", ":refs/heads/copy"):
+                self.run_tool(
+                    "sh",
+                    "-c",
+                    'umask 002 && exec git push -q origin "$1"',
+                    "probe",
+                    ref,
+                    fail=True,
+                    error="notes.txt",
+                )
+                assert calls.read_text() == "push\n"
+                assert (
+                    notes.read_text() == "pending edit\n" and notes.stat().st_mode & 0o777 == 0o600
+                )
+            notes.write_text("base\n")
         reject = self.project.parent / "reject"
         reject.touch()
         assert "Project push" in self.run_tool(*push, fail=True)
@@ -318,6 +418,18 @@ repos:
             next_push,
             next_push,
         ]
+        assert self.run_tool("git", "rev-parse", "HEAD", cwd=remote) == self.run_tool(
+            "git", "rev-parse", "HEAD"
+        )
+        notes.write_text("next\n")
+        self.run_tool("git", "add", notes.name)
+        self.run_tool("git", "commit", "-qm", "test: mixed push")
+        self.run_tool(*push, ":refs/heads/copy")
+        assert calls.read_text() == "push\n" * 4
+        assert (
+            self.run_tool("git", "for-each-ref", "--format=%(refname)", cwd=remote)
+            == "refs/heads/main"
+        )
         assert self.run_tool("git", "rev-parse", "HEAD", cwd=remote) == self.run_tool(
             "git", "rev-parse", "HEAD"
         )

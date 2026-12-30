@@ -280,12 +280,11 @@ guard.
 
 ### Requirement: Native Git hook delivery
 
-On a supporting revision after 0.3.0, a selected hook set MUST use the root
-`.pre-commit-config.yaml` accepted by prek and pre-commit. Git MUST invoke the native
-installation. For POSIX installations upgrading from DevBase 0.4.0 with prek 0.6.2,
-`task dev:setup` MUST include the temporary file mode check before prek can hide local edits
-during a commit. Supplied hooks MUST work offline with prepared tools and MUST NOT
-require a DevBase hook dispatcher, remote hook cache or secondary manager.
+Selected hooks MUST use the root `.pre-commit-config.yaml` accepted by prek and pre-commit.
+Git MUST invoke the native installation. After DevBase 0.4.2, POSIX `task dev:setup`
+MUST protect every selected Git event before prek 0.6.2 can hide local edits.
+Safe events MUST retain native triggers, input and status. Supplied hooks MUST work
+offline with prepared tools without a DevBase dispatcher, remote hook cache or secondary manager.
 
 #### Scenario: Selected hooks in a prepared checkout
 
@@ -310,8 +309,8 @@ require a DevBase hook dispatcher, remote hook cache or secondary manager.
 #### Scenario: Activate protection through setup
 
 - **WHEN** a prepared POSIX checkout with selected hooks runs setup for the first time or repeats it
-  after updating from 0.4.0
-- **THEN** the installed pre-commit and any selected commit-msg hook check file mode safety before prek
+  after updating from 0.4.2
+- **THEN** all installed hook types check file mode safety before invoking prek
 - **AND** each safe event reaches prek once with the original arguments, input and active Git index
 - **AND** the project hook configuration and event selection are preserved on repeat setup
 
@@ -319,19 +318,35 @@ require a DevBase hook dispatcher, remote hook cache or secondary manager.
 
 - **WHEN** the project only updates its pin, runs sync or check, uses CI or selects no hooks
 - **THEN** these actions do not install or replace hooks
-- **AND** the guide explains that existing installations and direct `prek run` commands remain unprotected
+- **AND** the guide explains that existing installations need setup again and direct `prek run` bypasses protection
 
 #### Scenario: Unrelated events remain independent
 
-- **WHEN** a configured pre-push hook receives ref updates while the worktree has unstaged edits
-- **THEN** the commit-specific refusal does not block the event or consume its input
-- **AND** the existing push check runs once and its failure still blocks the push
+- **WHEN** a configured pre-push hook receives a branch update with an outgoing commit
+  and the unstaged edits pass inspection
+- **THEN** the guard leaves push input intact and invokes prek once
+- **AND** an unconditional project check runs once and its failure blocks the push
+
+#### Scenario: Push with outgoing commits
+
+- **WHEN** a safe push to a named remote includes a new ordinary or empty commit,
+  including a push that also deletes another branch
+- **THEN** prek runs the configured unconditional verification job once for the push
+- **AND** a failure leaves the remote refs unchanged
+
+#### Scenario: Native skips and release checks
+
+- **WHEN** a safe push to a named remote with current tracking refs only deletes branches
+  or tags, creates a branch at a known published commit, or has no updates
+- **THEN** no additional verification run is required and DevBase does not force one
+- **AND** the guide distinguishes native skips from successful test results and requires
+  a successful full check of the exact release revision before publication
 
 ### Requirement: Private hooks in a prepared linked worktree
 
 On revisions after DevBase 0.4.1, explicit setup with selected hooks MUST support a linked
 worktree whose worktree-specific Git configuration selects its own private hooks directory.
-It MUST preserve the 0.4.1 POSIX file mode protection and project event selection.
+It MUST preserve the POSIX mode check for every installed event and project event selection.
 Private installation MUST leave shared hooks, sibling worktrees and Git configuration intact.
 A failed private installation MUST NOT fall back to shared hooks.
 
@@ -347,8 +362,8 @@ A failed private installation MUST NOT fall back to shared hooks.
 #### Scenario: Private installation retains protection and project checks
 
 - **WHEN** an isolated installation handles pre-commit, commit-msg and pre-push
-- **THEN** a risky unstaged edit stops the protected commit events before prek can alter permissions
-- **AND** safe partial commits check the active index, invalid messages fail and a push with
+- **THEN** a risky unstaged edit stops all three events before prek can alter permissions
+- **AND** safe partial commits check the active index, invalid messages fail and a safe push with
   an outgoing commit passes through the existing push check with its input and failure status intact
 
 #### Scenario: Unsafe or incompatible private destination

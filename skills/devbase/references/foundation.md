@@ -80,14 +80,17 @@ verify actual events once each, including failures and unchanged main hooks. Set
 `--git-dir` and preserves the POSIX check. On failure, restore the previous worktree setting and
 review the conflict. Never force a shared install.
 
-On POSIX revisions guarding j178/prek#3226, review active hooks and repeat approved
-`task dev:setup` after updating from 0.4.0. Only installed pre-commit and commit-msg hooks receive
-the check. Other events such as prepare-commit-msg and post-commit are outside its scope.
-Direct `prek run` and plain `prek install` bypass it. A pre-commit or commit-msg refusal may
+On POSIX, review active hooks and repeat approved `task dev:setup` after updating from 0.4.2
+or earlier. The temporary protection for j178/prek#3226 covers every installed event.
+Direct `prek run` and plain `prek install` bypass it. A refusal may
 name an unrelated tracked edit whose permissions would change. Finish that edit separately
 or use an isolated checkout. Resolve inspection errors and Git warnings before proceeding.
 Filters and line-ending conversion can change restored bytes even when file modes are safe.
-Recheck real commits in a disposable clone, including safe and risky partial staging.
+Recheck safe and risky partial staging and pushes to an existing branch in a disposable clone.
+A post-event refusal cannot undo the Git operation. The guard can block a push without new
+commits before prek reads stdin. Leave push selection to prek. Use a clean candidate so a
+hidden Taskfile edit cannot invalidate the evidence. Never count a skip as a pass or use one
+push to certify multiple refs. Require a green full check on the exact release revision.
 
 On a reviewed local update, preview `task dev:sync -- --dry-run`, then run `task dev:sync` with approval.
 Check `git status --short` for new files and `git diff` for replacements. For a Ruff update, keep the

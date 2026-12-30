@@ -10,6 +10,12 @@ follow [Conventional Commits 1.0.0](../templates/planning-rules/commits.md). The
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking**. [Repeat setup](../docs/en/how-to/update-base.md) to protect every installed
+  POSIX hook against permission changes by prek. Risky edits can now block pre-push even
+  without new commits. A post-event refusal cannot undo the completed Git operation.
+
 ## [0.4.2] - 2026-12-30
 
 ### Added

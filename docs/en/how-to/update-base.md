@@ -126,31 +126,47 @@ Confirm each check runs once, failures block Git and pending edits return.
 
 ## Protect unstaged files on POSIX
 
-After upgrading from 0.4.0, review the active hooks as above and repeat `task dev:setup`
-in a prepared checkout. Updating the pin, sync, check and CI do not change installed hooks.
-Rehearse both supported and refused commits through Git. Direct `prek run` and a plain
+After upgrading from 0.4.2 or earlier, review the active hooks and repeat `task dev:setup`
+in each prepared checkout, including private worktrees. Updating the pin, sync, check and CI
+do not change installed hooks. Direct `prek run` and a plain
 `prek install` bypass the temporary protection for [prek issue 3226](https://github.com/j178/prek/issues/3226).
-Only installed pre-commit and commit-msg hooks perform this check. Test other events such as
-prepare-commit-msg and post-commit independently.
+Setup protects every selected Git event. A refusal stops prek before it hides pending edits.
+For a `post-*` event, Git has already performed the operation. Check the result and address
+the missed job separately.
 
 For example, restoring a tracked file with unstaged edits could change
-its mode from `0600` to `0664` under umask `002`. If the hook refuses the commit, inspect
+its mode from `0600` to `0664` under umask `002`. If the hook refuses to run, inspect
 the reported path. Finish that edit separately or use an isolated checkout. Do not stage
 unrelated work or relax permissions to get past the check. Resolve inspection errors first.
 
 Git filters and line-ending conversion can change file contents during restoration even when
-permissions are safe. Warnings from the inspection command block the commit. Run `git diff`,
+permissions are safe. Warnings from the inspection command stop the hook. Run `git diff`,
 review `.gitattributes` and `core.autocrlf`, and verify the restored bytes in the clone.
 
 The check covers ordinary Unix permission bits. ACLs, unusual filesystems, concurrent
 edits and changes by the jobs themselves can affect the outcome. It cannot repair existing changes.
 Before retiring the check, verify the upstream fix with native prek alone in a disposable clone.
-Test unrelated and partially staged edits on both accepted and rejected commits, checking file
-contents, modes and staged entries. After approval, update the pin and repeat setup.
+Check contents, modes and staged entries across all supported events with unrelated and
+partially staged edits. After approval, update the pin and repeat setup.
+
+## Check pre-push behavior
+
+Use a named local bare remote and push twice. The second push must advance an existing branch.
+The first push alone can miss the permission issue. An unsafe edit can block even a deletion-only
+push because the check runs before prek reads stdin.
+
+With safe files and current remote-tracking refs, an unconditional job runs once for outgoing
+commits, including an empty commit or a push that also deletes a branch. A no-op, deletion or
+new branch at a known published commit can skip the job. Advancing an existing branch to a
+commit already on another branch can still trigger it. DevBase keeps prek's selection.
+
+Verify on a clean candidate. When prek hides edits, a job can see the Taskfile from the index.
+A skip proves nothing about the revision, and one run cannot certify every pushed ref.
+Require a successful full check of the exact release commit before publishing.
 
 ## Roll back
 
-Restoring an older installation can reintroduce the permission issue. Keep affected commits
+Restoring an older installation can reintroduce the permission issue. Keep affected operations
 on hold if the previous revision is unsafe.
 
 Restore the previous reviewed Git snapshot, matching Taskfile, CI pins, configurations and any older

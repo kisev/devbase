@@ -107,5 +107,5 @@ project_task() (
 ```
 
 In a project script call `project_task --offline pre-push`. Prepare the ordinary Task cache first.
-For a gate on every push use `stages: [pre-push]`, `always_run: true` and `pass_filenames: false`.
+For pushes selected by prek use `stages: [pre-push]`, `always_run: true` and `pass_filenames: false`.
 Add `pre-push` to `default_install_hook_types` before setup. Keep staged linting independent of Task.

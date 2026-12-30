@@ -111,5 +111,5 @@ project_task() (
 ```
 
 В скрипте проекта вызовите `project_task --offline pre-push`. Заранее подготовьте обычный кеш Task.
-Для гейта при каждой отправке задайте `stages: [pre-push]`, `always_run: true` и `pass_filenames: false`.
+Для отправок, которые проверяет prek, задайте `stages: [pre-push]`, `always_run: true` и `pass_filenames: false`.
 До установки добавьте `pre-push` в `default_install_hook_types`. Линт файлов из индекса выполняйте независимо от Task.

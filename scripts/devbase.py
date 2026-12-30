@@ -1422,56 +1422,53 @@ def delivery_plan(
 
 # Temporary until j178/prek#3226 is fixed. A job in the YAML would run after
 # prek had already checked out unstaged files. Embed the check in its native
-# installation so offline commits need neither this checkout nor a cache.
+# installation so offline hooks need neither this checkout nor a cache.
 _PREK_MODE_CHECK = r"""
 import os, stat, subprocess, sys
 
-args = sys.argv[2:]
-options = args[:args.index("--")]
-if "--hook-type=pre-commit" in options or "--hook-type=commit-msg" in options:
-    mask = os.umask(0o777)
-    os.umask(mask)
-    failure = "DevBase: cannot inspect unstaged changes before prek. Check git diff."
+mask = os.umask(0o777)
+os.umask(mask)
+failure = "DevBase: cannot inspect unstaged changes before prek. Check git diff."
+try:
+    # Git can warn about inaccessible paths with a successful exit status.
+    diff = subprocess.run(
+        ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "diff",
+         "--raw", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+         "--ignore-submodules", "--no-relative", "--no-color", "--"],
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_TRACE")},
+        stdin=subprocess.DEVNULL, capture_output=True,
+    )
+except OSError:
+    sys.exit(failure)
+if diff.returncode or diff.stderr:
+    sys.exit(failure)
+records = diff.stdout.split(b"\0")
+if records.pop() or len(records) % 2:
+    sys.exit(failure)
+for header, path in zip(records[::2], records[1::2]):
+    fields = header.split()
+    if len(fields) != 5 or not path:
+        sys.exit(failure)
+    index, _, _, _, status = fields
+    if status == b"D":
+        continue
+    name = ascii(os.fsdecode(path))
     try:
-        # Git can warn about inaccessible paths with a successful exit status.
-        diff = subprocess.run(
-            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "diff",
-             "--raw", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
-             "--ignore-submodules", "--no-relative", "--no-color", "--"],
-            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_TRACE")},
-            stdin=subprocess.DEVNULL, capture_output=True,
-        )
+        mode = os.lstat(path).st_mode
     except OSError:
-        sys.exit(failure)
-    if diff.returncode or diff.stderr:
-        sys.exit(failure)
-    records = diff.stdout.split(b"\0")
-    if records.pop() or len(records) % 2:
-        sys.exit(failure)
-    for header, path in zip(records[::2], records[1::2]):
-        fields = header.split()
-        if len(fields) != 5 or not path:
-            sys.exit(failure)
-        index, _, _, _, status = fields
-        if status == b"D":
-            continue
-        name = ascii(os.fsdecode(path))
-        try:
-            mode = os.lstat(path).st_mode
-        except OSError:
-            sys.exit(f"DevBase: cannot inspect {name} before prek.")
-        if stat.S_ISLNK(mode) and index == b":120000":
-            continue
-        create = {b":100644": 0o666, b":100755": 0o777}.get(index)
-        if create is None or not stat.S_ISREG(mode):
-            sys.exit(f"DevBase: cannot predict permissions for {name} before prek.")
-        actual, expected = stat.S_IMODE(mode), create & ~mask
-        if actual != expected:
-            sys.exit(f"DevBase: prek could change {name} from {actual:04o} to {expected:04o}. "
-                     "Finish its edit separately or use an isolated checkout.")
+        sys.exit(f"DevBase: cannot inspect {name} before prek.")
+    if stat.S_ISLNK(mode) and index == b":120000":
+        continue
+    create = {b":100644": 0o666, b":100755": 0o777}.get(index)
+    if create is None or not stat.S_ISREG(mode):
+        sys.exit(f"DevBase: cannot predict permissions for {name} before prek.")
+    actual, expected = stat.S_IMODE(mode), create & ~mask
+    if actual != expected:
+        sys.exit(f"DevBase: prek could change {name} from {actual:04o} to {expected:04o}. "
+                 "Finish its edit separately or use an isolated checkout.")
 
 try:
-    os.execv(sys.argv[1], ["prek", *args])
+    os.execv(sys.argv[1], ["prek", *sys.argv[2:]])
 except OSError as error:
     sys.exit(f"DevBase: cannot run prek ({error.strerror}). Repeat task dev:setup.")
 """
